@@ -33,6 +33,7 @@ PAGE_MODULES = [
     "notifications",
     "settings",
     "applog_api",
+    "supervisor_requests",
 ]
 
 for _name in PAGE_MODULES:

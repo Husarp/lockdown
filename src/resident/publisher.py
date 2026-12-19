@@ -17,7 +17,8 @@ from datetime import date, datetime, time as dtime
 INTERVAL = 0.1   # seconds between two sends, at most
 
 # One-off happenings: repeating the same payload is meaningful, so they are never dropped as "unchanged".
-ONE_SHOT = frozenset({"notice", "notification_history", "show_page", "challenge_open", "dirty", "icon_ready", "visible"})
+ONE_SHOT = frozenset({"notice", "notification_history", "supervisor_requests_changed", "show_page", "challenge_open",
+                      "dirty", "icon_ready", "visible"})
 # Events the page must get even while hidden (they wake the window up, or are for another window).
 ALWAYS = frozenset({"notice", "show_page", "challenge_open", "visible"})
 # While hidden, any other page-data event becomes a `dirty` flag for these pages.
@@ -30,6 +31,7 @@ DIRTY_PAGES = {
     "download_progress": ("about",),
     "update": ("about",),            # (a check's answer missed while hidden: About asks again when shown)
     "protection_progress": ("blocking",),
+    "supervisor_requests_changed": ("notifications",),
 }
 
 

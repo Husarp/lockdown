@@ -63,12 +63,13 @@ test("guarded passes plain answers through", async () => {
   assert.equal(await guarded(Promise.resolve("text")), "text");
 });
 
-test("the dialog exempts the live supervisor field from paste protection and validates on explicit submit", async () => {
+async function mockSupervisorChallenge({ request = false } = {}) {
   const { readFileSync } = await import("node:fs");
   const { runInNewContext } = await import("node:vm");
   const source = readFileSync(new URL("../../../src/ui/js/challenge.js", import.meta.url), "utf8");
   const runSource = source.slice(source.indexOf("function run("), source.lastIndexOf("// ---------------------------------------------------------------- wiring"));
   const events = new Map(), calls = [], buttons = [];
+  let composer, sentToast = 0;
   const build = () => ({
     dataset: {},
     addEventListener(type, handler) { this[type] = handler; },
@@ -101,21 +102,35 @@ test("the dialog exempts the live supervisor field from paste protection and val
     removeEventListener() {},
   };
   const run = runInNewContext(`(${runSource})`, {
-    active: null, TITLE: "Title", CANCELLED, changesHtml: () => "", esc: (s) => s,
+    active: null, TITLE: "Title", CANCELLED, changesHtml: () => "", esc: (s) => s, ic: () => "",
+    requestSentToast: () => { sentToast++; },
+    openRequestComposer: (opts) => {
+      let close;
+      const done = new Promise((resolve) => { close = resolve; });
+      composer = { opts, done, close };
+      return composer;
+    },
     performance, cancelAnimationFrame() {},
     BLOCKED_INPUT: new Set(["insertFromPaste", "insertFromPasteAsQuotation", "insertFromDrop", "insertFromYank"]),
     document: { createElement: build },
     openDialog: ({ onClose }) => ({ el: dlg, body, close: onClose }),
     ld: { call: async (method, ...args) => {
-      if (method === "challenge_begin") return { mode: "closed", supervisor: true };
+      if (method === "challenge_begin") return {
+        mode: "closed", supervisor: true, request, request_changes: ["Exact change"], request_peer: "Morgan",
+      };
       calls.push([method, ...args]);
       return { passed: true, result: "saved" };
     } },
   });
   const result = run({ ticket: "ticket" });
   await new Promise((resolve) => setImmediate(resolve));
+  return { buttons, calls, capture, err, field, result, unrelated, composer: () => composer, sentToast: () => sentToast };
+}
+
+test("the dialog exempts the live supervisor field from paste protection and validates on explicit submit", async () => {
+  const { buttons, calls, capture, err, field, result, unrelated } = await mockSupervisorChallenge();
   assert.equal(capture("paste", field), true);
-  buttons.find((button) => button.textContent === "Supervisor code").click();
+  buttons.find((button) => button.innerHTML === "Supervisor code").click();
   for (const [type, detail] of [
     ["paste", {}], ["contextmenu", {}], ["beforeinput", { inputType: "insertFromPaste" }],
     ["beforeinput", { inputType: "insertFromPasteAsQuotation" }],
@@ -142,4 +157,24 @@ test("the dialog exempts the live supervisor field from paste protection and val
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].slice(0, 2), ["challenge_submit", "ticket"]);
   assert.equal(calls[0][2].supervisor, "003784");
+});
+
+test("sending an online request only queues the exact change and closes as cancelled", async () => {
+  const run = await mockSupervisorChallenge({ request: true });
+  assert.ok(run.buttons.find((button) => button.innerHTML === "Supervisor code"));
+  const button = run.buttons.find((button) => button.innerHTML === "Send request");
+  button.click();
+  const first = run.composer();
+  assert.equal(first.opts.peer, "Morgan");
+  assert.deepEqual(Array.from(first.opts.changes), ["Exact change"]);
+  first.close();
+  await Promise.resolve();
+  assert.deepEqual(run.calls, []);
+  button.click();
+  const second = run.composer();
+  await second.opts.submit("A note");
+  second.close(true);
+  assert.equal(await run.result, CANCELLED);
+  assert.deepEqual(run.calls, [["supervisor_request_send", "ticket", "A note"]]);
+  assert.equal(run.sentToast(), 1);
 });

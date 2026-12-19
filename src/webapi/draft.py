@@ -17,10 +17,13 @@ The Api calls come from many threads; `lock` serialises every use of the draft. 
 calling thread's own connection (see core.Context).
 """
 import itertools
+import json
 import threading
 import time
 
 import alerts
+import applog_changes
+import supervisor_actions
 from reminders import MIN_INTERVAL_SEC
 from gui.draft import Draft, _group_key, _item_key
 
@@ -108,8 +111,64 @@ def _guard_for(ctx):
                     # draft is judged again - it saves because the pass just opened the unlock (R28)
                     return d.save()
                 return proceed()
-        _local.reply = ctx.guard.request(changes, save, locked(cancel))
+        _local.reply = ctx.guard.request(changes, save, locked(cancel), online=_online_draft(d))
     return guard
+
+
+def _draft_state_for_approval(d, saved=False):
+    prefix = "saved_" if saved else ""
+    state = {key: getattr(d, prefix + key) for key in ("items", "groups", "settings")}
+    return json.loads(json.dumps(state, sort_keys=True))
+
+
+def _online_draft(d):
+    if d.settings != d.saved_settings:
+        return None   # The notification settings are not described by draft_lines.
+    lines = applog_changes.draft_lines(d.saved_items, d.items, d.saved_groups, d.groups,
+                                      d.is_unsaved, d.is_group_unsaved)
+    if not lines:
+        return None
+    items = {**d.saved_items, **d.items}
+    changed = [item for iid, item in items.items() if iid not in d.items or d.is_unsaved(iid)]
+    sites = [item for item in changed if item["item_type"] == "site"]
+    lines.extend(f'{item["display_name"]} addresses: {item["target"]}' for item in sites)
+    host = sites[0]["target"].split()[0] if len(changed) == len(sites) == 1 else None
+    return supervisor_actions.operation("draft", lines, host=host, requested=_draft_state_for_approval(d),
+                                        expected=supervisor_actions.fingerprint(_draft_state_for_approval(d, saved=True)))
+
+
+def _checked_draft(ctx, action):
+    fresh = Draft(ctx.db)
+    if supervisor_actions.fingerprint(_draft_state_for_approval(fresh, saved=True)) != action["expected"]:
+        raise ApiError("Your saved rules changed. Start the edit again.")
+    current = getattr(ctx, "draft", None)
+    if current and current.dirty and _draft_state_for_approval(current) != action["requested"]:
+        raise ApiError("There are other unsaved edits. Save or discard them before trying again.")
+    return fresh
+
+
+def _check_draft_request(ctx, action):
+    with lock:
+        _checked_draft(ctx, action)
+    return action
+
+
+def _approve_draft(ctx, action):
+    with lock:
+        draft = _checked_draft(ctx, action)
+        change = action["requested"]
+        draft.items = {int(i): item for i, item in change["items"].items()}
+        draft.groups = {
+            int(g): {**group, **{key: {int(i): data for i, data in (group.get(key) or {}).items()}
+                                for key in ("members", "member_blocks")}}
+            for g, group in change["groups"].items()
+        }
+        draft.settings = change["settings"]
+        draft.save()
+        current = draft_of(ctx)
+        current.reload()
+        _changed(ctx, current, "saved")
+        return {"saved": True}
 
 
 def _revision(d) -> tuple:

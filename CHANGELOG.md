@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.99.0 - 2026-12-19
+- Send online approval requests for extra time, blocklist edits, emergency unlock settings, and turning off the challenge.
+- The supervisor sees the exact change and your optional comment in Notifications → Requests and can approve or decline without handing back a code.
+- Pair the Windows PCs once. Request decisions are signed and messages travel encrypted without a Lockdown account.
+- Requests survive reconnects. A late approval appears in history without granting time, and Send again starts a fresh request.
+- Incoming and result toasts have separate switches. The existing supervisor codes can still be used.
+
 ## 0.98.0 - 2026-12-19
 
 - After an update, Lockdown briefly offers What's new. The recent release notes can also be opened from About.

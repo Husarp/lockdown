@@ -14,7 +14,8 @@
 // once (Print / "I've saved it") before the dialog closes - also in the uninstaller's window.
 import { ld } from "./bridge.js";
 import { openDialog } from "./dialog.js";
-import { esc } from "./ui.js";
+import { esc, ic } from "./ui.js";
+import { openRequestComposer, requestSentToast } from "./request_composer.js";
 import { runHeaderHtml, mountMath, mountMemory, mountSort, mountCaptcha, mountSecret, recoveryTyped, printCode, RECOVERY_DOES, SECRET_STYLE } from "./challenge_kinds.js";
 
 export const CANCELLED = Symbol("challenge-cancelled");
@@ -137,6 +138,7 @@ function run(info) {
   let begun = { now: "", at: 0 };    // Python's "now" at challenge_begin and our clock then (the fallback to count down from)
   let closed = false;           // the dialog is gone: answers that arrive later are dropped
   let inflight = false;         // challenge_submit is out: Python may pass it any moment, so Esc / Cancel / X wait for the reply
+  let composer = null;
   let holding = false;          // the new recovery code is on screen: only "I've saved it" closes it
 
   const handle = openDialog({     // stack: its own layer, so an editor dialog underneath is left exactly as it was
@@ -148,7 +150,13 @@ function run(info) {
     return Promise.resolve(CANCELLED);
   }
   active = me;
-  me.close = () => { if (!inflight && !holding) handle.close(); };
+  me.close = () => {
+    if (inflight || holding) return;
+    if (composer) {
+      composer.close();
+      composer.done.then(() => handle.close());
+    } else handle.close();
+  };
   const dlg = handle.el, body = handle.body;
   const q = (sel) => body.querySelector(sel);
 
@@ -204,11 +212,20 @@ function run(info) {
       if (b.primary) btn.dataset.primary = "1";
       foot.append(btn);
     }
-    if (begun.info && begun.info.supervisor && !settled && !holding && !q(".ch-supervisor")) {
+    if (!begun.info || settled || holding) return;
+    if (begun.info.request) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-primary";
+      btn.innerHTML = ic("message") + "Send request";
+      btn.addEventListener("click", showRequest);
+      foot.prepend(btn);
+    }
+    if (begun.info.supervisor && !q(".ch-supervisor")) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn";
-      btn.textContent = "Supervisor code";
+      btn.innerHTML = ic("lock") + "Supervisor code";
       btn.addEventListener("click", () => { if (!inflight) showSupervisor(); });
       foot.prepend(btn);
     }
@@ -257,7 +274,7 @@ function run(info) {
    *  next puzzle (`wrongText` replaces the server's line after a wrong one); the last right one closes the dialog. */
   async function submit(typed, onError, wrongText) {
     let res;
-    if (closed) return;
+    if (closed || inflight || composer) return;
     inflight = true;
     try {
       res = await ld.call("challenge_submit", ticket, typed);
@@ -484,6 +501,34 @@ function run(info) {
       [{ label: "Print", onClick: () => printCode(code) },
         { label: "I've saved it", primary: true, onClick: () => { holding = false; resolve(); } }], true);
       if (!foot) { holding = false; resolve(); }
+    });
+  }
+
+  function showRequest() {
+    if (closed || inflight || composer) return;
+    const data = begun.info;
+    composer = openRequestComposer({
+      changes: data.request_changes || data.changes,
+      host: data.request_host,
+      peer: data.request_peer || ld.call("supervisor_requests_get").then((requests) => requests.paired),
+      submit: async (comment) => {
+        inflight = true;
+        try {
+          const result = await ld.call("supervisor_request_send", ticket, comment);
+          settled = true;
+          return result;
+        } finally {
+          inflight = false;
+        }
+      },
+    });
+    if (!composer) return;
+    composer.done.then((sent) => {
+      composer = null;
+      if (sent) {
+        handle.close();
+        requestSentToast(sent.id);
+      }
     });
   }
 

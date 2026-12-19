@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import antibypass
 import emergency
 import group_look
+import supervisor_actions
 from blocker import site_block
 from blocker.apps import block_flags
 from rules import (DAY_NAMES, allowance_left, allowance_note, block_end, blocked_text, describe_rule, duration_text,
@@ -421,26 +422,61 @@ def blocking_add_time(ctx, owner_id, minutes, group=False):
         raise ApiError("Enter a whole number of minutes from 1 to 1440.")
     options = _add_time_options(ctx, owner_id, group)
     day = ctx.db.limit_clock().period("day", ctx.now())[0]
+    request = _add_time_request(ctx, owner_id, minutes, group, options, day)
+    return ctx.guard.request([request["changes"][0]], lambda: _grant_time(ctx, owner_id, minutes, group, day),
+                             online=request)
 
-    def grant():
-        import applog
-        import enforcement_wake
-        # A challenge can cross a reset or an owner can change while it is open. Recheck both at the write.
-        current = _add_time_options(ctx, owner_id, group)
-        db, now = ctx.db, ctx.now()
-        clock = db.limit_clock()
-        if clock.period("day", now)[0] != day:
-            raise ApiError("The daily limit has reset. Start Add time again.")
-        db.add_usage([(f"{'group' if group else 'item'}:{owner_id}", extra_time_bucket(now, clock))],
-                     minutes * 60, now.date())
-        text = f"{current['name']}: {minutes} min added until {_short_when(clock.day(now)[1])}."
-        applog.record("change", text, db)
-        drafts._publish(ctx, "blocks_changed", {"rev": next(drafts._rev)})
-        drafts._poke(ctx)
-        enforcement_wake.request()
-        return {"text": text, "until": current["until"]}
 
-    return ctx.guard.request([f"{options['name']}: add {minutes} min to today's daily time limit"], grant)
+def _grant_time(ctx, owner_id, minutes, group, day):
+    import applog
+    import enforcement_wake
+
+    current = _add_time_options(ctx, owner_id, group)
+    db, now = ctx.db, ctx.now()
+    clock = db.limit_clock()
+    if clock.period("day", now)[0] != day:
+        raise ApiError("The daily limit has reset. Start Add time again.")
+    db.add_usage([(f"{'group' if group else 'item'}:{owner_id}", extra_time_bucket(now, clock))],
+                 minutes * 60, now.date())
+    text = f"{current['name']}: {minutes} min added until {_short_when(clock.day(now)[1])}."
+    applog.record("change", text, db)
+    drafts._publish(ctx, "blocks_changed", {"rev": next(drafts._rev)})
+    drafts._poke(ctx)
+    enforcement_wake.request()
+    return {"text": text, "until": current["until"]}
+
+
+def _add_time_request(ctx, owner_id, minutes, group, options, day):
+    owners = ctx.db.list_groups() if group else ctx.db.list_items()
+    owner = next((row for row in owners if row["id"] == owner_id), None)
+    if owner is None:
+        raise ApiError("That limit is no longer available. Start Add time again.")
+    host = owner["target"].split()[0] if not group and owner["item_type"] == "site" else None
+    scope = f"group {options['name']}" if group else options["name"]
+    lines = [f"{scope}: add {minutes} min to today's daily time limit"]
+    if options["note"]:
+        lines.append(options["note"])
+    return supervisor_actions.operation("add_time", lines, host=host, until=datetime.fromisoformat(options["until"]),
+                                        owner_id=owner_id, minutes=minutes, group=group, day=day,
+                                        target=supervisor_actions.fingerprint(owner))
+
+
+def _renew_add_time(ctx, action):
+    owner_id, minutes, group = (action[k] for k in ("owner_id", "minutes", "group"))
+    options = _add_time_options(ctx, owner_id, group)
+    request = _add_time_request(ctx, owner_id, minutes, group, options,
+                                ctx.db.limit_clock().period("day", ctx.now())[0])
+    if request["target"] != action["target"]:
+        raise ApiError("That limit or its target changed. Start Add time again.")
+    return request
+
+
+def _approve_add_time(ctx, action):
+    current = _renew_add_time(ctx, action)
+    if current["day"] != action["day"]:
+        raise ApiError("The original daily limit reset before the approval arrived.")
+    return _grant_time(ctx, action["owner_id"], action["minutes"], action["group"],
+                       action["day"])
 
 
 def _block_now_notes(ctx, owner, group, now):

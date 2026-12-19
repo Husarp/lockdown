@@ -25,6 +25,7 @@ Anti-Bypass lines.
 """
 import random
 import secrets
+import sqlite3
 import threading
 import time
 
@@ -33,6 +34,7 @@ import applog
 import challenge_secrets
 import challenges
 from rules import days_text
+from supervisor_actions import describe_request
 
 from . import core
 from .core import Envelope, fail, ok
@@ -52,9 +54,10 @@ class _Pending:
     """One request waiting for its challenge."""
 
     def __init__(self, changes, action, cancel, force, dry=False, plain=None, uninstall=False, unlock_only=False,
-                 protect_challenge=False):
+                 protect_challenge=False, online=None):
         self.changes, self.action, self.cancel, self.force = changes, action, cancel, force
         self.protect_challenge = protect_challenge
+        self.online = online
         self.unlock_only = unlock_only  # explicit "Unlock to edit", rather than an individual change
         self.uninstall = uninstall  # the uninstaller's challenge: no password / authenticator steps, opens no unlock
         self.dry = dry              # a dry run ("Try the challenge"): a pass opens no unlock and starts no wait
@@ -90,6 +93,7 @@ class GuardService:
         self._ended: dict[str, str] = {}       # recent ticket endings, for an accurate message (bounded, no answers)
         self._grace: dict[str, tuple] = {}      # domain -> (state to revert to, expiry)
         self.secrets = challenge_secrets.Checker(db_provider)
+        self.online_peer = lambda: ""
 
     def _now(self, db):
         if self._clock:
@@ -101,7 +105,8 @@ class GuardService:
 
     def request(self, changes: list[str], action, cancel=None, force: bool = False, dry: bool = False, steps=None,
                 phrase_opts=None, plain: bool = False, title: str | None = None, note: str | None = None,
-                uninstall: bool = False, unlock_only: bool = False, protect_challenge: bool = False) -> Envelope:
+                uninstall: bool = False, unlock_only: bool = False, protect_challenge: bool = False,
+                online=None) -> Envelope:
         """Run `action` now if Anti-Bypass allows it (status "free"; with force - a locked mode - only while a passed
         challenge is still unlocked), else keep it under a ticket for the challenge. `cancel` undoes whatever the
         page shows if the challenge is cancelled or never passed. `dry`: always the challenge, and passing it only runs
@@ -138,7 +143,8 @@ class GuardService:
         changes = [str(c) for c in changes]
         pending = _Pending(changes, action, cancel, force, dry, variant, uninstall=uninstall and not plain,
                            unlock_only=unlock_only and not (plain or dry or uninstall),
-                           protect_challenge=protect_challenge)
+                           protect_challenge=protect_challenge,
+                           online=online if not (plain or dry or uninstall or unlock_only) else None)
         ticket = secrets.token_urlsafe(18)
         with self._lock:
             previous = self._end_locked("was replaced by a new challenge")
@@ -149,6 +155,26 @@ class GuardService:
         if variant:
             out.update(self._plain_text(variant))
         return ok(out)
+
+    def _online_peer(self):
+        try:
+            return self.online_peer()
+        except (OSError, sqlite3.Error):
+            return ""
+
+    def take_online(self, ticket, queue=None):
+        """Retire the open challenge only after its exact action was durably queued."""
+        pending = self._live(ticket)
+        if pending is None:
+            raise core.ApiError(self._unavailable(ticket)["error"])
+        with self._lock:
+            if self._open is not pending or pending.mode is None or not pending.online or not self._online_peer():
+                raise core.ApiError("This change cannot be sent for approval. Start the change again.")
+            request = describe_request(pending.online, self._now(self._db()))
+            result = queue(request) if queue is not None else request
+            self._end_locked("was sent for supervisor approval")
+        self._run_cancel(pending)
+        return result
 
     @staticmethod
     def _plain_text(variant: dict) -> dict:
@@ -251,6 +277,14 @@ class GuardService:
             mode = self._mode(run)
             data.update(self._shown(run))
         data["supervisor"] = not supervisor_blocked and challenge_secrets.status(db)["supervisor"]["set"]
+        if pending.online and (peer := self._online_peer()):
+            try:
+                request = describe_request(pending.online, now)
+            except core.ApiError:
+                pass
+            else:
+                data.update(request=True, request_peer=peer, request_changes=request["changes"],
+                            request_host=request.get("host"))
         data["mode"] = mode
         with self._lock:
             if self._open is not pending:        # replaced while we were working

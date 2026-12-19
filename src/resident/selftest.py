@@ -165,6 +165,18 @@ def check_ui_files() -> list:
     return [name for name in UI_FILES if not (root / name).is_file()]
 
 
+def check_approval_crypto():
+    """Run the shipped crypto back end without contacting the relay."""
+    import supervisor_relay as relay
+
+    supervisor, invitation = relay.generate_pair()
+    requester = relay.load_pair(invitation)
+    sample = {"v": 1, "id": "selftest", "decision": "approved"}
+    decision = relay.seal(supervisor, "decision", sample)
+    if relay.open_message(requester, "decision", decision) != sample:
+        raise SelftestError("The supervisor decision did not round-trip.")
+
+
 def over_budget(result: dict) -> list:
     """['name: 412 ms (target 150, limit 300)'] for each timing over its target (page maps: the worst page)."""
     out = []
@@ -195,6 +207,9 @@ def run(report: str, runtime=None, registry=None, ctx=None) -> int:
             absent = check_ui_files()
             if absent:
                 raise SelftestError(f"missing from the build: {absent}")
+            if getattr(sys, "frozen", False):
+                check_approval_crypto()
+                result["approval_crypto"] = True
             reads = call_reads(ctx, registry)
             result["read_methods"] = {n: ms for n, ms in reads.items() if ms is not None}
             result["skipped_on_purpose"] = dict(SKIP_READS)

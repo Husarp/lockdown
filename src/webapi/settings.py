@@ -32,6 +32,7 @@ import time
 
 import antibypass
 import backup
+import supervisor_actions
 import emergency
 import reminders
 from blocker.site_block import (MINIMIZE_INTERVAL_DEFAULT, MINIMIZE_INTERVAL_KEY, MINIMIZE_INTERVAL_MAX,
@@ -283,17 +284,32 @@ def emergency_settings_save(ctx, cfg):
     new = _emergency_config(ctx, cfg)
     old = emergency.config(ctx.db)
 
-    def save():
-        db = ctx.db
-        db.set_setting("emergency.enabled", "1" if new["enabled"] else "0")
-        emergency.save_tiers(db, new["tiers"])
-        _poke(ctx)
-        _dirty(ctx, "dashboard", "blocking")           # (the Emergency button / card shows or hides)
-        return {"emergency": _emergency_info(db, ctx.now())}
-
     if antibypass.emergency_looser(old, new):
-        return ctx.guard.request(["Allow more or longer emergency unlocks"], save)
-    return core.ok(save())
+        lines = ["Turn on emergency unlock" if not old["enabled"] else "Change emergency unlock allowances"]
+        lines.extend(f'{tier["minutes"]} min · {tier["uses"]} use(s) per {tier["per"]}' for tier in new["tiers"])
+        online = supervisor_actions.operation("emergency", lines, expected=old, requested=new)
+        return ctx.guard.request(["Allow more or longer emergency unlocks"], lambda: _save_emergency(ctx, new),
+                                 online=online)
+    return core.ok(_save_emergency(ctx, new))
+
+
+def _save_emergency(ctx, cfg):
+    db = ctx.db
+    db.set_setting("emergency.enabled", "1" if cfg["enabled"] else "0")
+    emergency.save_tiers(db, cfg["tiers"])
+    _poke(ctx)
+    _dirty(ctx, "dashboard", "blocking")
+    return {"emergency": _emergency_info(db, ctx.now())}
+
+
+def _check_emergency_request(ctx, action):
+    if emergency.config(ctx.db) != action["expected"]:
+        raise ApiError("Emergency unlock settings changed. Start the change again.")
+    return action
+
+
+def _approve_emergency(ctx, action):
+    return _save_emergency(ctx, _check_emergency_request(ctx, action)["requested"])
 
 
 # ---------------------------------------------------------------- backup and export

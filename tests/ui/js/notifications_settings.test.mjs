@@ -116,10 +116,12 @@ test("History shows an empty state and updates with escaped text when a notice a
   const nodes = {
     '[data-k="settings"]': settings,
     '[data-k="history"]': history,
+    '[data-k="requests"]': { hidden: true },
     '[data-k="history-state"]': state,
     '[data-k="history-list"]': list,
     "#nt-settings-tab": settingsTab,
     "#nt-history-tab": historyTab,
+    "#nt-requests-tab": { setAttribute() {} },
   };
   const page = {
     addEventListener(name, handler) { this[name] = handler; },

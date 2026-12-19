@@ -36,6 +36,7 @@ import challenges
 import modes
 import pause
 import reminders
+import supervisor_actions
 from rules import days_text, parse_hhmm, window_until
 
 from . import core
@@ -295,11 +296,13 @@ def _fields(sent: dict, old: dict) -> dict:
 
 # ---------------------------------------------------------------- saving
 
-def _apply(ctx, fields: dict) -> dict:
+def _apply(ctx, fields: dict, expected=None) -> dict:
     """Write the challenge settings. Runs now, or - after a passed challenge - on whatever thread the challenge ends
     on: it reads the stored settings again, so the unlock the challenge just opened is kept."""
     with antibypass.settings_lock:
         old = antibypass.settings(ctx.db)
+        if expected is not None and _challenge_request_state(old) != expected:
+            raise ApiError("Anti-Bypass changed. Start the change again.")
         new = {**old, **fields}
         if antibypass.challenge_only(new) and not antibypass.challenge_only(old):
             new["unlocked_from"] = new["unlocked_until"] = None
@@ -307,6 +310,21 @@ def _apply(ctx, fields: dict) -> dict:
         antibypass.save(ctx.db, new)
     _poke(ctx)
     return _page(ctx)
+
+
+def _challenge_request_state(cfg):
+    runtime = {"unlocked_from", "unlocked_until", "unlocked_by_supervisor"}
+    return supervisor_actions.fingerprint({k: v for k, v in cfg.items() if k not in runtime})
+
+
+def _check_challenge_request(ctx, action):
+    if _challenge_request_state(antibypass.settings(ctx.db)) != action["expected"]:
+        raise ApiError("Anti-Bypass changed. Start the change again.")
+    return action
+
+
+def _approve_challenge(ctx, action):
+    return _apply(ctx, action["fields"], expected=action["expected"])
 
 
 def _asked(cfg: dict) -> dict:
@@ -346,7 +364,14 @@ def antibypass_save(ctx, cfg, confirmed=False):
         fields["use_own"] = new["use_own"] = False          # (your own phrase emptied: a random one is asked again)
     if antibypass.settings_looser(old, new):                # checked first, always: `confirmed` never skips it
         disabling = fields.get("phrase") is False or fields.get("challenge_only") is False
-        return ctx.guard.request(["Weaken Anti-Bypass"], lambda: _apply(ctx, fields), protect_challenge=disabling)
+        online = None
+        if disabling and all(k in ("phrase", "challenge_only") and v is False for k, v in fields.items()):
+            lines = [text for key, text in (("phrase", "Turn off the Anti-Bypass challenge"),
+                                           ("challenge_only", "Turn off Protect the challenge")) if key in fields]
+            online = supervisor_actions.operation("challenge", lines, fields=fields,
+                                                  expected=_challenge_request_state(old))
+        return ctx.guard.request(["Weaken Anti-Bypass"], lambda: _apply(ctx, fields), protect_challenge=disabling,
+                                 online=online)
     if not confirmed and _asked(new) != _asked(old):        # (a setting not in use: nothing to be sure of)
         return {"needs_confirm": True, "line": describe(new)}
     return _apply(ctx, fields)

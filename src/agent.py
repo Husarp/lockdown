@@ -337,6 +337,19 @@ def _run(argv: list[str], events, state: dict) -> int:
     ctx.window_visible = lambda: win.publisher.visible    # R16: the Network Log's live feed sleeps while the window is hidden
     # R07: the corner window (reminder popups + notices), the tray's handlers, hub.notify.show and hub.open_page
     ui, tray_actions, toaster, corner_publisher = reminder_ui.attach(win, hub, ctx, lambda: windows.show_main(win), _log)
+
+    def approval_notice(message, incoming):
+        if ctx.window_visible():
+            return
+        direction = "incoming" if incoming else "outgoing"
+        def open_requests():
+            tray_actions.open_page("notifications", tab="requests", direction=direction)
+        toaster.send(message, title="Supervisor request" if incoming else "Supervisor decision",
+                     actions=[("View request", open_requests)])
+        ctx.notices.record(message)
+
+    ctx.approval_notice = approval_notice
+    approval_worker = None
     # R08: the full-screen cover (bedtime screen, running strict break): its Publisher, ctx.overlay, ui.overlay_handler
     overlay_publisher = overlay.attach(win, hub, ctx, ui, _log)
     pool = workers.Workers(hub=hub, reminder_ui=ui, log_sink=_log)   # (the background jobs: only the process that owns the port runs them)
@@ -360,6 +373,7 @@ def _run(argv: list[str], events, state: dict) -> int:
             windows.show_main(win)   # (shown the moment its page says it works)
 
     def start_up():
+        nonlocal approval_worker
         from gui.tray import Tray
         keeper = TrayKeeper(
             lambda: Tray(on_open=lambda: windows.show_main(win), on_exit=lambda: _tray_exit(win, keeper, ctx),
@@ -380,6 +394,13 @@ def _run(argv: list[str], events, state: dict) -> int:
         from resident import protection_watch   # R23: list download progress -> the Site protection tab
         protection_watch.attach(pool, win.publisher.publish, lambda: win.publisher.visible)
         pool.start()
+        try:
+            import supervisor_requests
+            approval_worker = supervisor_requests.for_context(ctx)
+            ctx.guard.online_peer = approval_worker.paired_name
+            approval_worker.start()
+        except Exception as error:
+            hub.report("Online approvals", error)
         app_catalog.start()   # (R11: reads the cached list, scans again if it is over a day old)
         site_icons.start()    # (UP15: a few seconds on, the sites of your lists get their real icons in the background)
         webapi.screentime.start_warmup(ctx)   # (a few seconds on, in the background: the first visit of Screen Time finds its day sums ready)
@@ -390,6 +411,8 @@ def _run(argv: list[str], events, state: dict) -> int:
         import traceback
         diag.note(f"the window loop failed: {traceback.format_exc()}", important=True)
         state["reason"] = state["reason"] or f"the window loop failed ({error!r})"
+    if approval_worker is not None:
+        approval_worker.stop()
     pool.stop()
     win.publisher.stop()
     corner_publisher.stop()
