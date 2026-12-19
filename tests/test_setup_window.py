@@ -4,6 +4,7 @@ nothing, starts Lockdown again and closes by itself. The Windows actions are fak
 steps and "never leave Lockdown off" are what matter."""
 import importlib.util
 import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -286,10 +287,11 @@ def test_the_uninstall_window_says_the_settings_are_kept(setup):
 @pytest.fixture
 def window_of(setup, monkeypatch):
     tkinter = pytest.importorskip("tkinter")
-    try:
-        tkinter.Tk().destroy()
-    except tkinter.TclError:
-        pytest.skip("no display")
+    if sys.platform != "win32":
+        try:
+            tkinter.Tk().destroy()
+        except tkinter.TclError:
+            pytest.skip("no display")
     monkeypatch.setattr(setup, "accent", lambda: setup.ORANGE)
     made = []
 
