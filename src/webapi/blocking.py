@@ -8,13 +8,14 @@ blocking, orange while it is about to, green while it isn't.
 
 Classification: removing an item or a group and disabling a group edit the draft and loosen only when SAVED, which
 Draft.save does through the guard (the challenge) - they are `loosen`. The emergency unlock is bounded by its quota
-(uses per day / week / month) instead of a challenge: its minutes come from the kind, never from the page.
+(uses per day / week / month) and requires the challenge for apps and sites in challenge-only mode.
 """
 import threading
 from datetime import datetime, timedelta
 from functools import cache
 from types import SimpleNamespace
 
+import antibypass
 import emergency
 import group_look
 from blocker import site_block
@@ -446,7 +447,6 @@ def blocking_add_time(ctx, owner_id, minutes, group=False):
 
 
 def _block_now_notes(ctx, owner, group, now):
-    import antibypass
     usage = ctx.db.usage_lookup(now)
     notes = []
     if antibypass.is_off(ctx.db):
@@ -610,7 +610,7 @@ def emergency_unlock(ctx, item_ids, kind, pause_alerts=False):
     """Unblock the ticked items (and/or pause the bedtime and break alerts) for the length of emergency kind `kind`:
     ONE use of that kind however many items. Python checks everything again: emergency unlock is turned on, the kind
     exists and has a use left, the ids are real items, none is permanent, and the minutes are the kind's own - the page
-    never sends them. This is not a challenge (the quota is the limit) -> {until, names, alerts, left, text}."""
+    never sends them. A challenge-only configuration requires the challenge to unblock items."""
     ids = []
     if not isinstance(item_ids, list) or len(item_ids) > MAX_UNLOCK_ITEMS:
         raise ApiError("Bad request: a list of items expected.")
@@ -621,9 +621,16 @@ def emergency_unlock(ctx, item_ids, kind, pause_alerts=False):
         raise ApiError("Pick how long.")
     if type(pause_alerts) is not bool:
         raise ApiError("Bad request: on or off expected.")
-    db, now = ctx.db, ctx.now()
     if not ids and not pause_alerts:
         raise ApiError("Tick at least one.")
+    if ids and antibypass.challenge_only(antibypass.settings(ctx.db)):
+        return ctx.guard.request(["Use an emergency unlock for the selected apps and sites"],
+                                 lambda: _apply_emergency_unlock(ctx, ids, kind, pause_alerts))
+    return _apply_emergency_unlock(ctx, ids, kind, pause_alerts)
+
+
+def _apply_emergency_unlock(ctx, ids, kind, pause_alerts):
+    db, now = ctx.db, ctx.now()
     by_id = {i["id"]: i for i in db.list_items()}
     if any(i not in by_id for i in ids):
         raise ApiError("That item isn't on your list anymore.")

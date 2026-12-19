@@ -61,6 +61,7 @@ class TabObservation:
     window_class: str = "unknown"
     verified_at: float | None = None
     actionable: bool = False
+    split_urls: tuple[str, ...] = ()
 
     @property
     def exe(self):
@@ -174,7 +175,8 @@ def _pid_start(pid: int):
 class TabReader:
     """Use from a single resident thread. Its private UIA thread owns all proxies."""
 
-    def __init__(self):
+    def __init__(self, *, include_split=False):
+        self._include_split = include_split
         self._probe = _ProbeLane()
         self._samples = OrderedDict()
 
@@ -207,7 +209,8 @@ class TabReader:
         resample = (refresh or previous is None or role != previous.role
                     or not 0 <= now - previous.attempted_at < interval)
         started = time.perf_counter()
-        read = self._probe.call("read", hwnd, generation, browser, title, resample, refresh or previous is None)
+        read = self._probe.call("read", hwnd, generation, browser, title, resample, refresh or previous is None,
+                                self._include_split and role != "nonforeground")
         duration = time.perf_counter() - started
         now = time.monotonic()
         if (win.window_pid(hwnd) != pid or _pid_start(pid) != generation[1] or win.window_title(hwnd) != title):
@@ -227,7 +230,7 @@ class TabReader:
             )
         else:
             sample = previous
-        obs = self._observation(hwnd, pid, browser, title, sample, now)
+        obs = replace(self._observation(hwnd, pid, browser, title, sample, now), split_urls=read.split_urls)
         if read.sampled and not obs.read_failed:
             sample.verified = obs
         _remember(self._samples, hwnd, sample, _MAX_WINDOWS)

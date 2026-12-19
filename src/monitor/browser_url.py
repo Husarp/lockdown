@@ -7,7 +7,7 @@ import sys
 import threading
 from collections import OrderedDict, deque
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import uiautomation as auto
 
@@ -16,6 +16,7 @@ from monitor.browser_catalog import BROWSERS, BrowserIdentity, identify
 
 SEARCH_DEPTH = 10
 _MAX_CONTROLS = 160
+_MAX_SPLIT_CONTROLS = 64
 _MAX_WINDOWS = 64
 _READ_TIMEOUT = 0.3
 _EDITS = {"EditControl", "ComboBoxControl"}
@@ -23,7 +24,8 @@ _ADDRESS_IDS = {"urlbar-input", "urlbar", "addressbar", "address-bar", "address-
                 "omnibox", "location-bar", "locationbar"}
 _NAV_IDS = {"nav-bar", "navigation-bar", "navigation-toolbar", "address-toolbar", "omnibox-container"}
 _TAB_IDS = {"tabbrowser-tabs", "tabstrip", "tab-strip", "vertical-tabs"}
-_CONTENT_IDS = {"appcontent", "tabbrowser-tabpanels", "webview", "browser"}
+_FIREFOX_PANELS = "tabbrowser-tabpanels"
+_CONTENT_IDS = {"appcontent", _FIREFOX_PANELS, "webview", "browser"}
 _CONTENT_CLASSES = {"chrome_renderwidgethosthwnd", "internet explorer_server", "webview", "webview2"}
 _TAB_URL_IDS = {"selected-tab-url", "tab-url"}
 
@@ -38,6 +40,7 @@ class ChromeRead:
     reason: str | None = None
     sampled: bool = True
     count: int | None = None
+    split_urls: tuple[str, ...] = ()
 
 
 def _key(control, name):
@@ -56,7 +59,7 @@ def _window_class(window):
     return "other"
 
 
-def _chrome(window):
+def _chrome(window, include_split=False):
     """Breadth-first scan of browser chrome; never descend into a page or renderer."""
     pending = deque([(window, 0, False)])
     visited = 0
@@ -66,7 +69,11 @@ def _chrome(window):
         kind = control.ControlTypeName
         aid = _key(control, "AutomationId")
         cls = _key(control, "ClassName")
-        if depth and (kind == "DocumentControl" or aid in _CONTENT_IDS or cls in _CONTENT_CLASSES):
+        if include_split and aid == _FIREFOX_PANELS:
+            yield control, kind, aid, cls, False
+            continue
+        if depth and (kind == "DocumentControl" or cls in _CONTENT_CLASSES
+                      or (aid in _CONTENT_IDS and not (include_split and aid in {"browser", "appcontent"}))):
             continue
         nav = nav or aid in _NAV_IDS or cls in {"navigationtoolbar", "locationbarview", "omniboxcontainer"}
         yield control, kind, aid, cls, nav
@@ -75,6 +82,43 @@ def _chrome(window):
             while child is not None and visited + len(pending) < _MAX_CONTROLS:
                 pending.append((child, depth + 1, nav))
                 child = child.GetNextSiblingControl()
+
+
+def _firefox_split_urls(panels):
+    """Read browser-supplied URLs from two side-by-side top-level documents."""
+    pending = deque([panels])
+    documents = []
+    visited = 0
+    while pending:
+        control = pending.popleft()
+        visited += 1
+        if control.IsOffscreen:
+            continue
+        if control.ControlTypeName == "DocumentControl":
+            rect = control.BoundingRectangle
+            if rect.left < rect.right and rect.top < rect.bottom:
+                documents.append((control, rect))
+            continue   # Never inspect anything inside a web page, including frames.
+        child = control.GetFirstChildControl()
+        while child is not None and visited + len(pending) < _MAX_SPLIT_CONTROLS:
+            pending.append(child)
+            child = child.GetNextSiblingControl()
+    if len(documents) != 2:
+        return ()
+    (left, a), (right, b) = sorted(documents, key=lambda doc: doc[1].left)
+    if a.right > b.left or min(a.bottom, b.bottom) <= max(a.top, b.top):
+        return ()
+    urls = []
+    for doc in (left, right):
+        try:
+            pattern = doc.GetValuePattern()
+            value = pattern.Value if pattern is not None else None
+        except Exception:
+            continue   # A pane can deny its address while the other still exposes a usable URL.
+        url, host = classify_address(value)
+        if host and url.lower().startswith(("http://", "https://")):
+            urls.append(url)
+    return tuple(urls)
 
 
 def _stage(kind, aid, cls, nav, family):
@@ -151,13 +195,26 @@ class _WindowControls:
         self.strips = []
         self.bar = None
         self.stage = "chrome"
+        self.panels = None
 
 
 class _Probe:
     def __init__(self):
         self.windows = OrderedDict()
 
-    def read(self, hwnd, generation, browser, title, sample=True, rebuild=False):
+    def read(self, hwnd, generation, browser, title, sample=True, rebuild=False, include_split=False):
+        include_split = include_split and browser.family == "mozilla"
+        read = self._read_address(hwnd, generation, browser, title, sample, rebuild, include_split)
+        state = self.windows[hwnd]
+        if include_split and state.panels is not None:
+            try:
+                return replace(read, split_urls=_firefox_split_urls(state.panels))
+            except Exception:
+                # Reacquire chrome on the next tick if Firefox replaced its pane tree.
+                state.title = ""
+        return read
+
+    def _read_address(self, hwnd, generation, browser, title, sample, rebuild, include_split):
         state = self.windows.get(hwnd) or _WindowControls()
         if state.generation != generation or rebuild:
             state = _WindowControls()
@@ -182,16 +239,18 @@ class _Probe:
             pass
 
         try:
-            return self._discover(hwnd, browser, title, state)
+            return self._discover(hwnd, browser, title, state, include_split)
         except Exception as exc:
             state.bar = None
             state.strips = []
             state.tab_token = None
+            state.panels = None
             return ChromeRead(window_class=state.window_class, stage="chrome", reason=_automation_error(exc))
 
-    def _discover(self, hwnd, browser, title, state):
+    def _discover(self, hwnd, browser, title, state, include_split):
         state.title = title
         state.bar = None
+        state.panels = None
         window = auto.ControlFromHandle(hwnd)
         if window is None:
             return ChromeRead(reason="window-unavailable")
@@ -199,7 +258,9 @@ class _Probe:
         candidates = {stage: [] for stage in ("fast-selector", "address-id", "navigation-value")}
         state.strips = []
         if callable(getattr(window, "GetFirstChildControl", None)):
-            for control, kind, aid, cls, nav in _chrome(window):
+            for control, kind, aid, cls, nav in _chrome(window, include_split):
+                if include_split and aid == _FIREFOX_PANELS:
+                    state.panels = control
                 if kind == "TabControl" or aid in _TAB_IDS or cls.endswith("tabstrip"):
                     state.strips.append(control)
                 stage = _stage(kind, aid, cls, nav, browser.family)

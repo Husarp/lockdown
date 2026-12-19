@@ -1,7 +1,7 @@
 // The corner window: reminder popups and in-app notices as a stack of cards (newest lowest).
 // Python owns the list and pushes it whole (`corner` event, {cards}); this file only reconciles the DOM with it (keyed:
 // a card that is still there is not rebuilt), times notices out (8 s, held while the mouse is over one), tells Python what
-// was pressed (`corner_answer`) and how tall the stack is (`corner_size`, so the window can be cut to fit).
+// was pressed (`corner_answer`) and the card outlines (`corner_size`, so the window can be cut to fit).
 // Nothing runs while no card is up: the only timers are the notices' own and one animation-frame for the size report.
 import { ld } from "./bridge.js";
 import { symbol } from "./icons.js";
@@ -56,7 +56,7 @@ export function createCorner(env = {}) {
 
   const cards = new Map();        // key -> {data, el, timer, busy, leaving}
   const closed = new Map();       // key -> id of the card the user closed here (a stale push must not bring it back)
-  let reported = -1;
+  let reported = "";
   let seq = -1;                   // the newest list seen: an older one (corner_ready answering late) is ignored
   let framePending = false;
 
@@ -72,9 +72,15 @@ export function createCorner(env = {}) {
   function reportSize() {
     framePending = false;
     const height = root.childElementCount ? Math.ceil(root.getBoundingClientRect().height) : 0;
-    if (height === reported) return;
-    reported = height;
-    if (height > 0) Promise.resolve(call("corner_size", height, window.devicePixelRatio || 1)).catch(() => {});
+    const dpr = window.devicePixelRatio || 1;
+    const outlines = [...root.children].map((el) => {
+      const { left, top, right, bottom } = el.getBoundingClientRect();
+      return [left, top, right, bottom, parseFloat(getComputedStyle(el).borderTopLeftRadius)];
+    });
+    const layout = JSON.stringify([height, dpr, outlines]);
+    if (layout === reported) return;
+    reported = layout;
+    if (height > 0) Promise.resolve(call("corner_size", height, dpr, outlines)).catch(() => {});
   }
   function sizeSoon() {
     if (framePending) return;
@@ -127,7 +133,8 @@ export function createCorner(env = {}) {
   }
 
   function noticeEl(card) {
-    const el = h("section", "cc cc-notice" + (card.data.sticky ? " sticky" : ""));
+    const clickDismiss = !card.data.sticky || card.data.buttons.length === 0;
+    const el = h("section", "cc cc-notice" + (clickDismiss ? " cc-click-dismiss" : ""));
     const head = h("div", "cc-h");
     const x = h("button", "cc-close");
     x.type = "button";
@@ -137,8 +144,8 @@ export function createCorner(env = {}) {
     head.append(icon("shield"), h("b", "", "Lockdown"), h("span", "cc-when", "now"), x);
     el.append(head, h("p", "cc-msg", card.data.text));
     if (card.data.buttons.length) el.append(buttons(card));
+    if (clickDismiss) el.addEventListener("click", () => answer(card, "close"));
     if (!card.data.sticky) {
-      el.addEventListener("click", () => answer(card, "close"));
       el.addEventListener("mouseenter", () => { clearT(card.timer); card.timer = 0; });
       el.addEventListener("mouseleave", () => arm(card));
       arm(card);
@@ -217,7 +224,10 @@ export function createCorner(env = {}) {
 if (typeof document !== "undefined" && document.getElementById("stack")) {
   document.getElementById("sprite").innerHTML = ["alarm", "shield", "x"].map(symbol).join("");   // (the three icons used here)
   const corner = createCorner();
-  const lookNow = () => ld.call("get_theme").then((look) => applyLook(look)).catch(() => {});
+  const lookNow = () => ld.call("get_theme").then((look) => {
+    applyLook(look);
+    corner.sizeSoon();
+  }).catch(() => {});
   ld.on("corner", (payload) => {
     const wasEmpty = !corner.cards.size;
     corner.render(payload);
@@ -229,5 +239,6 @@ if (typeof document !== "undefined" && document.getElementById("stack")) {
     return ld.call("page_ready", "corner");    // only now may Python show the window: the cards are drawn
   }).catch(() => {});
   window.addEventListener("resize", corner.sizeSoon);
+  window.addEventListener("scroll", corner.sizeSoon, { passive: true });
   document.documentElement.dataset.ready = "1";
 }

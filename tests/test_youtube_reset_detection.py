@@ -2,13 +2,14 @@
 import json
 from datetime import datetime
 from importlib.util import find_spec
+from types import SimpleNamespace
 
 import pytest
 
 import rules
 from db import Database
 from monitor import usage, win
-from test_browser_tab_reader import HWND, desktop
+from test_browser_tab_reader import HWND, OTHER, YT, Node, desktop
 from test_fast_tick import Clock
 from test_usage_counting import counting, play, reasons, used
 
@@ -109,3 +110,66 @@ def test_profile_title_stays_attributed_across_reset_with_bar_unavailable(visibl
     visible_chrome.title = "Unrelated title - Google Chrome"
     obs = visible_chrome.reader.read(HWND, visible_chrome.exe, role="foreground", refresh=True)
     assert obs.host is None and not obs.actionable
+
+
+@pytest.mark.parametrize("address_error", [False, True])
+def test_visible_firefox_split_tab_spends_quota_while_other_pane_has_focus(tmp_path, monkeypatch, desktop, address_error):
+    db = Database(tmp_path / "t.db")
+    yt = db.add_item("YouTube", ["youtube.com"], "site",
+                     rules=[{"rule_type": "time_limit", "daily_limit_min": 1}])
+    desktop.exe = "firefox.exe"
+    desktop.file = tmp_path / desktop.exe
+    desktop.file.touch()
+    desktop.root.ClassName = "MozillaWindowClass"
+    desktop.title = "Work — Mozilla Firefox"
+    desktop.bar.ControlTypeName = "ComboBoxControl"
+    desktop.bar.AutomationId = "urlbar-input"
+    desktop.bar.value = OTHER
+    nested = Node("DocumentControl", value="https://embedded.example")
+    work = Node("DocumentControl", value=OTHER, children=[nested])
+    if address_error:
+        def unreadable():
+            raise OSError("Firefox did not provide the pane's address")
+        monkeypatch.setattr(work, "GetValuePattern", unreadable)
+    video = Node("DocumentControl", value=YT)
+    hidden = Node("DocumentControl", value="https://background.example")
+    hidden.IsOffscreen = True
+    work.BoundingRectangle = SimpleNamespace(left=0, right=900, top=100, bottom=1080)
+    video.BoundingRectangle = SimpleNamespace(left=906, right=1920, top=100, bottom=1080)
+    panels = Node("PaneControl", "tabbrowser-tabpanels", children=[work, video, hidden])
+    desktop.root.set_children(desktop.strip, desktop.bar, Node("PaneControl", "browser", children=[panels]))
+    monkeypatch.setattr(usage, "_tab_local", SimpleNamespace())
+    monkeypatch.setattr(win, "foreground_process", lambda: (HWND, desktop.exe, str(desktop.file)))
+    monkeypatch.setattr(win, "front_windows", lambda: [])
+    monkeypatch.setattr(win, "session_locked", lambda: False)
+
+    clock = Clock(monkeypatch, datetime(2026, 10, 3, 10))
+    tracker = counting(clock)
+    assert usage.sense_desktop()[1] == OTHER
+    play(db, tracker, clock, 59, .5, usage.sense_desktop)
+    # Briefly focus YouTube, then switch back. The two sources must charge it only once.
+    desktop.bar.value = YT
+    desktop.title = "Clip - YouTube — Mozilla Firefox"
+    play(db, tracker, clock, .5, .5, usage.sense_desktop)
+    desktop.bar.value = OTHER
+    desktop.title = "Work — Mozilla Firefox"
+    play(db, tracker, clock, .5, .5, usage.sense_desktop)
+    tracker.flush(db)
+    bucket = rules.time_bucket("day", clock.now)
+    assert used(db, f"item:{yt}", bucket, clock.now) == 60
+    assert reasons(db, clock.now, yt) == ["limit"]
+    history = db.conn.execute("SELECT site, SUM(seconds) FROM activity GROUP BY site")
+    assert [tuple(row) for row in history] == [("example.com", 60)]
+    assert nested.values_read == hidden.values_read == 0
+
+    # Closing split view leaves only the selected site and must stop charging immediately.
+    video.IsOffscreen = True
+    play(db, tracker, clock, 1, .5, usage.sense_desktop)
+    # Overlapping documents are also insufficient evidence of visible split panes.
+    video.IsOffscreen = False
+    video.BoundingRectangle = work.BoundingRectangle
+    reads = video.values_read
+    play(db, tracker, clock, 1, .5, usage.sense_desktop)
+    tracker.flush(db)
+    assert video.values_read == reads
+    assert used(db, f"item:{yt}", bucket, clock.now) == 60

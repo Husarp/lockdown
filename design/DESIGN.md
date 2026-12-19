@@ -242,3 +242,18 @@ the selected sidebar item, and cards on the light-grey background.
 | `29_settings` / `30_settings_bottom` | Settings |
 | `31_display_settings` | Display settings window (gear icon) |
 | `32_popup_notification` | In-app pop-up notification |
+
+### Desktop notification dismissal
+
+```mermaid
+flowchart TD
+    noticeVisible[Lockdown card visible] -->|Close pressed| noticeHidden[Card dismissed]
+    noticeVisible -->|Body clicked and no actions or card is transient| noticeHidden
+    noticeVisible -->|Body clicked and card is sticky with actions| noticeVisible
+    noticeVisible -->|Timer elapsed and card is transient and pointer is away| noticeHidden
+    noticeVisible -->|Action clicked| noticeHidden
+    noticeHidden -->|An action was clicked| noticeAction[Selected action runs]
+    noticeHidden -->|No cards remain| noticeHostHidden[Corner window hidden]
+    nativeNoticeVisible[Windows toast visible] -->|Body clicked and no actions| nativeNoticeHidden[Toast dismissed]
+    nativeNoticeVisible -->|Body clicked and toast has actions| nativeNoticeOpen[Lockdown opens]
+```

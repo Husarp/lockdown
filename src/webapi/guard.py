@@ -60,6 +60,7 @@ class _Pending:
         self.started = None        # first begin(), never reset by new puzzles or another begin()
         self.mode = None            # set by begin(): phrase | grid | math | memory | sort | password | totp | waiting | closed
         self.run = None             # the challenges.Run (steps, puzzle, progress) while a puzzle is up
+        self.requirements = None    # Anti-Bypass requirements used at begin()
 
     @property
     def phrase(self):
@@ -187,6 +188,15 @@ class GuardService:
 
     # ---------------- the challenge
 
+    def _requirements(self, pending, cfg):
+        """The settings a run relies on, excluding runtime unlock timestamps and unrelated choices."""
+        steps = (antibypass.uninstall_steps(cfg) if pending.uninstall
+                 else antibypass.asked_steps(cfg, self.secrets.ready()))
+        return {"steps": steps, "grid": bool(cfg["grid"]), "complex": bool(cfg.get("complex")),
+                "own": antibypass.own_phrase(cfg), "enabled": bool(cfg["phrase"]),
+                "challenge_only": antibypass.challenge_only(cfg), "wait": cfg["wait_min"] or 0,
+                "hours": cfg["windows"] if cfg["hours"] else None}
+
     def begin(self, ticket) -> Envelope:
         """What the challenge shows: {mode: phrase | grid | math | memory | sort | waiting | closed, changes, more, ...}.
         A fresh run of the step list is made and kept here (new puzzles every call). The first puzzle's fields are at
@@ -202,6 +212,8 @@ class GuardService:
                 pending.started = self._mono()
         db = self._db()
         cfg, now = antibypass.settings(db), self._now(db)
+        requirements = None if pending.plain else self._requirements(pending, cfg)
+        challenge_only = requirements is not None and requirements["challenge_only"]
         data = {"changes": pending.changes[:SHOWN_CHANGES], "more": max(0, len(pending.changes) - SHOWN_CHANGES),
                 "unlock_min": antibypass.UNLOCK_MIN, "now": now.isoformat(timespec="seconds")}
         waiting, run = antibypass.waiting_until(cfg, now), None
@@ -223,20 +235,20 @@ class GuardService:
             data["next_open"] = nxt.isoformat(timespec="seconds") if nxt else None
             data["hours_text"] = ", ".join(f"{days_text(w['days'])} {w['start']}-{w['end']}" for w in cfg["windows"])
         else:
-            steps = (antibypass.uninstall_steps(cfg) if pending.uninstall
-                     else antibypass.asked_steps(cfg, self.secrets.ready()))
-            run = challenges.Run(steps, grid=bool(cfg["grid"]), complex=bool(cfg.get("complex")),
-                                 own=antibypass.own_phrase(cfg), rng=self._rng, clock=lambda: self._mono(),
-                                 kinds=challenges.AB_KINDS, secrets=self.secrets, recovery=not pending.dry)
+            run = challenges.Run(requirements["steps"], grid=requirements["grid"], complex=requirements["complex"],
+                                 own=requirements["own"], rng=self._rng, clock=lambda: self._mono(),
+                                 kinds=challenges.AB_KINDS, secrets=self.secrets,
+                                 recovery=not (pending.dry or challenge_only))
             mode = self._mode(run)
             data.update(self._shown(run))
-        data["supervisor"] = challenge_secrets.status(db)["supervisor"]["set"]
+        data["supervisor"] = not challenge_only and challenge_secrets.status(db)["supervisor"]["set"]
         data["mode"] = mode
         with self._lock:
             if self._open is not pending:        # replaced while we were working
                 return self._unavailable(ticket)
             pending.mode = mode
             pending.run = run
+            pending.requirements = requirements
         return ok(data)
 
     def _mode(self, run) -> str:
@@ -269,13 +281,20 @@ class GuardService:
         if pending is None:
             return self._unavailable(ticket)
         db = self._db()
-        cfg, now = antibypass.settings(db), self._now(db)
-        if isinstance(typed, dict) and list(typed) == ["supervisor"]:
-            # This authorizes just the stored action, including during waits / closed hours.
-            # Preserve existing waits / unlocks unless the explicit action is "Unlock to edit".
-            with self._lock:
-                if self._open is not pending:
-                    return self._unavailable(ticket)
+        alternate_code = isinstance(typed, dict) and list(typed) in (["supervisor"], ["recovery"])
+        supervisor = alternate_code and "supervisor" in typed
+        waiting = None
+        with self._lock, antibypass.settings_lock:
+            if self._open is not pending:
+                return self._unavailable(ticket)
+            cfg, now = antibypass.settings(db), self._now(db)
+            if alternate_code and not pending.plain and antibypass.challenge_only(cfg):
+                return fail("Complete the challenge yourself. Supervisor and recovery codes are disabled.")
+            if pending.requirements is not None and pending.requirements != self._requirements(pending, cfg):
+                return fail("The challenge requirements changed. Start the change again.")
+            if supervisor:
+                # This authorizes the stored action during waits / closed hours too. Preserve existing
+                # waits / unlocks unless the explicit action is "Unlock to edit".
                 if pending.started is None or pending.mode is None:
                     return fail("Start the challenge first.")
                 approved = self.secrets.check_supervisor(typed["supervisor"])
@@ -285,26 +304,27 @@ class GuardService:
                     applog.record("challenge_failed", self._failed(pending, "wrong supervisor code"), db)
                     return fail("That supervisor code isn't right (or it was used already).")
                 self._end_locked("has already been used")
-            if pending.unlock_only:
-                antibypass.unlock(db, now, wait=False)
+                if pending.unlock_only:
+                    antibypass.unlock(db, now, wait=False)
+            else:
+                run = pending.run
+                if pending.mode not in MODES or run is None:
+                    return fail("There is nothing to type right now.")
+                if not pending.plain and (antibypass.waiting_until(cfg, now) or antibypass.status(cfg, now) == "closed"
+                                          or (pending.uninstall and antibypass.uninstall_waiting(db, now))):
+                    return fail("Changes like this aren't possible right now.")
+                was = run.step
+                result = run.answer(typed)
+                if result == challenges.PASSED:
+                    self._end_locked("has already been used")   # one use, whatever happens next
+                    if not (pending.plain or pending.dry):
+                        waiting = antibypass.uninstall_pass(db, now) if pending.uninstall else antibypass.unlock(db, now)
+                else:
+                    pending.mode = self._mode(run)
+                shown = None if result == challenges.PASSED else self._shown(run)
+        if supervisor:
             applog.record("challenge_passed", "Supervisor code accepted (" + self._for(pending) + ")", db)
             return ok({"passed": True, "result": pending.action()})
-        if pending.mode not in MODES or pending.run is None:
-            return fail("There is nothing to type right now.")
-        if not pending.plain and (antibypass.waiting_until(cfg, now) or antibypass.status(cfg, now) == "closed"
-                                  or (pending.uninstall and antibypass.uninstall_waiting(db, now))):
-            return fail("Changes like this aren't possible right now.")
-        run = pending.run
-        with self._lock:
-            if self._open is not pending:
-                return self._unavailable(ticket)
-            was = run.step
-            result = run.answer(typed)
-            if result == challenges.PASSED:
-                self._end_locked("has already been used")   # one use, whatever happens next
-            else:
-                pending.mode = self._mode(run)
-            shown = None if result == challenges.PASSED else self._shown(run)
         if result == challenges.MISMATCH:
             applog.record("challenge_failed", self._failed(pending, "what was typed didn't match"), db)
             return fail("That doesn't match - try again.")
@@ -339,7 +359,6 @@ class GuardService:
         if pending.dry:
             applog.record("challenge_passed", "Anti-Bypass challenge passed (a practice run, nothing was changed)", db)
             return ok({"passed": True, "dry": True, "result": pending.action()})
-        waiting = antibypass.uninstall_pass(db, now) if pending.uninstall else antibypass.unlock(db, now)
         if waiting:
             applog.record("challenge_passed", f"Anti-Bypass challenge passed ({self._for(pending)}); the wait runs "
                                               f"until {waiting:%H:%M}, nothing was changed yet", db)
@@ -382,6 +401,8 @@ class GuardService:
     def grace_ok(self, domain: str, new_state) -> bool:
         """True if `new_state` exactly reverts a tightening made in this domain in the last few seconds - then the
         loosening is allowed without the challenge (and the grace is spent)."""
+        if antibypass.challenge_only(antibypass.settings(self._db())):
+            return False
         with self._lock:
             entry = self._grace.get(domain)
             if entry is None:

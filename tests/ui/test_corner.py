@@ -22,8 +22,8 @@ class Host:
     def hide(self):
         self.calls.append(("hide",))
 
-    def place(self, height, dpr=1.0):
-        self.calls.append(("place", height, dpr))
+    def place(self, height, dpr=1.0, outlines=()):
+        self.calls.append(("place", height, dpr, outlines))
 
     @property
     def placed(self):
@@ -191,9 +191,10 @@ def test_notices_close_by_themselves_after_8_seconds_and_hold_while_hovered(corn
     assert corner.corner.cards() == [] and corner.host.calls[-1] == ("hide",)   # Python knew, and hid the window
 
 
-def test_clicking_a_notice_closes_it(corner):
+@pytest.mark.parametrize("sticky", [False, True])
+def test_clicking_a_notice_without_actions_closes_it(corner, sticky):
     page = corner.open()
-    corner.corner.notice("Passing by")
+    corner.corner.notice("Passing by", sticky=sticky)
     corner.sync()
     corner.wait_keys([corner.corner.cards()[0]["key"]])
     page.locator("#stack > .cc .cc-msg").click()
@@ -249,13 +250,29 @@ def test_the_page_reports_its_height_so_the_window_can_be_cut_to_fit(corner):
     deadline = time.time() + 3
     while not corner.host.placed and time.time() < deadline:
         time.sleep(0.02)
-    height, dpr = corner.host.placed[-1][1:]
+    height, dpr, outlines = corner.host.placed[-1][1:]
     assert dpr == 1 and abs(height - page.evaluate("document.getElementById('stack').getBoundingClientRect().height")) <= 1
+    assert len(outlines) == 1
+    left, top, right, bottom, radius = outlines[0]
+    assert 0 < left < right < 360 and 0 < top < bottom < height and radius > 0
     popup(corner, "custom:b", "A longer one. " * 8)
     corner.sync()
     corner.wait_keys(["custom:a", "custom:b"])
     time.sleep(0.2)
     assert corner.host.placed[-1][1] > height
+
+
+def test_a_stack_taller_than_the_corner_viewport_can_scroll_to_its_last_card(corner):
+    page = corner.open(height=140)
+    popup(corner, "custom:a", "The first card is visibly taller than the viewport. " * 8)
+    popup(corner, "custom:b")
+    corner.sync()
+    corner.wait_keys(["custom:a", "custom:b"])
+
+    page.mouse.move(150, 60)
+    page.mouse.wheel(0, 1000)
+    page.wait_for_function("window.scrollY > 0 && document.querySelector('#stack').lastElementChild"
+                           ".getBoundingClientRect().top < window.innerHeight")
 
 
 def test_a_card_is_on_screen_within_50_ms_of_the_push(corner, capsys):

@@ -6,6 +6,7 @@
 //                             text is "{names} unlocked until HH:MM" (the page shows it as a notice).
 import { iconKey, iconUrl } from "./appicon.js";
 import { ld } from "./bridge.js";
+import { CANCELLED, guarded } from "./challenge.js";
 import { openDialog } from "./dialog.js";
 import { confirmButton, el, esc, px, setText, toast } from "./ui.js";
 import { createVList } from "./vlist.js";
@@ -139,7 +140,8 @@ export async function openEmergency({ onDone } = {}) {
   async function unlock() {
     err.textContent = "";
     try {
-      const result = await ld.call("emergency_unlock", [...picked], chosen, q("alerts").checked);
+      const result = await guarded(ld.call("emergency_unlock", [...picked], chosen, q("alerts").checked));
+      if (result === CANCELLED) return;
       handle.close(result);
       if (onDone) onDone(result);
     } catch (e) {

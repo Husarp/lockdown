@@ -169,6 +169,7 @@ function challengeCard() {
   return `<section class="card card-x" data-card="challenges"><header class="card-h">${kic("k-brand", "keyboard")}<h3>Challenges</h3></header>
     <div class="card-b">
       ${field("Ask a challenge", "Before anything that loosens a block - the steps below, one after another.", sw(false, 'data-k="phrase" aria-label="Ask a challenge"'), "lead")}
+      ${field("Complete the challenge yourself", "With the challenge on, supervisor and recovery codes cannot replace it. Emergency unlocks for apps and sites also need the challenge.", sw(false, 'data-k="challenge_only" aria-label="Complete the challenge yourself"'))}
       ${csec(k, "layers", "Steps - done top to bottom", `
         <div class="ab-steps" data-k="steps"></div>
         <div class="ab-savebar"><p class="ab-why" data-k="steps-why" role="status"></p>
@@ -235,7 +236,7 @@ function alwaysCard() {
 function protectsCard() {
   return `<section class="card"><header class="card-h">${kic("k-block", "ban")}<h3>What needs the challenge</h3></header>
     <div class="card-b stack-sm"><ul class="ab-list small">${PROTECTS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
-      <p class="ab-foot">Making blocks stricter is always instant. Not included: the emergency unlock (it has its own limit) and changing when limits reset (it never shortens a limit day). Stopping a locked mode always needs the phrase, even with no challenge turned on here.</p></div></section>`;
+      <p class="ab-foot">Making blocks stricter is always instant. Emergency unlocks have their own limit. Changing when limits reset never shortens a limit day. Stopping a locked mode always needs the phrase, even with no challenge turned on here.</p></div></section>`;
 }
 
 // ---------------------------------------------------------------- loading and painting
@@ -288,6 +289,7 @@ function paintBanner() {
 function paintChallenges(keepTyped, committed) {
   const c = d.config;
   setSwitch(q("phrase"), c.phrase);
+  setSwitch(q("challenge_only"), !!c.challenge_only);
   setSwitch(q("complex"), c.complex);
   setSwitch(q("grid"), c.grid);
   setSwitch(q("own"), c.use_own);
@@ -629,7 +631,7 @@ function wire() {
   root.addEventListener("change", (e) => {
     const t = e.target;
     const k = t.dataset && t.dataset.k;
-    if (k === "phrase" || k === "complex" || k === "grid" || k === "hours" || k === "sort_unassigned") save({ [k]: t.checked });
+    if (["phrase", "challenge_only", "complex", "grid", "hours", "sort_unassigned"].includes(k)) save({ [k]: t.checked });
     else if (k === "own") commitOwn(t.checked);
     else if (k === "wait") commitWait();
     else if (k === "lockdown") switchLockdown(t.checked);

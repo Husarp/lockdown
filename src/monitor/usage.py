@@ -118,13 +118,14 @@ def used_categories(exe: str | None, url: str | None, idle: bool, used: list[dic
 
 def sense_desktop():
     """(foreground exe, its browser URL or None, reserved zero (legacy sensor slot), exe path or None, its pid or None,
-    the other windows in front) - None exe when nothing is in front.
+    the other visible windows and split panes) - None exe when nothing is in front.
 
     The other windows in front (0.84.2): on a second monitor the window on top is in use too - a game left
     running there, a video playing - while you work on the first. One per window in front on any monitor other
     than the foreground one (win.front_windows: not minimized, not behind another window, not on another virtual
     desktop): (exe, its active tab's URL if it is a browser, exe path or None, pid). They count towards limits and
-    allowances only; screen time stays what you were doing (the foreground)."""
+    allowances only; screen time stays what you were doing (the foreground). A split pane adds one site-only row
+    using that same shape."""
     from monitor import win
     hwnd, exe, path = win.foreground_process()
     if win.session_locked():   # locked: nothing is being used, whatever window was in front
@@ -134,12 +135,15 @@ def sense_desktop():
         for o_hwnd, o_pid, o_exe, o_path in win.front_windows():
             if o_hwnd == hwnd:
                 continue
-            others.append((o_exe, _sample_tab(o_hwnd, o_exe, o_path, "visible"), o_path or None, o_pid))
+            url, split_urls = _sample_tab(o_hwnd, o_exe, o_path, "visible")
+            others.append((o_exe, url, o_path or None, o_pid))
+            others.extend((None, pane_url, None, None) for pane_url in split_urls if pane_url != url)
     except Exception:
         log.exception("Couldn't list the windows in front on the other monitors")
     if not hwnd:
         return None, None, 0.0, None, None, others
-    url = _sample_tab(hwnd, exe, path, "foreground")
+    url, split_urls = _sample_tab(hwnd, exe, path, "foreground")
+    others.extend((None, pane_url, None, None) for pane_url in split_urls if pane_url != url)
     return exe or None, url, 0.0, path or None, win.window_pid(hwnd) or None, others
 
 
@@ -150,14 +154,13 @@ def _sample_tab(hwnd, exe, path, role):
     from monitor import browser_catalog, tab_reader
 
     if not browser_catalog.identify(exe, path):
-        return None
+        return None, ()
     if not hasattr(_tab_local, "reader"):
-        _tab_local.reader = tab_reader.TabReader()
+        _tab_local.reader = tab_reader.TabReader(include_split=True)
     observation = _tab_local.reader.read(hwnd, exe, role=role)
     # The reader publishes current plain observations for media attribution in recent_observations.
-    if observation and observation.host:
-        return observation.url or observation.host
-    return None
+    url = (observation.url or observation.host) if observation.host else None
+    return url, observation.split_urls
 
 
 def window_contributors(exe, url, items, categories, path, owners):

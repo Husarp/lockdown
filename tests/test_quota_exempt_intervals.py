@@ -187,9 +187,12 @@ def test_desktop_uses_one_tab_reader_with_both_roles(monkeypatch):
     calls = []
 
     class Reader:
+        def __init__(self, *, include_split):
+            assert include_split
+
         def read(self, hwnd, exe, *, role, refresh=False):
             calls.append((hwnd, exe, role))
-            return SimpleNamespace(url=None, host=f"{hwnd}.example")
+            return SimpleNamespace(url=None, host=f"{hwnd}.example", split_urls=())
 
     monkeypatch.setattr(monitor, "browser_catalog", SimpleNamespace(identify=lambda exe, path: True), raising=False)
     monkeypatch.setattr(monitor, "tab_reader", SimpleNamespace(TabReader=Reader), raising=False)

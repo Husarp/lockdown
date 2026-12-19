@@ -139,7 +139,8 @@ See [PLAN.md](PLAN.md) for the full plan and later phases.
 - Daily limits: the tray agent checks the windows in front twice a second, reads the active browser tab's address
   (Windows UI Automation — Chrome, Edge, Brave, Firefox, no extension needed) and counts time on limited sites and
   apps; the service blocks the site once the limit is used up,
-  until the limit period ends (at the limit reset time).
+  until the limit period ends (at the limit reset time). Firefox Split View counts both visible sites when
+  Windows accessibility exposes their addresses. Screen Time history follows the focused site.
 - The service keeps its own trusted time (internet time + the Windows tick counter), so changing the Windows clock
   doesn't unlock anything; clock changes are logged.
 - Site icons are downloaded once from Google's favicon service and cached in `%LOCALAPPDATA%\Lockdown\icons`
@@ -162,6 +163,21 @@ See [PLAN.md](PLAN.md) for the full plan and later phases.
   are rolled into daily totals (kept forever) by the tray app once a day, so charts, streaks, the calendar and the
   CSV export are unchanged. Only once 33 days with recorded data follow a day is it rolled up, so a wrong clock
   can't take recent detail. Limit usage, emergency unlocks, settings and rules are never pruned (`src/retention.py`).
+
+### Firefox split-view limits
+
+```mermaid
+flowchart TD
+    WindowSample[Sample a visible Firefox window]
+    SplitCount[Charge limits for both readable sites]
+    FocusedCount[Charge limits for the selected site if known]
+    NextSample[Wait for the next desktop sample]
+    WindowSample -->|Two on-screen documents are side by side in the tab panel| SplitCount
+    WindowSample -->|No visible split or accessibility read failed| FocusedCount
+    SplitCount -->|Record the focused site in Screen Time| NextSample
+    FocusedCount -->|Record the focused site in Screen Time| NextSample
+    NextSample -->|Firefox window still visible| WindowSample
+```
 
 ## Install
 

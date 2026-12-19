@@ -1,6 +1,7 @@
 """R02: GuardService - the Anti-Bypass challenge decided in Python (ticket, phrase, typing time, unlock, grace)."""
 import random
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import pytest
@@ -94,6 +95,97 @@ def test_free_inside_an_unlock_runs_at_once(env):
     ab.unlock(env.db, NOW)
     change = Change()
     assert ask(env, change)["data"] == {"saved": 1}
+
+
+def test_enabling_challenge_only_blocks_codes_on_an_already_open_ticket(env, monkeypatch):
+    import challenge_secrets
+
+    challenge_secrets.set_totp(env.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
+    recovery = challenge_secrets.make_recovery(env.db, NOW)
+    change = Change()
+    ticket, shown = open_challenge(env, change)
+    assert shown["supervisor"] and shown["run"]["recovery"]
+    ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
+
+    def unexpected_check(*args):
+        pytest.fail("A bypass code reached the credential checker")
+
+    monkeypatch.setattr(env.guard.secrets, "check_supervisor", unexpected_check)
+    monkeypatch.setattr(env.guard.secrets, "use_recovery", unexpected_check)
+    for submission in ({"supervisor": "123456"}, {"recovery": recovery}):
+        reply = env.guard.submit(ticket, submission)
+        assert not reply["ok"] and "Complete the challenge yourself" in reply["error"]
+    assert change.ran == 0
+    typing_time(env, shown["phrase"])
+    reply = env.guard.submit(ticket, shown["phrase"])
+    assert not reply["ok"] and "requirements changed" in reply["error"]
+    assert ab.unlocked_until(ab.settings(env.db), NOW) is None
+    begun = env.guard.begin(ticket)["data"]
+    assert not begun["supervisor"] and not begun["run"]["recovery"]
+    typing_time(env, begun["phrase"])
+    assert env.guard.submit(ticket, begun["phrase"])["data"]["passed"] and change.ran == 1
+
+
+def test_an_old_run_cannot_pass_after_the_challenge_requirements_change(env):
+    change = Change()
+    ticket, shown = open_challenge(env, change)
+    steps = [{"id": "math", "kind": "math", "level": 0, "times": 1}, *ab.settings(env.db)["steps"]]
+    assert env.api.antibypass_save({"steps": steps}, True)["ok"]
+    typing_time(env, shown["phrase"])
+
+    reply = env.guard.submit(ticket, shown["phrase"])
+
+    assert not reply["ok"] and "requirements changed" in reply["error"]
+    assert change.ran == 0 and ab.unlocked_until(ab.settings(env.db), NOW) is None
+    assert env.guard.begin(ticket)["data"]["mode"] == "math"
+
+
+def test_challenge_only_activation_clears_an_inflight_supervisor_unlock(env, monkeypatch):
+    accepted, release, blocked = threading.Event(), threading.Event(), threading.Event()
+    lock = ab.settings_lock
+    unlock = ab.unlock
+
+    class ObservedLock:
+        def __enter__(self):
+            if not lock.acquire(blocking=False):
+                blocked.set()
+                lock.acquire()
+
+        def __exit__(self, *exc):
+            lock.release()
+
+    def held_unlock(*args, **kwargs):
+        accepted.set()
+        assert release.wait(5)
+        return unlock(*args, **kwargs)
+
+    def enable():
+        return env.api.antibypass_save({"challenge_only": True}, True)
+
+    monkeypatch.setattr(ab, "settings_lock", ObservedLock())
+    monkeypatch.setattr(ab, "unlock", held_unlock)
+    monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
+    ticket = env.api.antibypass_unlock_to_edit()["data"]["ticket"]
+    assert env.guard.begin(ticket)["ok"]
+    with ThreadPoolExecutor() as pool:
+        approval = pool.submit(env.guard.submit, ticket, {"supervisor": "123456"})
+        try:
+            assert accepted.wait(5)
+            activation = pool.submit(enable)
+            assert blocked.wait(5)
+        finally:
+            release.set()
+        assert approval.result()["data"]["passed"]
+        assert activation.result()["ok"]
+
+    cfg = ab.settings(env.db)
+    assert ab.challenge_only(cfg) and ab.unlocked_until(cfg, NOW, waiting=True) is None
+
+
+def test_challenge_only_requires_an_edit_window_for_quick_undo(env):
+    ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
+    env.guard.grace_note("protection", "before")
+    assert not env.guard.grace_ok("protection", "before")
 
 
 def test_force_without_an_unlock_asks_even_when_free(env):

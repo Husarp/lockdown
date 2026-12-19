@@ -480,7 +480,7 @@ def backup_import_apply(ctx, token):
         again, _ = _load_checked(path, sha)           # (the challenge can take minutes: look again right before)
         again["settings"] = {k: v for k, v in again.get("settings", {}).items() if k != antibypass.OFF_KEY}
         again["settings"].setdefault(MINIMIZE_INTERVAL_KEY, str(MINIMIZE_INTERVAL_DEFAULT))
-        with _minimize_interval_lock:
+        with _minimize_interval_lock, antibypass.settings_lock:
             warnings = backup.restore(ctx.db, again)
         d = drafts.draft_of(ctx)
         with drafts.lock:

@@ -44,7 +44,7 @@ from .core import ApiError
 MAX_PHRASE_CHARS = 2000              # the longest own phrase (as long as the longest random one)
 MAX_WINDOWS = 14
 SAVE_KEYS = ("phrase", "steps", "length", "grid", "complex", "use_own", "custom_phrase", "hours", "windows", "wait",
-             "sort_unassigned")
+             "sort_unassigned", "challenge_only")
 OFF_CHANGE = "Turn Lockdown off entirely (no blocking, no limits, no reminders, until you turn it back on)"
 _setup_lock = threading.Lock()
 TOTP_SETUP_SEC = 600                 # an authenticator setup that isn't confirmed within this is forgotten
@@ -77,6 +77,8 @@ def describe(cfg: dict) -> str:
                 " (the phrase in a 3×3 grid)" if cfg["grid"] and challenges.has_phrase(steps) else ""))
     if cfg["hours"]:
         parts.append(f"only {hours_text(cfg)}")
+    if antibypass.challenge_only(cfg):
+        parts.append("complete every challenge step yourself")
     return "Loosening a block needs: " + " · ".join(parts) if parts else "Off - loosening a block needs nothing."
 
 
@@ -146,6 +148,7 @@ def _page(ctx) -> dict:
     return {
         "now": _iso(now),
         "config": {"phrase": bool(cfg["phrase"]), "steps": cfg["steps"], "length": cfg["length"],
+                   "challenge_only": bool(cfg["challenge_only"]),
                    "sort_unassigned": bool(cfg["sort_unassigned"]),
                    "grid": bool(cfg["grid"]),
                    "complex": bool(cfg.get("complex")), "use_own": bool(antibypass.own_phrase(cfg)),
@@ -263,6 +266,8 @@ def _fields(sent: dict, old: dict) -> dict:
         new["sort_unassigned"] = _flag(sent["sort_unassigned"], "Let me sort new apps without the challenge")
     if "phrase" in sent:
         new["phrase"] = _flag(sent["phrase"], "Random phrase")
+    if "challenge_only" in sent:
+        new["challenge_only"] = _flag(sent["challenge_only"], "Complete the challenge yourself")
     if "steps" in sent:
         new["steps"] = _steps(sent["steps"])
     if "length" in sent:
@@ -293,7 +298,12 @@ def _fields(sent: dict, old: dict) -> dict:
 def _apply(ctx, fields: dict) -> dict:
     """Write the challenge settings. Runs now, or - after a passed challenge - on whatever thread the challenge ends
     on: it reads the stored settings again, so the unlock the challenge just opened is kept."""
-    antibypass.save(ctx.db, {**antibypass.settings(ctx.db), **fields})
+    with antibypass.settings_lock:
+        old = antibypass.settings(ctx.db)
+        new = {**old, **fields}
+        if antibypass.challenge_only(new) and not antibypass.challenge_only(old):
+            new["unlocked_from"] = new["unlocked_until"] = None
+        antibypass.save(ctx.db, new)
     _poke(ctx)
     return _page(ctx)
 
@@ -305,6 +315,7 @@ def _asked(cfg: dict) -> dict:
     steps = sorted(({**s, "level": 0} if own and s["kind"] == "phrase" else s for s in antibypass.steps_of(cfg)),
                    key=lambda s: s["id"])
     return {**{k: cfg[k] for k in ("phrase", "grid", "hours", "windows", "wait_min")},
+            "challenge_only": antibypass.challenge_only(cfg),
             **({"steps": steps} if cfg["phrase"] else {}),
             **({"own": own} if own else {"length": cfg["length"], "complex": cfg.get("complex")})}
 
@@ -342,7 +353,8 @@ def antibypass_save(ctx, cfg, confirmed=False):
 @core.tighten
 def antibypass_lock(ctx):
     """Lock now: end the unlock that is running. Always free (it only makes things stricter)."""
-    antibypass.lock(ctx.db)
+    with antibypass.settings_lock:
+        antibypass.lock(ctx.db)
     _poke(ctx)
     return _page(ctx)
 

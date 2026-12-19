@@ -3,7 +3,7 @@
 `Corner` is plain Python and holds the truth: the ordered list of cards (oldest first, so the newest is lowest). Every
 change pushes the whole list to the page as one `corner` event (the Publisher coalesces and drops repeats), shows the
 window when the first card comes and hides it when the last one goes. The page (ui/corner.html + js/corner.js) draws
-the list, times the notices out and tells Python what was pressed (`corner_answer`) and how tall the stack is
+the list, times the notices out and tells Python what was pressed (`corner_answer`) and where the rounded cards are
 (`corner_size`).
 
 Python removes a popup's card FIRST and only then lets the reminder engine hear the answer (as the old popup did: a
@@ -20,6 +20,7 @@ import sys
 import threading
 
 CARD_W = 360          # css px: the window is this wide (cards fit it without a sideways scroll)
+SCROLLBAR_W = 8       # css px: matches the corner page's WebView scrollbar
 MARGIN = 12           # css px between the window and the work area's edge
 MAX_BUTTONS = 5
 NOTICE_MS = 8000      # a notice leaves by itself after this (the page times it; it holds while the mouse is over it)
@@ -48,7 +49,7 @@ def _clean_buttons(buttons) -> list[dict]:
 class Corner:
     """The cards. Thread-safe: reminders, workers and the page's calls all arrive on different threads.
 
-    publisher: has `publish(event, payload)` (the corner window's Publisher).   host: `show()`, `hide()`, `place(h, dpr)`.
+    publisher: has `publish(event, payload)` (the corner window's Publisher).   host: `show()`, `hide()`, `place(h, dpr, outlines)`.
     spawn(fn): runs a notice's button callback off the calling thread.
     page_ready: is the page known to work? The agent passes False: the window is then only shown after `page_loaded()`."""
 
@@ -64,6 +65,7 @@ class Corner:
         self._ids = itertools.count(1)
         self._seq = 0                       # counts the changes: the page ignores a list older than the one it has
         self._shown = False
+        self._pending_size = None
         self.height = 0
         self.popup_sink = None              # fn(key, action): the reminder engine hears the answer (on its worker)
 
@@ -79,7 +81,7 @@ class Corner:
 
     def notice(self, message: str, actions=(), sticky: bool = False, *, key: str | None = None,
                warning=False) -> str:
-        """An in-app notice. `actions`: [(label, callback)]; sticky = only its buttons and the ✕ close it."""
+        """An in-app notice. `actions`: [(label, callback)]; sticky = it stays until a click dismisses it or a button is pressed."""
         actions = list(actions)[:MAX_BUTTONS]
         key = key or f"notice:{next(self._ids)}"
         card = {"key": key, "id": next(self._ids), "kind": "notice", "text": str(message), "sticky": bool(sticky),
@@ -166,10 +168,15 @@ class Corner:
                     self._shown = True
                 else:
                     self._shown = self._guard(self.host.show)
-            elif not wanted and self._shown:
-                self._shown = False
+                if self._shown and self._pending_size is not None:
+                    self._guard(self.host.place, *self._pending_size)
+                    self._pending_size = None
+            elif not wanted:
+                self._pending_size = None
                 self.height = 0
-                self._guard(self.host.hide)
+                if self._shown:
+                    self._shown = False
+                    self._guard(self.host.hide)
 
     def _guard(self, fn, *args):
         try:
@@ -183,14 +190,18 @@ class Corner:
         """What the page asks for when it has loaded: the cards as they are now (it may have missed a push)."""
         return self.payload()
 
-    def page_size(self, height: float, dpr: float = 1.0):
-        """The page says how tall the stack is (css px): the window is resized to it, kept in the corner."""
+    def page_size(self, height: float, dpr: float = 1.0, outlines=()):
+        """Resize and shape the window to the stack of cards, in CSS pixels."""
         if height <= 0:
             return
-        self.height = height
         with self._host_lock:
+            if not self._cards:
+                return
+            self.height = height
             if self.host is not None and self._shown:
-                self._guard(self.host.place, height, dpr)
+                self._guard(self.host.place, height, dpr, outlines)
+            else:
+                self._pending_size = (height, dpr, outlines)
 
     # ------------------------------------------------------------------ answers from the page
     def answer(self, key: str, action: str):
@@ -270,6 +281,43 @@ def window_hwnd(window):
     return 0
 
 
+def _clip_cards(user32, hwnd, outlines, dpr, scrollbar=(0, 0, 0, 0)):
+    """Match the native window and hit area to the rounded cards and any scrollbar in the WebView."""
+    import ctypes
+    from ctypes import wintypes
+
+    gdi32 = ctypes.WinDLL("gdi32")
+    gdi32.CreateRectRgn.argtypes = [ctypes.c_int] * 4
+    gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+    gdi32.CreateRectRgn.restype = gdi32.CreateRoundRectRgn.restype = wintypes.HANDLE
+    gdi32.CombineRgn.argtypes = [wintypes.HANDLE] * 3 + [ctypes.c_int]
+    gdi32.DeleteObject.argtypes = [wintypes.HANDLE]
+    user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL]
+
+    region = gdi32.CreateRectRgn(*scrollbar)
+    if not region:
+        return False
+    try:
+        for left, top, right, bottom, radius in outlines:
+            bounds = [round(edge * dpr) for edge in (left, top, right, bottom)]
+            diameter = max(1, round(2 * radius * dpr))
+            card = gdi32.CreateRoundRectRgn(*bounds, diameter, diameter)
+            if not card:
+                return False
+            try:
+                if not gdi32.CombineRgn(region, region, card, 2):   # RGN_OR
+                    return False
+            finally:
+                gdi32.DeleteObject(card)
+        if user32.SetWindowRgn(hwnd, region, True):
+            region = None                    # Windows now owns the region.
+            return True
+        return False
+    finally:
+        if region:
+            gdi32.DeleteObject(region)
+
+
 class CornerHost:
     """Shows / hides / places the pywebview window `window` ("Lockdown notices"). With Win32 it is placed with
     SWP_NOACTIVATE and WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW (never takes the focus, no taskbar button); without it
@@ -280,6 +328,7 @@ class CornerHost:
         self.work = DEFAULT_WORK
         self.size = (CARD_W, 120)
         self.dpr = 1.0
+        self.outlines = ()
 
     def show(self):
         self.work = self._work_area() or self.work       # the monitor with the window in front, as it is now
@@ -289,8 +338,8 @@ class CornerHost:
         self.work = self._work_area() or self.work
         self._put(require_native=sys.platform == "win32")
 
-    def place(self, height_css: float, dpr: float = 1.0):
-        self.size, self.dpr = (CARD_W, height_css), dpr
+    def place(self, height_css: float, dpr: float = 1.0, outlines=()):
+        self.size, self.dpr, self.outlines = (CARD_W, height_css), dpr, outlines
         self._put()
 
     def hide(self):
@@ -335,6 +384,12 @@ class CornerHost:
             # ShowWindow sends WM_SHOWWINDOW so the WinForms WebView2 control starts drawing.
             user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
         positioned = user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+        if positioned and self.outlines:
+            scrollbar = (0, 0, 0, 0)
+            if h < round(self.size[1] * self.dpr):
+                scrollbar = (w - round(SCROLLBAR_W * self.dpr), 0, w, h)
+            if not _clip_cards(user32, hwnd, self.outlines, self.dpr, scrollbar):
+                user32.SetWindowRgn(hwnd, None, True)    # Keep the cards accessible if clipping fails.
         if require_native and (not positioned or not user32.IsWindowVisible(hwnd)):
             if not was_visible:
                 user32.ShowWindow(hwnd, SW_HIDE)

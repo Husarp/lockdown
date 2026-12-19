@@ -60,7 +60,7 @@ class FakeHost:
     def hide(self):
         self.log.events.append(("hide",))
 
-    def place(self, height, dpr=1.0):
+    def place(self, height, dpr=1.0, outlines=()):
         self.placed.append((height, dpr))
 
 
@@ -240,6 +240,18 @@ def test_the_pages_height_resizes_the_window_only_while_it_is_up(env):
     c.page_size(120, 1.25)
     c.page_size(0, 1.0)                                       # an empty stack reports 0: ignored
     assert env.host.placed == [(120, 1.25)]
+
+
+def test_a_size_report_before_page_ready_is_applied_when_the_corner_shows(env):
+    corner = Corner(host=env.host, page_ready=False)
+    corner.popup("a", "Reminder", "Drink water", [("Done", "done")])
+    corner.page_size(480, 1.25, [(8, 8, 352, 472, 8)])
+    assert not env.host.placed and "show" not in env.log.kinds()
+
+    corner.page_loaded()
+
+    assert env.log.kinds() == ["show"]
+    assert env.host.placed == [(480, 1.25)]
 
 
 def test_a_failing_window_never_stops_a_reminder(env):

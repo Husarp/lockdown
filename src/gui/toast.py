@@ -20,7 +20,7 @@ HELD_EXPIRE_MIN = 120            # ... one sent over a full-screen app: still th
 class Toaster:
     def __init__(self, call_soon, fallback, on_click=None):
         """call_soon(fn): run fn on the Tk thread. fallback(text): the balloon. on_click: a click on the body of
-        a notice (not on a button) - opens Lockdown."""
+        a notice with buttons - opens Lockdown."""
         self.call_soon, self.fallback, self.on_click = call_soon, fallback, on_click
         self._toaster = None      # created on first use; False = not possible here (then: the balloon)
         self._replacement_at = {}
@@ -61,7 +61,15 @@ class Toaster:
         self._replacement_at = {k: v for k, v in self._replacement_at.items() if k in self._live}
         calls = {f"lockdown:{i}": fn for i, (_label, fn) in enumerate(actions)}
 
+        def dismiss():
+            current = self._live.get(toast.tag)
+            if current and current[0] is toast:
+                self.remove(toast)
+
         def activated(event):     # (a WinRT thread - never touch Tk here)
+            if not actions:
+                self.call_soon(dismiss)
+                return
             fn = calls.get(getattr(event, "arguments", None), self.on_click)
             if fn:
                 self.call_soon(fn)

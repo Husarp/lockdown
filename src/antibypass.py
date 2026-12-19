@@ -41,6 +41,7 @@ The emergency unlock stays outside (it has its own limits). UI-free, so it can b
 """
 import json
 import random
+import threading
 from datetime import datetime, timedelta
 
 import block_method
@@ -59,8 +60,9 @@ OFF_KEY = "app.off"           # "" or when Lockdown was switched off entirely - 
                               # does (coming back to your rules is never the thing to stand in the way of).
 LENGTHS = challenges.PHRASE_LENGTHS   # quick picks; any length in between works
 MIN_LENGTH, MAX_LENGTH = challenges.PHRASE_MIN, challenges.PHRASE_MAX
+settings_lock = threading.Lock()   # resident challenge approval and settings edits share this write lock
 DEFAULTS = {"phrase": False, "length": 60, "grid": False, "complex": False, "custom_phrase": "", "hours": False,
-            "sort_unassigned": False,
+            "sort_unassigned": False, "challenge_only": False,
             "windows": [{"days": [6], "start": "18:00", "end": "20:00"}], "wait_min": 0,
             "unlocked_from": None, "unlocked_until": None}   # (+ "use_own" and "steps", see with_defaults)
 
@@ -121,6 +123,11 @@ def save(db, cfg: dict):
 
 def active(cfg: dict) -> bool:
     return bool(cfg["phrase"] or cfg["hours"])
+
+
+def challenge_only(cfg: dict) -> bool:
+    """Whether an enabled Anti-Bypass challenge must be completed in full."""
+    return bool(cfg["phrase"] and cfg.get("challenge_only"))
 
 
 def in_hours(cfg: dict, now: datetime) -> bool:
@@ -480,7 +487,8 @@ def settings_looser(old: dict, new: dict) -> bool:
     dropped, other hours, or less waiting before the unlock opens. Switching your own phrase off is free unless the
     random phrase is shorter. The step list is compared row by row (challenges.steps_looser): a step removed, of
     another kind, at a lower level or with fewer times is looser; a step added, raised or moved is not."""
-    return ((new.get("sort_unassigned", False) and not old.get("sort_unassigned", False))
+    return ((challenge_only(old) and not challenge_only(new))
+            or (new.get("sort_unassigned", False) and not old.get("sort_unassigned", False))
             or ((new.get("wait_min") or 0) < (old.get("wait_min") or 0))
             or (old["phrase"] and (not new["phrase"] or _phrase_strength(new) < _phrase_strength(old)
                                 or (own_phrase(new) and not own_phrase(old))

@@ -9,6 +9,7 @@ from .shell import get_theme
 
 MAX_HEIGHT = 4000       # css px: more than any screen
 MAX_KEY = 80
+MAX_OUTLINES = 128
 
 
 def _corner(ctx):
@@ -25,13 +26,24 @@ def corner_ready(ctx):
 
 
 @core.ui
-def corner_size(ctx, height, dpr=1):
-    """How tall the stack of cards is (css px) and the page's pixel ratio: the window is resized to it."""
+def corner_size(ctx, height, dpr=1, outlines=None):
+    """Resize the window and clip it to the card bounds in CSS pixels."""
+    if outlines is None:
+        outlines = []
     ok = (isinstance(height, (int, float)) and not isinstance(height, bool) and 0 <= height <= MAX_HEIGHT
           and isinstance(dpr, (int, float)) and not isinstance(dpr, bool) and 0.5 <= dpr <= 5)
     if not ok:
         raise ApiError("Bad request: a size is expected.")
-    _corner(ctx).page_size(float(height), float(dpr))
+    if not isinstance(outlines, list) or len(outlines) > MAX_OUTLINES:
+        raise ApiError("Bad request: card outlines are expected.")
+    for outline in outlines:
+        if (not isinstance(outline, list) or len(outline) != 5
+                or not all(type(edge) in (int, float) and -MAX_HEIGHT <= edge <= MAX_HEIGHT for edge in outline)):
+            raise ApiError("Bad request: card outlines are expected.")
+        left, top, right, bottom, radius = outline
+        if not (0 <= left < right and top < bottom and 0 <= radius <= 100):
+            raise ApiError("Bad request: card outlines are expected.")
+    _corner(ctx).page_size(float(height), float(dpr), outlines)
 
 
 @core.ui

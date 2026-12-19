@@ -265,7 +265,7 @@ function run(info) {
       inflight = false;
       if (closed) return conclude();
       const msg = err.message || "That didn't work.";
-      if (/aren't possible right now|nothing to type/.test(msg)) return begin();     // the state changed: show the right view
+      if (/aren't possible right now|nothing to type|challenge requirements changed/.test(msg)) return begin();
       onError(msg, /expired|cancelled|replaced|already been used|no longer active/.test(msg));
       return;
     }

@@ -106,6 +106,22 @@ def test_buttons_call_back_through_call_soon_and_the_body_opens_lockdown(winrt):
     assert clicks == ["later", "open"]
 
 
+def test_body_click_dismisses_a_plain_toast_without_opening_lockdown(winrt):
+    queued, opened = [], []
+    t = toast.Toaster(queued.append, lambda text: None, on_click=lambda: opened.append(True))
+    notice = t.send("YouTube is blocked", replace_key="blocks")
+    notice.on_activated(types.SimpleNamespace(arguments=""))
+    assert not t._toaster.removed
+    queued.pop()()
+    assert t._toaster.removed == [notice] and not opened
+
+    first = t.send("Two sites blocked", replace_key="blocks")
+    first.on_activated(types.SimpleNamespace(arguments=""))
+    replacement = t.send("Three sites blocked", replace_key="blocks")
+    queued.pop()()
+    assert t._toaster.removed == [notice] and t._live[replacement.tag][0] is replacement
+
+
 def test_it_expires_by_itself_and_never_breaks_through_do_not_disturb(winrt):
     t = toast.Toaster(lambda fn: None, lambda text: None)
     before = datetime.now().astimezone()
@@ -399,6 +415,51 @@ def test_warning_host_repositions_on_the_active_monitor_without_activating(monke
     assert moves[-1][2:6] == corner_rect(area[0], 120)
     assert all(move[0] == 42 and move[-1] & SWP_NOACTIVATE for move in moves)
     assert len(shows) == 1
+
+
+def test_capped_corner_keeps_the_scrollbar_in_its_native_region(monkeypatch):
+    import ctypes
+    from unittest.mock import Mock
+
+    from resident import corner
+
+    user32 = types.SimpleNamespace(GetWindowLongW=Mock(return_value=0), SetWindowLongW=Mock(),
+                                 SetWindowPos=Mock(return_value=True), IsWindowVisible=Mock(return_value=True),
+                                 ShowWindow=Mock())
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32, raising=False)
+    clip = Mock(return_value=True)
+    monkeypatch.setattr(corner, "_clip_cards", clip)
+    host = corner.CornerHost(None, work_area=lambda: (0, 0, 1000, 600))
+    monkeypatch.setattr(host, "_hwnd", lambda: 42)
+    host.show()
+    outlines = [(8, 8, 340, 800, 8)]
+
+    host.place(900, 1.5, outlines)
+
+    clip.assert_called_once_with(user32, 42, outlines, 1.5, (528, 0, 540, 564))
+    assert user32.SetWindowPos.call_args.args[-1] & corner.SWP_NOACTIVATE
+
+
+def test_native_region_matches_each_rounded_card_at_window_dpi(monkeypatch):
+    import ctypes
+    from unittest.mock import Mock
+
+    from resident.corner import _clip_cards
+
+    gdi32 = types.SimpleNamespace(
+        CreateRectRgn=Mock(return_value=100), CreateRoundRectRgn=Mock(side_effect=[101, 102]),
+        CombineRgn=Mock(return_value=1), DeleteObject=Mock(),
+    )
+    user32 = types.SimpleNamespace(SetWindowRgn=Mock(return_value=1))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: gdi32, raising=False)
+
+    assert _clip_cards(user32, 42, [(8, 8, 352, 70, 8), (8, 78, 352, 150, 8)], 1.5)
+    assert [call.args for call in gdi32.CreateRoundRectRgn.call_args_list] == [
+        (12, 12, 528, 105, 24, 24), (12, 117, 528, 225, 24, 24),
+    ]
+    assert [call.args for call in gdi32.CombineRgn.call_args_list] == [(100, 100, 101, 2), (100, 100, 102, 2)]
+    user32.SetWindowRgn.assert_called_once_with(42, 100, True)
+    assert [call.args for call in gdi32.DeleteObject.call_args_list] == [(101,), (102,)]
 
 
 def test_plain_route_requests_new_toasts_at_the_configured_seconds_interval(warning_pipeline):

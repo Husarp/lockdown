@@ -38,6 +38,35 @@ def test_sorting_setting_is_a_boolean(ctx, api, value):
     assert stored(ctx)["sort_unassigned"] is False
 
 
+@pytest.mark.parametrize("change", [{"challenge_only": False}, {"phrase": False},
+                                    {"phrase": False, "challenge_only": False}])
+def test_challenge_only_relocks_and_needs_the_challenge_to_switch_off(ctx, api, change):
+    locked(ctx)
+    ab.unlock(ctx.db, NOW, wait=False)
+    assert data(api.antibypass_get())["config"]["challenge_only"] is False
+    flags = {"challenge_only": True}
+    assert data(api.antibypass_save(flags))["needs_confirm"]
+    enabled = data(api.antibypass_save(flags, True))
+    assert enabled["config"]["challenge_only"] and enabled["status"] == "phrase"
+    ticket = needs_ticket(api.antibypass_save(change, True))
+    assert stored(ctx)["phrase"] and stored(ctx)["challenge_only"]
+    result = pass_challenge(ctx, api, ticket)["result"]
+    assert not ab.challenge_only(result["config"])
+    assert all(result["config"][key] is value for key, value in change.items())
+
+
+def test_challenge_only_emergency_unlock_cannot_spend_a_use_before_completion(ctx, api):
+    locked(ctx, challenge_only=True)
+    item = ctx.db.add_site("YouTube", ["youtube.com"], rules=[{"rule_type": "time_limit", "daily_limit_min": 60}])
+    kind = data(api.emergency_get_candidates())["kinds"][0]
+    ticket = needs_ticket(api.emergency_unlock([item], kind["id"]))
+    data(api.challenge_cancel(ticket))
+    assert data(api.emergency_get_candidates())["kinds"][0]["left"] == kind["left"]
+    ticket = needs_ticket(api.emergency_unlock([item], kind["id"]))
+    result = pass_challenge(ctx, api, ticket)["result"]
+    assert result["names"] == ["YouTube"] and result["left"] == kind["left"] - 1
+
+
 @pytest.fixture(autouse=True)
 def _log(tmp_path, monkeypatch):
     import paths
@@ -130,7 +159,8 @@ def test_the_page_data_has_everything(api, ctx):
     assert d["now"] == "2026-10-11T15:42:17"
     assert d["config"] == {"phrase": False, "length": 60, "grid": False, "complex": False, "use_own": False,
                            "custom_phrase": "", "hours": False, "windows": SUN_EVENING, "wait_min": 0, "wait_text": "Off",
-                           "steps": [{"id": "s0", "kind": "phrase", "level": 60, "times": 1}], "sort_unassigned": False}
+                           "steps": [{"id": "s0", "kind": "phrase", "level": 60, "times": 1}], "sort_unassigned": False,
+                           "challenge_only": False}
     assert d["status"] == "free" and d["banner"]["kind"] == "off"
     assert d["lengths"] == {"Short": 30, "Medium": 60, "Long": 120, "Very long": 250}
     assert (d["min_length"], d["max_length"], d["unlock_min"]) == (30, 2000, 5)
