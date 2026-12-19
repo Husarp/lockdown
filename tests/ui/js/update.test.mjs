@@ -18,7 +18,7 @@ test("an unknown total still shows what is down, and never goes over 100", () =>
 
 test("ready, installing and failed", () => {
   assert.equal(downloadView({ state: "ready", done: 40 * MB, total: 40 * MB }).pct, 100);
-  assert.match(downloadView({ state: "installing", done: 1, total: 1 }).text, /Lockdown will close/);
+  assert.match(downloadView({ state: "installing", done: 1, total: 1 }).text, /Lockdown keeps running until setup is ready/);
   const bad = downloadView({ state: "failed", error: "The download didn't finish.", done: 0, total: 0 });
   assert.equal(bad.tone, "bad");
   assert.match(bad.text, /Try again, or get it from GitHub/);

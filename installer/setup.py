@@ -20,6 +20,7 @@ The window (Lockdown's dark look) goes welcome -> [same version? / Lockdown runn
 progress (a bar driven by the real steps, "Show details" for the log) -> finish. Everything that touches Windows
 runs on a worker thread (`work`), which only posts to a queue; the Tk thread drains it (`_drain`)."""
 import math
+import ntpath
 import os
 import queue
 import re
@@ -30,15 +31,19 @@ import sys
 import threading
 import tempfile
 import time
+import traceback
 import tkinter as tk
 import tkinter.font as tkfont
 import urllib.request
+import uuid
 import winreg
 import zipfile
-from contextlib import closing
+from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 
-from version import VERSION   # (src/version.py - the build adds src to the path)
+from updates import is_newer
+from version import VERSION, WHATS_NEW_MARKER   # (src/version.py - the build adds src to the path)
 
 APP = "Lockdown"
 INSTALL_DIR = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / APP
@@ -87,11 +92,53 @@ def flush_app_log():
         app_log(kind, text)
 
 
-def run(*args, check=False) -> subprocess.CompletedProcess:
+def run(*args, check=False, timeout=60) -> subprocess.CompletedProcess:
     # errors="replace": Windows tools print in the console code page (cp852 on Polish Windows), not the cp1250 text
     # mode reads; a byte that doesn't decode left stdout None and stopped the install
-    return subprocess.run([tool(args[0]), *args[1:]], capture_output=True, text=True, errors="replace",
-                          creationflags=NO_WINDOW, check=check)
+    setup_log(f"Run: {args!r}")
+    result = subprocess.run([tool(args[0]), *args[1:]], capture_output=True, text=True, errors="replace",
+                            creationflags=NO_WINDOW, timeout=timeout)
+    setup_log(f"Exit {result.returncode}: {(result.stdout or '')[-4000:]} {(result.stderr or '')[-4000:]}")
+    if check:
+        result.check_returncode()
+    return result
+
+
+def setup_log_path() -> Path:
+    return INSTALL_DIR.parent / "Lockdown Setup" / "setup.log"
+
+
+def operation_lock_path() -> Path:
+    return setup_log_path().with_name("operation.lock")
+
+
+def setup_log(text: str):
+    """Independent of the app/database: survives a broken install and a closed setup window."""
+    try:
+        path = setup_log_path()
+        path.parent.mkdir(exist_ok=True)
+        with path.open("a", encoding="utf-8") as out:
+            out.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} [{os.getpid()}] {text}\n")
+    except OSError:
+        pass
+
+
+@contextmanager
+def setup_lock():
+    """Serialize elevated installers across sessions. The lock is released if setup exits."""
+    if sys.platform != "win32":
+        yield
+        return
+    import msvcrt
+    path = operation_lock_path()
+    path.parent.mkdir(exist_ok=True)
+    with path.open("a+b") as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise OSError("Another Lockdown setup is in progress. Close it before trying again.") from error
+        yield
 
 
 def payload() -> Path:
@@ -108,64 +155,165 @@ def installed_version() -> str | None:
 
 # ---------- steps ----------
 
-def stop_everything(log):
+def stop_everything(log, *, strict=True):
     log("Stopping Lockdown...")
+    run("schtasks", "/Change", "/TN", WATCHDOG, "/DISABLE")
+    run("schtasks", "/End", "/TN", WATCHDOG)
     # the per-user task that brings the app back would restart it (maybe an old copy) meanwhile; the app
     # re-creates it when it starts
+    run("schtasks", "/End", "/TN", AGENT_WATCHDOG)
     run("schtasks", "/Delete", "/F", "/TN", AGENT_WATCHDOG)
+    run("schtasks", "/End", "/TN", OLD_TASK)
+    run("schtasks", "/Delete", "/F", "/TN", OLD_TASK)
     run("taskkill", "/F", "/IM", "Lockdown.exe")
     # the scripts-based setup: pythonw running src\main.py / src\service.py
     run("powershell", "-NoProfile", "-Command",
         "Get-CimInstance Win32_Process -Filter \"name = 'pythonw.exe'\" | Where-Object { $_.CommandLine -match "
         "'Lockdown.*(main|service)\\.py' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
-    run("schtasks", "/Change", "/TN", WATCHDOG, "/DISABLE")   # (it would start the service again meanwhile)
     run("sc", "stop", SERVICE)
-    for _ in range(30):   # wait until it has stopped
-        if "STOPPED" in run("sc", "query", SERVICE).stdout or "1060" in run("sc", "query", SERVICE).stdout:
-            break
-        time.sleep(0.5)
-    run("taskkill", "/F", "/IM", "LockdownService.exe")
-    run("schtasks", "/End", "/TN", OLD_TASK)
-    run("schtasks", "/Delete", "/F", "/TN", OLD_TASK)
+    if not wait_for_service((0, 1)):
+        run("taskkill", "/F", "/IM", "LockdownService.exe")
+        if not wait_for_service((0, 1)) and strict:
+            raise OSError("The Lockdown service did not stop.")
+    if strict:
+        # Recheck after service shutdown in case an already-starting watchdog launched the agent.
+        run("taskkill", "/F", "/IM", "Lockdown.exe")
+        for _ in range(20):
+            tasks = run("tasklist", "/FO", "CSV", "/NH", check=True).stdout or ""
+            if not re.search(r'^"Lockdown(?:Service)?\.exe",', tasks, re.IGNORECASE | re.MULTILINE):
+                return
+            time.sleep(0.5)
+        raise OSError("A Lockdown process is still running.")
 
 
-def copy_files(log, each=None):
-    """each(fraction_done, name) after every file (the progress bar)."""
-    log("Copying the program...")
-    INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-    internal = INSTALL_DIR / "_internal"
-    if internal.exists():   # an older version's libraries: replace them all
-        shutil.rmtree(internal, ignore_errors=True)
-    with zipfile.ZipFile(payload()) as z:   # (extractall, one file at a time so the bar can follow)
-        members = z.infolist()
-        total = sum(m.file_size for m in members) or 1
-        done = 0
-        for member in members:
-            z.extract(member, INSTALL_DIR)
-            done += member.file_size
-            if each:
-                each(done / total, member.filename)
-    uninstaller = INSTALL_DIR / "Uninstall Lockdown.exe"
-    if Path(sys.executable).resolve() != uninstaller.resolve() and getattr(sys, "frozen", False):
-        shutil.copy2(sys.executable, uninstaller)
+def verify_executables(folder=None):
+    folder = folder or INSTALL_DIR
+    for name in ("Lockdown.exe", "LockdownService.exe"):
+        path = folder / name
+        if not path.is_file() or not path.stat().st_size:
+            raise OSError(f"Program file missing or empty: {path}. Check Windows Security > Protection history "
+                          "for a Defender block, then run the official setup again to repair Lockdown.")
+
+
+def verify_files(folder=None):
+    """Check every payload file, including DLLs that Defender may have removed after extraction."""
+    folder = folder or INSTALL_DIR
+    verify_executables(folder)
+    with zipfile.ZipFile(payload()) as z:
+        members = [m for m in z.infolist() if not m.is_dir()]
+    names = {m.filename for m in members if m.file_size}
+    if not {"Lockdown.exe", "LockdownService.exe"} <= names or not any(n.startswith("_internal/") for n in names):
+        raise OSError("The setup payload is incomplete. Download the official installer again.")
+    for member in members:
+        path = folder / member.filename
+        if not path.is_file() or path.stat().st_size != member.file_size:
+            raise OSError(f"Program file missing or incomplete: {path}. Check Windows Security > Protection history "
+                          "for a Defender block, then run the official setup again to repair Lockdown.")
+    if getattr(sys, "frozen", False):
+        uninstaller = folder / "Uninstall Lockdown.exe"
+        if not uninstaller.is_file() or uninstaller.stat().st_size != Path(sys.executable).stat().st_size:
+            raise OSError(f"Uninstaller missing or incomplete: {uninstaller}. Check Protection history.")
+
+
+@contextmanager
+def prepared_files(log):
+    """Extract and CRC-check before stopping anything. Stage beside the install for same-volume renames."""
+    log("Checking and preparing the program before stopping Lockdown...")
+    INSTALL_DIR.parent.mkdir(parents=True, exist_ok=True)
+    # Windows Python 3.13 mkdtemp uses a private ACL. Inherit Program Files' ACL so users can run the deployed app.
+    temp = INSTALL_DIR.parent / f"Lockdown-update-{uuid.uuid4().hex}"
+    temp.mkdir()
+    staged, backup = temp / "program", temp / "previous"
+    try:
+        staged.mkdir()
+        backup.mkdir()
+        with zipfile.ZipFile(payload()) as z:
+            for member in z.infolist():
+                parts = member.filename.rstrip("/").split("/")
+                if ("\\" in member.filename
+                        or any(not p or p in (".", "..") or ntpath.isreserved(p) for p in parts)):
+                    raise OSError("Invalid path in the setup payload")
+                z.extract(member, staged)   # ZipFile checks the CRC while reading
+        if getattr(sys, "frozen", False):
+            shutil.copy2(sys.executable, staged / "Uninstall Lockdown.exe")
+        # Replace any old marker with the program so they roll back together.
+        previous = installed_version() if (INSTALL_DIR / "Lockdown.exe").is_file() else None
+        upgraded = previous and re.fullmatch(r"\d+(?:\.\d+)+", previous) and is_newer(VERSION, previous)
+        (staged / WHATS_NEW_MARKER).write_text(VERSION if upgraded else "", encoding="utf-8")
+        verify_files(staged)
+        yield staged, backup
+    finally:
+        if sys.exc_info()[0] and backup.exists() and any(backup.iterdir()):
+            log(f"Previous files kept for repair at {backup}")
+        else:
+            shutil.rmtree(temp, ignore_errors=True)
+            if temp.exists():
+                log(f"Warning: temporary program files could not be removed: {temp}")
+
+
+def rename_files(source, target):
+    """Short retries for Windows handles that have not closed yet; never retry an antivirus block."""
+    for attempt in range(11):
+        try:
+            source.rename(target)
+            return
+        except OSError as error:
+            if attempt == 10 or getattr(error, "winerror", None) not in (5, 32, 33):
+                raise
+            time.sleep(0.5)
+
+
+def copy_files(log, each, staged, backup, moves):
+    log("Replacing the program (the previous files are kept until verification)...")
+    # Released agents can launch setup with INSTALL_DIR as its working directory. Keep the directory in place.
+    INSTALL_DIR.mkdir(exist_ok=True)
+    for path in sorted(staged.iterdir()):
+        installed = INSTALL_DIR / path.name
+        if installed.exists():
+            previous = backup / path.name
+            rename_files(installed, previous)
+            moves.append((installed, previous))
+        rename_files(path, installed)
+        moves.append((path, installed))
+    verify_files()
+    if each:
+        each(1.0, "Program files verified")
+
+
+def restore_files(backup, moves):
+    """Undo successful renames in reverse order, even if a different file is still locked."""
+    errors = []
+    for source, target in reversed(moves):
+        try:
+            if target.exists() or target.parent == backup:
+                rename_files(target, source)
+        except OSError as error:
+            errors.append(error)
+    if errors:
+        raise OSError(f"Could not restore all previous program files from {backup}: {errors[0]}") from errors[0]
 
 
 def data_folder(log):
     log("Preparing the data folder (your settings are kept)...")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    run("icacls", str(DATA_DIR), "/grant", "*S-1-5-32-545:(OI)(CI)M")   # Users: the app (runs as you) writes it
+    run("icacls", str(DATA_DIR), "/grant", "*S-1-5-32-545:(OI)(CI)M", check=True)
 
 
 def register_service(log):
     log("Registering the Lockdown Enforcer service...")
     exe = str(INSTALL_DIR / "LockdownService.exe")
-    exists = run("sc", "query", SERVICE).returncode == 0
-    run(exe, "--startup", "auto", "update" if exists else "install", check=False)
-    run("sc", "failure", SERVICE, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000")
+    command = "config" if current_service_state() else "create"
+    run("sc", command, SERVICE, "binPath=", f'"{exe}"', "start=", "auto",
+        "DisplayName=", "Lockdown Enforcer", check=True)
+    run("sc", "failure", SERVICE, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000", check=True)
     run("sc", "description", SERVICE, "Enforces Lockdown's blocks. Lockdown starts it again if it's stopped.")
-    # watchdog: every minute, start it if it was stopped (does nothing while it runs)
+    register_watchdog()
+
+
+def register_watchdog():
+    # Every minute, start the service if it was stopped.
     run("schtasks", "/Create", "/F", "/RU", "SYSTEM", "/SC", "MINUTE", "/MO", "1", "/TN", WATCHDOG,
-        "/TR", f'"{tool("sc")}" start {SERVICE}')
+        "/TR", f'"{tool("sc")}" start {SERVICE}', check=True)
 
 
 def shortcuts(log):
@@ -173,26 +321,97 @@ def shortcuts(log):
     target = INSTALL_DIR / "Lockdown.exe"
     for folder in (START_MENU, DESKTOP):
         link = folder / "Lockdown.lnk"
-        run("powershell", "-NoProfile", "-Command",
-            f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{link}'); $s.TargetPath = '{target}'; "
-            f"$s.WorkingDirectory = '{INSTALL_DIR}'; $s.Description = 'Lockdown'; $s.Save()")
+        run("powershell", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; "
+            f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut({ps_quote(link)}); "
+            f"$s.TargetPath = {ps_quote(target)}; $s.WorkingDirectory = {ps_quote(INSTALL_DIR)}; "
+            "$s.Description = 'Lockdown'; $s.Save()", check=True)
+
+
+def ps_quote(path) -> str:
+    return "'" + str(path).replace("'", "''") + "'"
 
 
 def uninstall_entry(log):
     size_kb = sum(f.stat().st_size for f in INSTALL_DIR.rglob("*") if f.is_file()) // 1024
     with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, UNINSTALL_KEY, 0, winreg.KEY_WRITE) as key:
-        for name, value in {"DisplayName": APP, "DisplayVersion": VERSION, "Publisher": APP,
+        for name, value in {"DisplayName": APP, "Publisher": APP,
                             "DisplayIcon": str(INSTALL_DIR / "Lockdown.exe"), "InstallLocation": str(INSTALL_DIR),
                             "UninstallString": f'"{INSTALL_DIR / "Uninstall Lockdown.exe"}" --uninstall'}.items():
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
         for name, value in {"NoModify": 1, "NoRepair": 1, "EstimatedSize": size_kb}.items():
             winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, value)
+        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, VERSION)
 
 
-def start(log):
+def start(log, *, recovering=False):
     log("Starting the Lockdown service...")
-    run("schtasks", "/Change", "/TN", WATCHDOG, "/ENABLE")
-    run("sc", "start", SERVICE)
+    if current_service_state() != 4:
+        run("sc", "start", SERVICE)
+    if not wait_for_service((4,)):
+        raise OSError("The Lockdown service did not start. Check Protection history and the setup log.")
+    try:
+        run("schtasks", "/Change", "/TN", WATCHDOG, "/ENABLE", check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        if not recovering:
+            raise
+        try:
+            register_watchdog()
+        except (OSError, subprocess.SubprocessError) as registration_error:
+            log(f"The service is running, but its watchdog could not be restored: {registration_error}")
+
+
+def service_state(output):
+    # sc query prints the numeric TYPE and then STATE. The labels and state text can be localized.
+    fields = re.findall(r"^[^:\n]+:[ \t]*([0-9a-fA-F]+)[ \t]+\S", output or "", re.MULTILINE)
+    return int(fields[1]) if len(fields) >= 2 and fields[1] in set("1234567") else None
+
+
+def current_service_state():
+    result = run("sc", "query", SERVICE)
+    if result.returncode == 1060:
+        return 0
+    if result.returncode:
+        result.check_returncode()
+    state = service_state(result.stdout)
+    if state is None:
+        raise OSError("Could not read the Lockdown service state.")
+    return state
+
+
+def wait_for_service(states):
+    for _ in range(30):
+        if current_service_state() in states:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def service_heartbeat():
+    db = DATA_DIR / "config.db"
+    try:
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.5)) as con:
+            row = con.execute("SELECT value FROM settings WHERE key = 'service_heartbeat'").fetchone()
+            return row[0] if row else None
+    except sqlite3.OperationalError:
+        return None
+
+
+def verify_enforcement(previous):
+    """SCM reports RUNNING before Lockdown finishes its first enforcement pass."""
+    if sys.platform == "win32":
+        for _ in range(60):
+            heartbeat = service_heartbeat()
+            if heartbeat and heartbeat != previous:
+                break
+            time.sleep(0.5)
+        else:
+            raise OSError("The Lockdown service did not complete an enforcement pass.")
+    verify_service_running()
+
+
+def verify_service_running():
+    if current_service_state() != 4:
+        raise OSError("The Lockdown service stopped during setup.")
 
 
 # The window needs the WebView2 Runtime (Windows 11 has it; some Windows 10 PCs don't). A failure here is only a
@@ -254,43 +473,151 @@ def webview2_step(log, present=None, download=None, run_it=None) -> str:
     return "installed"
 
 
+def app_window_pid():
+    """Find the visible main window of the installed agent on setup's interactive desktop."""
+    import pywintypes
+    import win32api
+    import win32con
+    import win32gui
+    import win32process
+
+    target = os.path.normcase(str(INSTALL_DIR / "Lockdown.exe"))
+    found = []
+
+    def examine(hwnd, _):
+        # The main window is shown only after the agent's WebView page reports ready.
+        try:
+            if (win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == APP
+                    and win32gui.GetClassName(hwnd) != "#32770"):
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                process = win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ,
+                                               False, pid)
+                try:
+                    if os.path.normcase(win32process.GetModuleFileNameEx(process, 0)) == target:
+                        found.append(pid)
+                finally:
+                    process.Close()
+        except pywintypes.error:
+            pass   # the window may have gone away, or may belong to an inaccessible process
+        return True
+
+    win32gui.EnumWindows(examine, None)
+    return next(iter(found), None)
+
+
 def launch_app():
-    """Open the Lockdown window. It runs as you, not as admin, so let Explorer start it."""
-    subprocess.Popen([tool("explorer.exe"), str(INSTALL_DIR / "Lockdown.exe")], creationflags=NO_WINDOW)
+    """Let Explorer start Lockdown as the desktop user and wait for its main window."""
+    verify_executables()
+    if app_window_pid():
+        return
+    for attempt in range(2):
+        subprocess.Popen([tool("explorer.exe"), str(INSTALL_DIR / "Lockdown.exe")], creationflags=NO_WINDOW)
+        previous_pid = None
+        for _ in range(25):
+            time.sleep(0.5)
+            pid = app_window_pid()
+            if pid and pid == previous_pid:
+                verify_executables()
+                return
+            previous_pid = pid
+        setup_log(f"Lockdown did not appear after launch attempt {attempt + 1}")
+    raise OSError("Lockdown did not restart. Check Windows Security > Protection history and run setup again "
+                  "to repair it. Your settings are kept.")
 
 
-INSTALL_WEIGHTS = (15, 55, 2, 12, 8, 2, 6, 5)   # each step's share of the bar (copying is most of the time)
+INSTALL_WEIGHTS = (55, 5, 12, 4, 4, 8, 10, 2)
 
 
-def install(log, at=None):
+def install(log, at=None, relaunch=False):
     """at(step, fraction=0.0, name=None): which of the steps below is running (the bar); name = a file copied."""
     at = at or (lambda step, fraction=0.0, name=None: None)
-    at(0)
-    stop_everything(log)
-    at(1)
-    copy_files(log, lambda fraction, name: at(1, fraction, name))
-    at(2)
-    data_folder(log)
-    at(3)
-    register_service(log)
-    at(4)
-    shortcuts(log)
-    at(5)
-    uninstall_entry(log)
-    at(6)
-    start(log)
-    at(7)
-    webview2_step(log)
+    had_program = INSTALL_DIR.is_dir()
+    stopping = False
+    registering = False
+    restored = True
+    try:
+        at(0)
+        with prepared_files(log) as (staged, backup):
+            moves = []
+            # Complete the optional download before creating any downtime.
+            at(1)
+            webview2_step(log)
+            at(2)
+            stopping = True
+            try:
+                stop_everything(log)
+                at(3)
+                copy_files(log, lambda fraction, name: at(3, fraction, name), staged, backup, moves)
+                at(4)
+                data_folder(log)
+                previous_heartbeat = service_heartbeat()
+                at(5)
+                registering = True
+                register_service(log)
+                at(6)
+                start(log)
+                verify_enforcement(previous_heartbeat)
+                if relaunch:
+                    launch_app()
+                at(7)
+                shortcuts(log)
+                verify_files()
+                verify_service_running()
+                uninstall_entry(log)
+            except Exception:
+                if registering:
+                    try:
+                        stop_everything(log)
+                    except Exception as error:
+                        log(f"Could not fully stop the new program during recovery: {error}")
+                if had_program and any(backup.iterdir()):
+                    log("The update failed. Restoring the previous program files...")
+                restored = False
+                restore_files(backup, moves)
+                restored = True
+                if not had_program:
+                    if registering:
+                        undo_fresh_registration(log)
+                    if INSTALL_DIR.is_dir() and not any(INSTALL_DIR.iterdir()):
+                        INSTALL_DIR.rmdir()
+                raise
+    except Exception:
+        if restored and had_program and (stopping or relaunch):
+            if not stopping:
+                # The 0.96.0 agent can still be in its delayed quit after dispatching setup.
+                time.sleep(2)
+            recover(log)
+        raise
     at(8)
-    log(f"Lockdown {VERSION} is installed. Blocking is active.")
+    log(f"Lockdown {VERSION} is installed. The service is running.")
     flush_app_log()
+
+
+def undo_fresh_registration(log):
+    log("Removing the incomplete installation's Windows registrations...")
+    for args in (("schtasks", "/Delete", "/F", "/TN", WATCHDOG),
+                 ("schtasks", "/Delete", "/F", "/TN", AGENT_WATCHDOG),
+                 ("sc", "delete", SERVICE)):
+        try:
+            run(*args)
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f"Cleanup failed: {error}")
+    for link in (START_MENU / "Lockdown.lnk", DESKTOP / "Lockdown.lnk"):
+        try:
+            link.unlink(missing_ok=True)
+        except OSError as error:
+            log(f"Cleanup failed: {error}")
+    try:
+        winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, UNINSTALL_KEY)
+    except OSError:
+        pass
 
 
 def challenge_passed() -> bool:
     app = INSTALL_DIR / "Lockdown.exe"
     if not app.exists():
         return True
-    return run(str(app), "--challenge", "Uninstall Lockdown").returncode == 0
+    return run(str(app), "--challenge", "Uninstall Lockdown", timeout=None).returncode == 0
 
 
 UNINSTALL_WEIGHTS = (35, 25, 25, 10, 5)
@@ -302,7 +629,7 @@ def uninstall(log, at=None):
     at = at or (lambda step, fraction=0.0, name=None: None)
     service_exe = str(INSTALL_DIR / "LockdownService.exe")
     at(0)
-    stop_everything(log)
+    stop_everything(log, strict=False)
     at(1)
     log("Undoing network settings, browser policies, firewall rules and hosts entries...")
     run(service_exe, "restore-dns")
@@ -337,35 +664,59 @@ KEPT = f"Your settings, blocks and history stay in {DATA_DIR} - installing Lockd
 
 
 def remove_program_folder():
-    """This uninstaller runs from the program folder: delete it a moment after we've quit."""
-    subprocess.Popen(f'"{tool("cmd")}" /c "{SYSTEM32 / "PING.EXE"}" 127.0.0.1 -n 3 >nul & rmdir /s /q "{INSTALL_DIR}"',
-                     creationflags=NO_WINDOW)
+    """Wait for the uninstaller EXE to unlock, without racing a reinstall."""
+    registry = ps_quote(f"HKLM:\\{UNINSTALL_KEY}")
+    script = f"""
+Start-Sleep -Seconds 2
+$lock = [IO.File]::Open({ps_quote(operation_lock_path())}, 'Open', 'ReadWrite', 'ReadWrite')
+try {{
+    try {{ $lock.Lock(0, 1) }} catch {{ return }}
+    if (Test-Path -LiteralPath {registry}) {{ return }}
+    for ($retry = 0; $retry -lt 8; $retry++) {{
+        try {{
+            Remove-Item -LiteralPath {ps_quote(INSTALL_DIR)} -Recurse -Force -ErrorAction Stop
+            return
+        }} catch {{
+            Start-Sleep -Milliseconds 500
+        }}
+    }}
+}} finally {{
+    $lock.Dispose()
+}}
+"""
+    subprocess.Popen([tool("powershell"), "-NoProfile", "-NonInteractive", "-Command", script],
+                     cwd=INSTALL_DIR.parent, creationflags=NO_WINDOW)
 
 
 # ---------- around the steps: is it running, putting it back, the worker ----------
 
 def lockdown_running() -> bool:
     """Is the Lockdown window / tray app or its service running? (Asked before an interactive install.)"""
-    tasks = run("tasklist", "/FO", "CSV", "/NH").stdout.lower()
+    tasks = (run("tasklist", "/FO", "CSV", "/NH").stdout or "").lower()
     if '"lockdown.exe"' in tasks or '"lockdownservice.exe"' in tasks:
         return True
-    return "RUNNING" in run("sc", "query", SERVICE).stdout
+    return current_service_state() == 4
 
 
-RECOVERING = "Starting Lockdown again, so blocking stays on..."
+RECOVERING = "Trying to restart Lockdown and restore blocking..."
+RECOVERED = "The Lockdown service and app are running again."
 
 
 def recover(log):
-    """A step failed half-way: never leave Lockdown off. Start the service (whatever copy is in place) and its
-    watchdog again, and the app, which also brings back its own watchdog task."""
+    """Restart the previous service and app and check recovery after both have had time to start."""
     log(RECOVERING)
-    for again in (lambda: run("schtasks", "/Change", "/TN", WATCHDOG, "/ENABLE"),
-                  lambda: run("sc", "start", SERVICE),
-                  lambda: (INSTALL_DIR / "Lockdown.exe").exists() and launch_app()):
+    recovered = True
+    for again in (lambda: start(log, recovering=True), launch_app, verify_service_running):
         try:
             again()
-        except Exception:
-            pass
+        except Exception as error:
+            recovered = False
+            log(f"Recovery failed: {error}")
+    if recovered:
+        log(RECOVERED)
+    else:
+        log("Blocking could not be confirmed. Check Protection history, then run the official setup again to repair "
+            "Lockdown. Your settings and Anti-Bypass configuration are kept.")
 
 
 def work(mode: str, post):
@@ -380,42 +731,43 @@ def work(mode: str, post):
             post("file", name)
 
     def log(text):
+        setup_log(text)
         post("log", text)
 
-    touched = False   # (nothing was stopped yet: nothing to put back)
     try:
-        if mode == "uninstall":
-            app_log("uninstall", "Uninstall started (from Apps & features)")
-            log("Checking Anti-Bypass...")
-            if not challenge_passed():
-                log("Not uninstalled: the Anti-Bypass challenge wasn't passed.")
-                app_log("uninstall", "Uninstall refused: the Anti-Bypass challenge was not passed")
-                post("done", "refused")
-                return
-            app_log("uninstall", "Uninstall: the Anti-Bypass challenge was passed")
-            touched = True
-            uninstall(log, at)
-            app_log("uninstall", "Lockdown was uninstalled (its settings, blocks and history are kept for a new install)")
-            post("done", "uninstalled")
-        else:
-            was = installed_version()
-            app_log("install", f"{'Update' if mode == 'update' else 'Install'} started: Lockdown {VERSION} "
-                               f"({'installed now: ' + was if was else 'nothing installed yet'})")
-            touched = True
-            install(log, at)
-            app_log("install", f"Lockdown {VERSION} is {'updated' if was else 'installed'}")
-            flush_app_log()
-            if mode == "update":   # an in-app update: Lockdown closed itself for it, so bring it back
-                log("Starting Lockdown again...")
-                launch_app()
-            post("done", "installed")
+        with setup_lock():
+            setup_log(f"Setup {VERSION} started: mode={mode}, executable={sys.executable}, install={INSTALL_DIR}")
+            log(f"Setup log: {setup_log_path()}")
+            if mode == "uninstall":
+                app_log("uninstall", "Uninstall started (from Apps & features)")
+                log("Checking Anti-Bypass...")
+                if not challenge_passed():
+                    log("Not uninstalled: the Anti-Bypass challenge wasn't passed.")
+                    app_log("uninstall", "Uninstall refused: the Anti-Bypass challenge was not passed")
+                    post("done", "refused")
+                    return
+                app_log("uninstall", "Uninstall: the Anti-Bypass challenge was passed")
+                try:
+                    uninstall(log, at)
+                except Exception:
+                    recover(log)
+                    raise
+                app_log("uninstall", "Lockdown was uninstalled (its settings, blocks and history are kept for a new install)")
+                post("done", "uninstalled")
+            else:
+                was = installed_version()
+                app_log("install", f"{'Update' if mode == 'update' else 'Install'} started: Lockdown {VERSION} "
+                                   f"({'installed now: ' + was if was else 'nothing installed yet'})")
+                install(log, at, relaunch=mode == "update")
+                app_log("install", f"Lockdown {VERSION} is {'updated' if was else 'installed'}")
+                flush_app_log()
+                post("done", "installed")
     except Exception as e:   # show it rather than vanish
+        setup_log(traceback.format_exc())
         log(f"Something went wrong: {e}")
         app_log("problem", f"Setup failed ({mode}): {str(e)[:200] or type(e).__name__}")
         flush_app_log()
-        if touched:
-            recover(log)
-        post("failed", str(e) or type(e).__name__)
+        post("failed", f"{str(e) or type(e).__name__}\nLog: {setup_log_path()}")
 
 
 # ---------- what the window shows (pure, so the tests need no window) ----------
@@ -428,7 +780,7 @@ def mode_of(argv) -> str:
 
 def next_page(page, mode: str, same: bool = False, running: bool = False) -> str:
     """The page after `page` (None = the first). An in-app update goes straight to the progress page: you already
-    said Install in Lockdown, and it closes itself. Only an install you started asks "same version again?" and
+    said Install in Lockdown. Only an install you started asks "same version again?" and
     "Lockdown is running - close it?"."""
     if page is None:
         return "progress" if mode == "update" else "welcome"
@@ -1049,8 +1401,8 @@ class SetupWindow(tk.Tk):
         self.p_status.configure(text="Something went wrong", fg=DANGER)
         self.p_file.configure(text=error, fg=TEXT)
         self.p_footnote.configure(text="")
-        if RECOVERING in self.lines:
-            self.p_note.configure(text="Lockdown was started again, so blocking stays on.")
+        if RECOVERED in self.lines:
+            self.p_note.configure(text=RECOVERED)
             self.p_note.pack(fill="x", pady=(self.px(4), 0), before=self.p_toggle)
         self.p_details.configure(height=3)   # (the error above takes the room of the other lines)
         self._details(True)
@@ -1063,7 +1415,12 @@ class SetupWindow(tk.Tk):
         if self.uninstalling and self.done:
             remove_program_folder()
         elif self.mode == "install" and self.done and self.run_app.get():
-            launch_app()
+            try:
+                launch_app()
+            except Exception as error:
+                setup_log(traceback.format_exc())
+                from tkinter import messagebox
+                messagebox.showerror("Lockdown could not start", f"{error}\nLog: {setup_log_path()}")
 
 
 def dpi_aware():
@@ -1088,9 +1445,19 @@ def load_fonts():
 
 
 def main():
-    dpi_aware()
-    load_fonts()
-    SetupWindow(mode_of(sys.argv)).mainloop()
+    setup_log(f"Setup process starting: {VERSION}, {sys.argv!r}")
+    try:
+        dpi_aware()
+        load_fonts()
+        SetupWindow(mode_of(sys.argv)).mainloop()
+    except Exception:
+        setup_log(traceback.format_exc())
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, f"Lockdown setup could not continue.\nLog: {setup_log_path()}\n"
+                                            "Check Windows Security > Protection history, then run setup again.",
+                                            "Lockdown setup", 0x10)
+        raise
 
 
 if __name__ == "__main__":

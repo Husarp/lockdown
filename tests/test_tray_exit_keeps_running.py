@@ -175,5 +175,6 @@ def test_the_agent_wires_the_keeper_and_open_event():
     from pathlib import Path
     text = (Path(agent.__file__)).read_text(encoding="utf-8")
     assert "windows.pump_open_events(events, win, lambda: open_again(win, state[\"keeper\"], ctx))" in text
-    assert "keeper.stop(), windows.quit_agent(win)" in text          # an update still quits everything
+    update_wiring = text.split("ctx.update_flow = update_flow.attach", 1)[1].split("from resident", 1)[0]
+    assert "quit_app" not in update_wiring
     assert '"--watchdog" in argv and ctx.db.get_setting(antibypass.EXITED_KEY' in text

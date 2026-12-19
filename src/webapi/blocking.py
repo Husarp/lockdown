@@ -8,9 +8,8 @@ blocking, orange while it is about to, green while it isn't.
 
 Classification: removing an item or a group and disabling a group edit the draft and loosen only when SAVED, which
 Draft.save does through the guard (the challenge) - they are `loosen`. The emergency unlock is bounded by its quota
-(uses per day / week / month) and requires the challenge for apps and sites in challenge-only mode.
+(uses per day / week / month).
 """
-import threading
 from datetime import datetime, timedelta
 from functools import cache
 from types import SimpleNamespace
@@ -35,8 +34,6 @@ SERVICE_TIMEOUT_SEC = 15
 CHIP_STATES = {"blocked": "danger", "soon": "warn", "allowed": "ok"}
 RULE_WORDS = {"scheduled": "hours", "time_limit": "limit", "switch_limit": "opening limit", "temporary": "temporary block",
               "permanent": "permanent block"}
-MAX_UNLOCK_ITEMS = 500
-_unlock_lock = threading.Lock()         # two unlocks at once must not both spend the last use
 
 
 def _iso(when):
@@ -207,7 +204,7 @@ class _Build:
         if paused and now < paused:        # "Pause my blocks"
             return {"k": "paused", "text": f"Paused · {duration_text((paused - now).total_seconds())} left",
                     "until": _iso(paused)}
-        unlocked = usage.unlocks.get(f"item:{iid}")
+        unlocked = usage.unlocked_until(f"item:{iid}")
         if unlocked and now < unlocked:
             return {"k": "unlocked", "text": f"Unlocked · {duration_text((unlocked - now).total_seconds())} left",
                     "until": _iso(unlocked)}
@@ -460,7 +457,7 @@ def _block_now_notes(ctx, owner, group, now):
     if getattr(usage, "paused", None) and usage.paused > now:
         notes.append("Blocks are paused; resume them to apply the block.")
     ids = owner["members"] if group else [owner["id"]]
-    if any(usage.unlocks.get(f"item:{i}", datetime.min) > now for i in ids):
+    if any((usage.unlocked_until(f"item:{i}") or datetime.min) > now for i in ids):
         notes.append("Emergency unlock is active; the block applies when it ends.")
     if not _service_running(ctx.db):
         notes.append("Service off; start it to apply the block.")
@@ -581,72 +578,29 @@ def draft_remove_group(ctx, group_id):
 
 # ---------------------------------------------------------------- Api: emergency unlock
 
-def _unlockable(item: dict) -> dict:
-    return {"id": item["id"], "name": item["display_name"], "type": item["item_type"], "icon": _icon(item)}
-
-
 @core.read
 def emergency_get_candidates(ctx):
-    """What the Emergency unlock dialog offers: {usable, kinds: [{id, minutes, per, per_text, left, allowed, resets,
-    resets_text}], blocked: [item], open: [item], permanent, alerts_until}. `blocked`: items blocked right now that an
-    emergency unlock can free (never a permanent block, never a made-up item of a mode); `open`: the same kind of item
-    that is not blocked yet (an unlock holds until it ends, even if a limit runs out meanwhile); `permanent`: some
-    block right now is permanent (the dialog says those can't be unlocked)."""
+    """Configured durations and their remaining uses for the Emergency unlock dialog."""
     db, now = ctx.db, ctx.now()
     if not emergency.usable(db):
-        return {"usable": False, "kinds": [], "blocked": [], "open": [], "permanent": False, "alerts_until": None}
+        return {"usable": False, "kinds": []}
     kinds = [{"id": k["id"], "minutes": k["minutes"], "per": k["per"], "per_text": emergency.PERIODS[k["per"]],
               "left": left, "allowed": allowed, "resets": _iso(reset), "resets_text": _short_when(reset)}
              for k, left, allowed, reset in emergency.left_by_tier(db, now)]
-    blocked, open_now = emergency.choices(db, now)
-    permanent = any(b["reason"] == "permanent" for b in db.blocks(now) if b["item"]["id"] is not None)
-    return {"usable": True, "kinds": kinds, "blocked": [_unlockable(i) for i in blocked],
-            "open": [_unlockable(i) for i in open_now], "permanent": permanent,
-            "alerts_until": _iso(emergency.alerts_paused_until(db, now))}
+    return {"usable": True, "kinds": kinds}
 
 
 @core.loosen
-def emergency_unlock(ctx, item_ids, kind, pause_alerts=False):
-    """Unblock the ticked items (and/or pause the bedtime and break alerts) for the length of emergency kind `kind`:
-    ONE use of that kind however many items. Python checks everything again: emergency unlock is turned on, the kind
-    exists and has a use left, the ids are real items, none is permanent, and the minutes are the kind's own - the page
-    never sends them. A challenge-only configuration requires the challenge to unblock items."""
-    ids = []
-    if not isinstance(item_ids, list) or len(item_ids) > MAX_UNLOCK_ITEMS:
-        raise ApiError("Bad request: a list of items expected.")
-    for v in item_ids:
-        if _id(v) not in ids:
-            ids.append(v)
+def emergency_unlock(ctx, kind):
+    """Spend a use of the selected duration to lift all personal blocks."""
     if not isinstance(kind, str):
         raise ApiError("Pick how long.")
-    if type(pause_alerts) is not bool:
-        raise ApiError("Bad request: on or off expected.")
-    if not ids and not pause_alerts:
-        raise ApiError("Tick at least one.")
-    if ids and antibypass.challenge_only(antibypass.settings(ctx.db)):
-        return ctx.guard.request(["Use an emergency unlock for the selected apps and sites"],
-                                 lambda: _apply_emergency_unlock(ctx, ids, kind, pause_alerts))
-    return _apply_emergency_unlock(ctx, ids, kind, pause_alerts)
-
-
-def _apply_emergency_unlock(ctx, ids, kind, pause_alerts):
     db, now = ctx.db, ctx.now()
-    by_id = {i["id"]: i for i in db.list_items()}
-    if any(i not in by_id for i in ids):
-        raise ApiError("That item isn't on your list anymore.")
-    items = [by_id[i] for i in ids]
-    if any(i.get("disabled") for i in items):
-        raise ApiError("A disabled item has nothing to unlock.")
-    with _unlock_lock:
-        try:
-            until = emergency.unlock(db, items, now, alerts=pause_alerts, tier=kind)
-        except ValueError as e:
-            raise ApiError(str(e)) from None
-        left = next((left for k, left, _a, _r in emergency.left_by_tier(db, now) if k["id"] == kind), 0)
-    names = [i["display_name"] for i in items]
-    text = [f"{', '.join(names)} unlocked until {until:%H:%M}"] if names else []
-    if pause_alerts:
-        text.append(f"Bedtime and break alerts paused until {until:%H:%M}")
+    try:
+        until = emergency.unlock_all(db, now, tier=kind)
+    except ValueError as e:
+        raise ApiError(str(e)) from None
+    left = next((left for k, left, _a, _r in emergency.left_by_tier(db, now) if k["id"] == kind), 0)
     drafts._publish(ctx, "blocks_changed", {"rev": next(drafts._rev)})
     drafts._poke(ctx)
-    return {"until": _iso(until), "names": names, "alerts": pause_alerts, "left": left, "text": ". ".join(text)}
+    return {"until": _iso(until), "left": left, "text": f"Personal blocks lifted until {until:%H:%M}"}

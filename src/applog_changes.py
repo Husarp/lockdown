@@ -188,7 +188,7 @@ def _simple_text(label: str, how: str, old, new, default=None) -> str:
 AB_LABELS = {"phrase": "challenge", "length": "phrase length", "grid": "word grid", "complex": "capitals and digits",
              "use_own": "own phrase", "custom_phrase": "own phrase", "hours": "allowed hours", "windows": "the hours",
              "wait_min": "wait (min)", "sort_unassigned": "sort new apps without the challenge",
-             "challenge_only": "complete the challenge yourself"}
+             "challenge_only": "protect the challenge"}
 
 
 def _steps_line(steps, empty: str = "none") -> str:

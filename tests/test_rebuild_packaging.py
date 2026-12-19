@@ -1,6 +1,7 @@
 """R10: the PyInstaller spec carries the new UI + its imports, and the installer makes sure WebView2 is there
 (a missing runtime is downloaded; a failure is only a warning). Nothing is built; the spec is read as text."""
 import importlib.util
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -10,10 +11,11 @@ SPEC = (ROOT / "installer" / "lockdown.spec").read_text(encoding="utf-8")
 
 
 @pytest.fixture
-def setup():
+def setup(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("lockdown_setup_r10", ROOT / "installer" / "setup.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "DATA_DIR", tmp_path / "data")
     return module
 
 
@@ -86,10 +88,13 @@ def test_failures_are_warnings_never_aborts(setup):
                                run_it=lambda p: 1) == "failed"
 
 
-def test_install_runs_webview2_step_last_without_aborting(setup, monkeypatch):
+def test_install_checks_webview2_before_stopping_without_aborting(setup, monkeypatch, tmp_path):
     for name in ("stop_everything", "copy_files", "data_folder", "register_service", "shortcuts",
                  "uninstall_entry", "start"):
         monkeypatch.setattr(setup, name, lambda *a: None)
+    monkeypatch.setattr(setup, "prepared_files", lambda log: nullcontext((tmp_path / "staged", tmp_path / "backup")))
+    monkeypatch.setattr(setup, "verify_files", lambda: None)
+    monkeypatch.setattr(setup, "current_service_state", lambda: 4)
     monkeypatch.setattr(setup, "webview2_present", lambda read=None: False)
     monkeypatch.setattr(setup, "download_bootstrapper", lambda: (_ for _ in ()).throw(OSError("offline")))
     steps = []

@@ -9,14 +9,16 @@ only what it needs and decides the rest itself:
   Python's own record of the newest release (see resident/update_flow.py), never from the page.
 Checking, downloading and installing run on worker threads; the page gets `update` / `download_progress` pushes.
 """
+import re
 import subprocess
 import sys
 import webbrowser
+from pathlib import Path
 
 import paths
 import updates
 from resident import update_flow
-from version import RELEASED, VERSION
+from version import RELEASED, VERSION, WHATS_NEW_MARKER
 
 from . import core
 from .core import ApiError
@@ -78,7 +80,52 @@ def update_notes(ctx, version):
     return {"version": version, "items": _flow(ctx).notes(version)}
 
 
+@core.read
+def whats_new_notes(ctx):
+    """Recent Windows release notes from the installed changelog."""
+    root = Path(getattr(sys, "_MEIPASS", paths.APP_DIR))
+    sections = re.split(r"^## (.+)$", (root / "CHANGELOG.md").read_text(encoding="utf-8"), flags=re.M)
+    releases = []
+    for heading, body in zip(sections[1::2], sections[2::2]):
+        match = re.fullmatch(r"(\d+(?:\.\d+)+) - (\d{4}-\d{2}-\d{2}).*", heading)
+        if not match or updates.is_newer(match[1], VERSION):
+            continue
+        version, date = match.groups()
+        releases.append({"version": version, "date": date, "items": _local_notes(body)})
+        if len(releases) == 3:
+            break
+    if len(sections) > 2 and sections[1] == "Unreleased" and (not releases or releases[0]["version"] != VERSION):
+        items = _local_notes(sections[2])
+        if items:
+            releases.insert(0, {"version": VERSION, "date": "", "items": items})
+    return releases[:3]
+
+
+def _local_notes(body):
+    bullets = "\n".join(
+        re.split(r"\s+Tests?:\s", line, maxsplit=1)[0]
+        for line in body.splitlines() if line.startswith("- ") and not line.startswith("- Full tests")
+    )
+    return update_flow.notes_from(bullets, max_chars=240)
+
+
 # ---------------------------------------------------------------- the update (ungated: it only moves forward)
+
+@core.ui
+def whats_new_claim(ctx):
+    """Hand the current release to the first visible main window after an upgrade."""
+    try:
+        if (paths.APP_DIR / WHATS_NEW_MARKER).read_text(encoding="utf-8") != VERSION:
+            return None
+    except OSError:
+        return None
+    claimed = ctx.db.write(
+        "INSERT INTO settings (key, value) VALUES ('ui.whats_new_seen', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
+        (VERSION,),
+    )
+    return VERSION if claimed else None
+
 
 @core.ui
 def update_check(ctx):

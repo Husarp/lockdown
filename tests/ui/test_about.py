@@ -1,5 +1,5 @@
 """R17: the About page, the update banner (on every page) and the update dialog - headless in Chrome against the real
-Python Api. The network, the installer and the app quitting are fakes (see test_rebuild_about.py for the logic)."""
+Python Api. The network, the installer are fakes (see test_rebuild_about.py for the logic)."""
 from pathlib import Path
 
 import pytest
@@ -26,7 +26,7 @@ class Rig:
 
     def __init__(self, harness, tmp_path, push):
         self.found, self.pushes, self.sent = None, [], 0
-        self.runs, self.quits, self.opened, self.urls = [], [], [], []
+        self.runs, self.opened, self.urls = [], [], []
         self.push = push
         folder = tmp_path / "dl"
         folder.mkdir()
@@ -37,9 +37,9 @@ class Rig:
             progress(SIZE, SIZE)
         self.flow = update_flow.UpdateFlow(
             lambda: harness.ctx.db, lambda e, p=None, key=None: self.pushes.append((e, p)),
-            quit_app=lambda: self.quits.append(1), latest=lambda: self.found, downloader=download,
+            latest=lambda: self.found, downloader=download,
             run_installer=lambda path: self.runs.append(path), fetch=lambda url: {"body": "- Faster lists\n- Weekly calendar"},
-            sleep=lambda s: None, folder=folder)
+            folder=folder)
         harness.ctx.update_flow = self.flow
 
     def relay(self):
@@ -150,7 +150,7 @@ def test_check_now_shows_each_outcome(rig, shell, page, found, kind, text):
     assert page.is_enabled('[data-a="check"]')
 
 
-def test_download_and_install_moves_the_bar_and_quits_without_the_exited_flag(rig, shell, page, harness):
+def test_download_and_install_moves_the_bar_and_leaves_shutdown_to_setup(rig, shell, page, harness):
     rig.found = release()
     shell(route="about")
     with called(page, "update_check"):
@@ -163,8 +163,8 @@ def test_download_and_install_moves_the_bar_and_quits_without_the_exited_flag(ri
     # polled by time, not by animation frame: those stop while the page is in the background (the run's earlier
     # tests can leave it so), and the wait then never sees the bar that is already full
     page.wait_for_function("document.querySelector('[data-a=prog-bar]').style.width === '100%'", polling=100)
-    assert rig.runs and rig.quits == [1]
-    assert "Starting the installer" in page.inner_text('[data-a="note"]')
+    assert rig.runs
+    assert "Starting setup" in page.inner_text('[data-a="note"]')
     assert harness.db.get_setting(antibypass.EXITED_KEY, "") in ("", "0")
 
 
@@ -255,12 +255,12 @@ def test_the_dialog_downloads_then_restarts_only_when_asked(rig, shell, page, ha
     page.wait_for_function("document.querySelector('#dlg .meter i').style.width === '100%'")
     assert "Ready to install" in page.inner_text("#dlg")
     go = page.locator("#dlg .dlg-f button", has_text="Restart & update")
-    assert go.is_enabled() and rig.runs == [] and rig.quits == []
+    assert go.is_enabled() and rig.runs == []
     with called(page, "update_install"):
         go.click()
     rig.relay()
-    assert len(rig.runs) == 1 and rig.quits == [1]
-    assert "Starting the installer" in page.inner_text("#dlg")
+    assert len(rig.runs) == 1
+    assert "Starting setup" in page.inner_text("#dlg")
     assert harness.db.get_setting(antibypass.EXITED_KEY, "") in ("", "0")
 
 

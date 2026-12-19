@@ -78,7 +78,7 @@ def describe(cfg: dict) -> str:
     if cfg["hours"]:
         parts.append(f"only {hours_text(cfg)}")
     if antibypass.challenge_only(cfg):
-        parts.append("complete every challenge step yourself")
+        parts.append("supervisor codes cannot turn the challenge off")
     return "Loosening a block needs: " + " · ".join(parts) if parts else "Off - loosening a block needs nothing."
 
 
@@ -267,7 +267,7 @@ def _fields(sent: dict, old: dict) -> dict:
     if "phrase" in sent:
         new["phrase"] = _flag(sent["phrase"], "Random phrase")
     if "challenge_only" in sent:
-        new["challenge_only"] = _flag(sent["challenge_only"], "Complete the challenge yourself")
+        new["challenge_only"] = _flag(sent["challenge_only"], "Protect the challenge")
     if "steps" in sent:
         new["steps"] = _steps(sent["steps"])
     if "length" in sent:
@@ -303,6 +303,7 @@ def _apply(ctx, fields: dict) -> dict:
         new = {**old, **fields}
         if antibypass.challenge_only(new) and not antibypass.challenge_only(old):
             new["unlocked_from"] = new["unlocked_until"] = None
+            new["unlocked_by_supervisor"] = False
         antibypass.save(ctx.db, new)
     _poke(ctx)
     return _page(ctx)
@@ -344,7 +345,8 @@ def antibypass_save(ctx, cfg, confirmed=False):
             raise ApiError("Your own phrase: write it first.")
         fields["use_own"] = new["use_own"] = False          # (your own phrase emptied: a random one is asked again)
     if antibypass.settings_looser(old, new):                # checked first, always: `confirmed` never skips it
-        return ctx.guard.request(["Weaken Anti-Bypass"], lambda: _apply(ctx, fields))
+        disabling = fields.get("phrase") is False or fields.get("challenge_only") is False
+        return ctx.guard.request(["Weaken Anti-Bypass"], lambda: _apply(ctx, fields), protect_challenge=disabling)
     if not confirmed and _asked(new) != _asked(old):        # (a setting not in use: nothing to be sure of)
         return {"needs_confirm": True, "line": describe(new)}
     return _apply(ctx, fields)

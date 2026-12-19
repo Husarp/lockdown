@@ -16,7 +16,7 @@ import { applyState, draftSetSetting, flushSettings } from "../draft.js";
 import { csec, csecNote, el, esc, field, helpBtn, helpText, ic, kic, seg, stepper, sw, toast, toggleHelp } from "../ui.js";
 
 export const freshMs = 10_000;
-export const events = ["draft"];
+export const events = ["draft", "notification_history", "visible"];
 
 export const PLACEHOLDERS = "{site}  {reason}  {until}";
 export const WARN_MIN = 1, WARN_MAX = 60;
@@ -57,6 +57,11 @@ const STYLE = `<style>
 .nt .nt-steps { width: calc(110px * var(--s)); text-align: center; }
 .nt .nt-err { color: var(--k-block); font-size: var(--fs-sm); padding: 0 var(--sp-4) var(--sp-2); }
 .nt .nt-err:empty { display: none; }
+.nt .nt-settings { display: grid; gap: var(--sp-4); }
+.nt .nt-history-state { padding: var(--sp-4); }
+.nt .nt-history-list { list-style: none; margin: 0; padding: 0; }
+.nt .nt-history-list li { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
+.nt .nt-history-list p { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nt .seg { flex: 0 1 auto; min-width: 0; }
 .nt .seg button { white-space: normal; height: auto; min-height: calc(var(--control-h) - 4px); text-align: center; line-height: 1.2; padding: var(--sp-1) var(--sp-3); }
 @media (max-width: 860px) { .nt .nt-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); } .nt .nt-msg { grid-template-columns: minmax(0, 1fr) auto; } .nt .nt-msg label { grid-column: 1 / -1; } }
@@ -132,6 +137,8 @@ function digestCard() {
 
 let root = null, page = null;
 let data = null, built = false, pending = false;     // pending: the draft has unsaved edits
+let historyRequest = 0;
+const historyDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const textBoxes = {       // the boxes whose words Python parses: the newest answer only may change the box (answers can overtake each other)
   "repeat": { method: "notify_repeat_set", fallback: "Write a time like 30s or 2 min, or Off.", last: "Off", seq: 0, done: 0, failed: 0 },
   "front-steps": { method: "notify_front_steps_set", fallback: "Write up to 3 times from 1 to 30 minutes, like 1 or 5, 1.", last: "1", seq: 0, done: 0, failed: 0 },
@@ -142,15 +149,36 @@ const focused = (node) => node === document.activeElement;
 export function mount(host, p) {
   page = p;
   host.innerHTML = `${STYLE}<div class="page nt"><div class="page-h"><h1>Notifications</h1><button class="btn" type="button" data-act="test">${ic("bell")}Send a test</button></div>
-    ${alertsCard()}
-    <div class="grid-2">${warnCard()}${digestCard()}</div>
-    ${frontCard()}</div>`;
+    <div class="tabs" role="tablist" aria-label="Notifications">
+      <button type="button" role="tab" id="nt-settings-tab" aria-controls="nt-settings" aria-selected="true" data-act="settings">Settings</button>
+      <button type="button" role="tab" id="nt-history-tab" aria-controls="nt-history" aria-selected="false" tabindex="-1" data-act="history">History</button>
+    </div>
+    <div class="nt-settings" id="nt-settings" role="tabpanel" aria-labelledby="nt-settings-tab" data-k="settings">
+      ${alertsCard()}
+      <div class="grid-2">${warnCard()}${digestCard()}</div>
+      ${frontCard()}
+    </div>
+    <section class="card" id="nt-history" role="tabpanel" aria-labelledby="nt-history-tab" data-k="history" tabindex="0" hidden>
+      <p class="nt-history-state muted" data-k="history-state" role="status">Loading history…</p>
+      <ol class="nt-history-list" aria-label="Recent notifications on this device" data-k="history-list"></ol>
+    </section>
+  </div>`;
   root = host;
   root.addEventListener("change", onChange);
   root.addEventListener("input", onInput);
   root.addEventListener("focusout", onFocusOut);
   root.addEventListener("click", onClick);
-  root.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches('[data-k="repeat"], [data-k="front-steps"]')) e.target.blur(); });
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches('[data-k="repeat"], [data-k="front-steps"]')) e.target.blur();
+    if (e.target.matches('[role="tab"]') && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+      e.preventDefault();
+      let tab = e.target.dataset.act === "settings" ? "history" : "settings";
+      if (e.key === "Home") tab = "settings";
+      if (e.key === "End") tab = "history";
+      selectTab(tab);
+      root.querySelector(`#nt-${tab}-tab`).focus();
+    }
+  });
   root.addEventListener("seg", (e) => { if (e.detail.name === "nfmt") draftSetSetting("notify.format", e.detail.value, 0); });
 }
 
@@ -210,8 +238,40 @@ export async function load() {
   fill(await ld.call("notifications_get"));
 }
 
+function selectTab(selected) {
+  for (const tab of ["settings", "history"]) {
+    const active = tab === selected;
+    const button = root.querySelector(`#nt-${tab}-tab`);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+    q(tab).hidden = !active;
+  }
+  if (selected === "history") refreshHistory();
+}
+
+async function refreshHistory() {
+  if (q("history").hidden) return;
+  const request = ++historyRequest;
+  const state = q("history-state"), list = q("history-list");
+  try {
+    const entries = await ld.call("notifications_history_get");
+    if (request !== historyRequest) return;
+    list.innerHTML = entries.map(({ timestamp, message }) => {
+      const date = new Date(timestamp * 1000);
+      return `<li><time class="muted small" datetime="${date.toISOString()}">${historyDate.format(date)}</time><p>${esc(message)}</p></li>`;
+    }).join("");
+    state.hidden = entries.length > 0;
+    state.textContent = "No notifications yet. Notices sent on this device will appear here.";
+  } catch {
+    if (request !== historyRequest) return;
+    state.hidden = false;
+    state.textContent = "History could not be loaded.";
+  }
+}
+
 export function show() {
   if (data) page.reload();                      // (another page may have changed the draft meanwhile)
+  refreshHistory();
 }
 
 export function hide() {
@@ -220,6 +280,10 @@ export function hide() {
 
 export function patch(delta) {
   const p = delta.payload;
+  if (delta.event === "notification_history" || (delta.event === "visible" && p?.visible)) {
+    refreshHistory();
+    return;
+  }
   if (delta.event !== "draft" || !p) return;
   const was = pending;
   pending = !!p.dirty;
@@ -306,6 +370,7 @@ async function onClick(e) {
   const b = e.target.closest("[data-act]");
   if (!b || b.dataset.act === "seg" || b.dataset.act === "step" || b.dataset.act === "toggle-press") return;
   switch (b.dataset.act) {
+    case "settings": case "history": selectTab(b.dataset.act); break;
     case "messages": {
       const open = b.getAttribute("aria-expanded") !== "true";
       b.setAttribute("aria-expanded", String(open));
@@ -324,6 +389,7 @@ async function onClick(e) {
       try {
         const r = await ld.call("notify_test");
         toast(r.sent ? "Test notice sent - look in the corner or in Windows' notifications." : "Held back: a mode that mutes notifications is on, or your blocks are paused with silence.");
+        if (r.sent) refreshHistory();
       } catch (err) {
         toast((err && err.message) || "That didn't work.");
       } finally {

@@ -599,7 +599,7 @@ def emergency_open(page):
     page.wait_for_selector("#dlg[open] .em-kind", timeout=5000)
 
 
-def test_the_emergency_dialog_lists_kinds_and_what_can_be_unlocked(shell, page, harness):
+def test_the_emergency_dialog_lists_durations_and_no_extra_choices(shell, page, harness):
     emergency.save_tiers(harness.db, [{"id": "a", "uses": 3, "per": "week", "minutes": 20},
                                       {"id": "b", "uses": 1, "per": "day", "minutes": 60}])
     open_page(shell, page)
@@ -609,12 +609,8 @@ def test_the_emergency_dialog_lists_kinds_and_what_can_be_unlocked(shell, page, 
     assert "20 min" in kinds[0] and "3 of 3 left this week" in kinds[0] and "resets Mon 12 Oct 00:00" in kinds[0]
     assert "60 min" in kinds[1] and "1 of 1 left today" in kinds[1]
     assert page.is_checked('.em-kind input[value="a"]')                                 # the shortest one is chosen
-    cand = harness.api.emergency_get_candidates()["data"]
-    assert {"Twitch", "Discord"} <= {i["name"] for i in cand["blocked"]} and "X" not in {i["name"] for i in cand["blocked"] + cand["open"]}
-    shown = page.eval_on_selector_all(".em-list .vl-row:not([hidden])", "els => els.sort((a, b) => a._i - b._i).map(e => e.querySelector('.cap').hidden ? e.querySelector('.name').textContent : '## ' + e.querySelector('.cap').textContent)")
-    assert shown[0] == "## Blocked now" and "Twitch" in shown and "X" not in shown
-    assert shown[: 1 + len(cand["blocked"])][1:] == [i["name"] for i in cand["blocked"]]
-    assert "Permanently-blocked items can't be emergency-unlocked." in page.inner_text("#dlg")
+    assert page.locator('#dlg input[type="checkbox"]').count() == 0
+    assert "Lift all personal app and site blocks" in page.inner_text("#dlg")
     assert page.inner_text("#dlg .dlg-f .btn-primary") == "Unlock for 20 min"
     page.check('.em-kind input[value="b"]', force=True)
     assert page.inner_text("#dlg .dlg-f .btn-primary") == "Unlock for 60 min"
@@ -624,29 +620,17 @@ def test_unlock_two_clicks_one_use_and_the_success_notice(shell, page, harness):
     emergency.save_tiers(harness.db, [{"id": "a", "uses": 2, "per": "week", "minutes": 5}])
     open_page(shell, page)
     emergency_open(page)
-    page.locator('.em-list .vl-row:not([hidden]):has(.name:text-is("Twitch")) input').check()
     btn = page.locator("#dlg .dlg-f .btn-primary")
     assert btn.inner_text() == "Unlock for 5 min"
     btn.click()
     assert btn.inner_text() == "Confirm - uses 1 of 2"
     btn.click()
     dialog_closed(page)
-    wait_for(page, "document.querySelector('[data-k=\"notice\"]').textContent.includes('unlocked')")
-    assert page.inner_text('[data-k="notice"]') == "✓ Twitch unlocked until 15:47"
+    wait_for(page, "document.querySelector('[data-k=\"notice\"]').textContent.includes('lifted')")
+    assert page.inner_text('[data-k="notice"]') == "✓ Personal blocks lifted until 15:47"
     unlocks = harness.db.unlocks_since(NOW - timedelta(days=1))
-    assert len(unlocks) == 1 and unlocks[0]["names"] == ["Twitch"] and unlocks[0]["until"] == NOW + timedelta(minutes=5)
+    assert len(unlocks) == 1 and unlocks[0]["all_blocks"] and unlocks[0]["until"] == NOW + timedelta(minutes=5)
     wait_for(page, "[...document.querySelectorAll('.vl-row')].some(r => r.querySelector('.name b').textContent === 'Twitch' && r.querySelector('.bo-st .chip span').textContent.startsWith('Unlocked'))")
-
-
-def test_unlock_with_nothing_ticked_says_so_inline(shell, page, harness):
-    open_page(shell, page)
-    emergency_open(page)
-    btn = page.locator("#dlg .dlg-f .btn-primary")
-    btn.click()
-    btn.click()
-    wait_for(page, "document.querySelector('.em-err').textContent.length > 0")
-    assert page.inner_text(".em-err") == "Tick at least one."
-    assert dialog_open(page) and harness.db.unlocks_since(NOW - timedelta(days=1)) == []
 
 
 def test_a_kind_with_no_uses_left_cannot_be_picked(shell, page, harness):
@@ -659,31 +643,6 @@ def test_a_kind_with_no_uses_left_cannot_be_picked(shell, page, harness):
     assert "none left" in page.inner_text(".em-kind")
     assert page.locator("#dlg .dlg-f .btn-primary").count() == 0
     assert "No emergency unlocks left - next one Mon 12 Oct 00:00" in page.inner_text("#dlg .dlg-f")
-
-
-def test_the_dialog_can_pause_the_alerts_too(shell, page, harness):
-    open_page(shell, page)
-    emergency_open(page)
-    page.check('[data-k="alerts"]')
-    btn = page.locator("#dlg .dlg-f .btn-primary")
-    btn.click()
-    btn.click()
-    dialog_closed(page)
-    wait_for(page, "document.querySelector('[data-k=\"notice\"]').textContent.includes('alerts paused')")
-    assert page.inner_text('[data-k="notice"]') == "✓ Bedtime and break alerts paused until 16:02"
-    assert emergency.alerts_paused_until(harness.db, NOW) is not None
-
-
-def test_the_emergency_dialog_with_nothing_to_unlock(shell, page, harness):
-    for item in harness.db.list_items():
-        harness.db.write("UPDATE block_rules SET rule_type='permanent', schedule=NULL, temp_until=NULL, daily_limit_min=NULL, "
-                         "weekly_limit_min=NULL, monthly_limit_min=NULL, daily_switch_limit=NULL, monthly_switch_limit=NULL WHERE item_id = ?", (item["id"],))
-    harness.db.write("DELETE FROM group_rules")
-    harness.db.write("INSERT INTO group_rules (group_id, rule_type) SELECT id, 'permanent' FROM block_groups")
-    open_page(shell, page)
-    emergency_open(page)
-    assert "Nothing on your list can be unlocked right now." in page.inner_text("#dlg")
-    assert "Permanently-blocked items can't be emergency-unlocked." in page.inner_text("#dlg")
 
 
 # ================================================================ 200 items: virtual list, search, speed

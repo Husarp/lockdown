@@ -2,7 +2,19 @@
 
 ## Unreleased
 
-- Windows updates prepare the new files before closing Lockdown, restore the previous program if installation fails, and save setup details to a log. (Not in 0.97.0: waits for a test on a real Windows PC.)
+## 0.98.0 - 2026-12-19
+
+- After an update, Lockdown briefly offers What's new. The recent release notes can also be opened from About.
+- Windows updates prepare the new files before closing Lockdown, restore the previous program if installation fails, and save setup details to a log.
+- Protect the challenge keeps supervisor codes available for ordinary edits while protecting the switches that turn off the challenge.
+- Emergency unlock temporarily lifts all personal app and site blocks with one duration choice.
+- Codes I supervise shows larger codes and separates the change and expiry timers.
+- Notifications has a History tab for recent desktop notices.
+
+## 0.97.1 - 2026-12-19
+- Added the challenge-only option in Anti-Bypass.
+- Counted both visible Firefox Split View panes toward website limits when their addresses are available.
+- Rounded Lockdown's notification popups, enlarged the close buttons, and made plain notices dismissible with a click.
 
 ## 0.97.0 - 2026-11-25
 - **YouTube is recognised more reliably, in more browsers.** Lockdown read each browser's address bar in one fixed way, so a browser update, fullscreen or sleep could stop YouTube time from counting (and the limit from starting). It now tries several ways per browser, recognises Zen, LibreWolf, Waterfox, Arc, Vivaldi and Opera GX too, and when reading fails lockdown.log says so once per browser and version. Needs a check on a real Windows PC. Tests: `test_browser_tab_reader.py`, `test_pc_youtube_detection.py`, `test_youtube_reset_detection.py`, `test_second_monitor.py`.

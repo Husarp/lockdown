@@ -97,6 +97,12 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS notification_history (
+    id INTEGER PRIMARY KEY,
+    timestamp REAL NOT NULL,       -- Unix time at delivery
+    message TEXT NOT NULL
+);
+
 -- Blocked site visits / closed apps (written by the service, read by the tray agent)
 CREATE TABLE IF NOT EXISTS block_events (
     id INTEGER PRIMARY KEY,
@@ -135,7 +141,7 @@ CREATE TABLE IF NOT EXISTS switch_events (
     site TEXT
 );
 
--- Emergency unlocks: the chosen items are not blocked until `until` (one use, however many items)
+-- Emergency unlocks: personal blocks are lifted until `until` (older uses can target specific items)
 CREATE TABLE IF NOT EXISTS emergency_unlocks (
     id INTEGER PRIMARY KEY,
     started DATETIME,             -- trusted local time
@@ -143,7 +149,8 @@ CREATE TABLE IF NOT EXISTS emergency_unlocks (
     item_ids TEXT NOT NULL,       -- JSON list
     names TEXT NOT NULL,          -- JSON list of display names (kept for history / graphs)
     alerts INTEGER,               -- 1: bedtime and break alerts are paused until `until` as well (0.84.7)
-    tier TEXT                     -- the kind of emergency it was a use of (emergency.tiers); NULL: from before kinds
+    tier TEXT,                    -- the kind of emergency it was a use of (emergency.tiers); NULL: from before kinds
+    all_blocks INTEGER            -- 1: every personal block is lifted
 );
 
 -- Network log: new connections per minute, app and address (kept for 1 hour; written by the service)
@@ -255,7 +262,7 @@ MIGRATIONS = [("blocked_items", "notify", "TEXT"), ("blocked_items", "app_path",
               ("block_groups", "member_blocks", "TEXT"),
               ("block_groups", "icon", "TEXT"), ("block_groups", "color", "TEXT"),
               ("block_rules", "daily_limit_days", "TEXT"), ("group_rules", "daily_limit_days", "TEXT"),
-              ("emergency_unlocks", "tier", "TEXT")]
+              ("emergency_unlocks", "tier", "TEXT"), ("emergency_unlocks", "all_blocks", "INTEGER")]
 MIGRATIONS += [(t, c, "INTEGER") for t in ("block_rules", "group_rules")
                for c in ("weekly_limit_min", "monthly_limit_min", "weekly_switch_limit", "monthly_switch_limit")]
 RULE_COLUMNS = ("rule_type", "schedule", "temp_until", "daily_limit_min", "allowance_min", "allowance_shared",
@@ -311,13 +318,15 @@ CREATE TABLE IF NOT EXISTS quota_writer_marks (
 """
 
 # PRAGMA user_version of the shared schema. The local quota tables have a separate installation check.
-SCHEMA_VERSION = 11   # 2: change_counter + its triggers (0.84.0 review); 3: media hosts for www. sites (0.84.1)
+SCHEMA_VERSION = 12   # 2: change_counter + its triggers (0.84.0 review); 3: media hosts for www. sites (0.84.1)
 #                      4: emergency_unlocks.alerts (0.84.7); 5: how a group's members are blocked (0.84.11)
 #                      6: a daily time limit per weekday (0.84.12); 7: emergency_unlocks.tier (emergency kinds)
 #                      8: a member app's own way replaces the group's (was: added on top) - same schema
 #                      9: a group's icon and colour (looks only)
 #                      10: app_events, the App log (applog.py)
 #                      11: carry legacy overlapping-window allowance usage into the continuous bucket
+#                      12: global emergency unlocks and local desktop notification history
+NOTIFICATION_HISTORY_LIMIT = 100
 UI_BUSY_SEC = 1.5        # the window's connection: wait at most this long for a lock (it was 10 s - a frozen window)
 BUSY_SEC = 10            # everyone else (service, worker threads)
 WRITE_RETRY_SEC = 10     # a structural write from the window is retried this long before it gives up (as before)
@@ -710,6 +719,8 @@ class Database:
         if (paused := getattr(usage, "paused", None)) and now < paused:
             return []   # "Pause my blocks": nothing of yours blocks - items, groups, categories, modes (the
             #             protection lists, blocked words and SafeSearch are not in here: they keep working)
+        if (unlocked := getattr(usage, "all_unlocked", None)) and now < unlocked:
+            return []
         groups = groups if groups is not None else self.list_groups()
         items = [i for i in (items if items is not None else self.list_items())
                  if not i["disabled"]]   # disabled = paused, nothing applies
@@ -956,8 +967,9 @@ class Database:
         data.update({(r["owner"], r["bucket"]): r["seconds"] for r in self.conn.execute(
             "SELECT owner, bucket, seconds FROM usage WHERE bucket LIKE 'win:%' AND substr(bucket, -16) >= ?",
             (now.strftime("%Y-%m-%dT%H:%M"),))})
-        return Usage(data, self.limit_clock(), {f"item:{i}": u for i, u in self.active_unlocks(now).items()},
-                     pause.until(self, now))
+        unlocks, all_unlocked = self.unlock_state(now)
+        return Usage(data, self.limit_clock(), {f"item:{i}": u for i, u in unlocks.items()},
+                     pause.until(self, now), all_unlocked)
 
     def limit_clock(self) -> LimitClock:
         return self.parsed(RESET_KEY, LimitClock)   # (a LimitClock never changes once made)
@@ -966,12 +978,12 @@ class Database:
 
     @_write
     def add_unlock(self, item_ids: list[int], names: list[str], start: datetime, until: datetime,
-                   alerts: bool = False, tier: str | None = None):
+                   alerts: bool = False, tier: str | None = None, *, all_blocks: bool = False):
         with self.conn:
-            self.conn.execute("INSERT INTO emergency_unlocks (started, until, item_ids, names, alerts, tier) "
-                              "VALUES (?, ?, ?, ?, ?, ?)",
+            self.conn.execute("INSERT INTO emergency_unlocks (started, until, item_ids, names, alerts, tier, all_blocks) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?)",
                               (self._quota_stamp(start), self._quota_stamp(until), json.dumps(item_ids),
-                               json.dumps(names), int(bool(alerts)), tier))
+                               json.dumps(names), int(bool(alerts)), tier, int(all_blocks)))
 
     def unlocks_since(self, since: datetime) -> list[dict]:
         rows = self.conn.execute("SELECT * FROM emergency_unlocks WHERE until > ? ORDER BY started",
@@ -985,19 +997,27 @@ class Database:
                         and isinstance(item_ids, list) and all(type(i) is int for i in item_ids)
                         and isinstance(names, list)):
                     out.append({"started": started, "until": until, "item_ids": item_ids, "names": names,
-                                "alerts": bool(r["alerts"]), "tier": r["tier"]})
+                                "alerts": bool(r["alerts"]), "tier": r["tier"], "all_blocks": bool(r["all_blocks"])})
             except (TypeError, ValueError):
                 continue
         return out
 
     def active_unlocks(self, now: datetime) -> dict[int, datetime]:
-        """item id -> until, for items in an emergency unlock right now."""
+        """item id -> until, for existing per-item emergency unlocks."""
+        return self.unlock_state(now)[0]
+
+    def unlock_state(self, now: datetime) -> tuple[dict[int, datetime], datetime | None]:
+        """Ends of the active per-item unlocks and of the active global unlock."""
         out = {}
+        all_unlocked = None
         for u in self.unlocks_since(now):
-            if u["started"] <= now:
-                for i in u["item_ids"]:
-                    out[i] = max(out.get(i, u["until"]), u["until"])
-        return out
+            if u["started"] > now:
+                continue
+            if u["all_blocks"]:
+                all_unlocked = max(all_unlocked or u["until"], u["until"])
+            for i in u["item_ids"]:
+                out[i] = max(out.get(i, u["until"]), u["until"])
+        return out, all_unlocked
 
     @_write
     def add_history(self, hostname: str, display_name: str):
@@ -1062,6 +1082,20 @@ class Database:
     def prune_network(self, before_minute: str):
         with self.conn:
             self.conn.execute("DELETE FROM network_log WHERE minute < ?", (before_minute,))
+
+    def record_notification(self, timestamp: float, message: str):
+        with self.conn:
+            self.conn.execute("INSERT INTO notification_history (timestamp, message) VALUES (?, ?)",
+                              (timestamp, message))
+            self.conn.execute(
+                "DELETE FROM notification_history WHERE id <= "
+                "(SELECT id FROM notification_history ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                (NOTIFICATION_HISTORY_LIMIT,))
+
+    def notification_history(self) -> list[dict]:
+        return [dict(row) for row in self.conn.execute(
+            "SELECT timestamp, message FROM notification_history ORDER BY id DESC LIMIT ?",
+            (NOTIFICATION_HISTORY_LIMIT,))]
 
     def block_events_since(self, since: datetime) -> list[dict]:
         return [dict(r) for r in self.conn.execute(

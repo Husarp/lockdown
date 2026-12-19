@@ -70,6 +70,12 @@ def notifications_get(ctx):
     }
 
 
+@core.read
+def notifications_history_get(ctx):
+    """The latest notices submitted on this device."""
+    return ctx.db.notification_history()
+
+
 @core.ui
 def notify_repeat_set(ctx, text):
     """"While I'm using it, remind me again every ...": the words as typed ("30s", "2 min", "Off") parsed here, then saved

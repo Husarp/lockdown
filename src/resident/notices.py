@@ -72,12 +72,13 @@ class Notices:
     """hub.notify.show = Notices(hub, corner, toaster).show"""
 
     def __init__(self, hub, corner, toaster, read_format=None, spawn=None, clock=time.monotonic, beep=None,
-                 schedule=None, flash=None, pulse=None):
+                 schedule=None, flash=None, pulse=None, history_changed=None):
         self.hub, self.corner, self.toaster = hub, corner, toaster
         self.spawn = spawn or _spawn
         self._beep = beep or play_sound
         self._flash = flash or (lambda: False)
         self._pulse = pulse or (lambda: False)
+        self._history_changed = history_changed or (lambda: None)
         self._last_warning_log = float("-inf")
         self._last_warning_state = None
         self._read_format = read_format or self._read_setting
@@ -116,6 +117,17 @@ class Notices:
     def refresh(self):
         """The Notifications page saved a new "Show as": use it from the next notice on."""
         self._fmt = (None, -1e9)
+
+    def record(self, message):
+        """Keep the text of one submitted notice, independent of how many channels it used."""
+        try:
+            with self._lock:
+                if self._db is None:
+                    self._db = self.hub.open_db()
+                self._db.record_notification(self.hub.clock.wall(), str(message))
+            self._history_changed()
+        except Exception as error:
+            self.hub.report("Notification history", error)
 
     # ------------------------------------------------------------------ showing
     def _fullscreen(self) -> bool:
@@ -178,7 +190,8 @@ class Notices:
     def _flush_warnings(self, pending, now):
         if not pending:
             return
-        accepted = [(m, front, sound) for m, front, sound in pending if not self.hub.notify.muted(m.force or front)]
+        accepted = [(m, front, sound) for m, front, sound in pending
+                    if not self.hub.notify.muted(m.force or front, m)]
         text = self._warnings.merge([m for m, _, _ in accepted], now, keep_burst=False)
         ready = getattr(self.corner, "page_ok", True)
         full = self._fullscreen()
@@ -198,9 +211,11 @@ class Notices:
             self._warning_log(pending, now, (full, dnd, mute, silent, ready, outcome))
             if outcome[0] != "submitted":
                 self._show(text, replace_key="warnings", allow_card=False)
-            elif self._warning_toast is not None:
-                self.toaster.remove(self._warning_toast)
-                self._warning_toast = None
+            else:
+                self.record(text)
+                if self._warning_toast is not None:
+                    self.toaster.remove(self._warning_toast)
+                    self._warning_toast = None
             return
         else:
             self._show(text, replace_key="warnings")
@@ -215,7 +230,9 @@ class Notices:
             now = self._clock()
             warnings = [(m, f, s) for m, f, s in pending if isinstance(m, AdvanceWarning)]
             ordinary = [(m, f, s) for m, f, s in pending
-                        if not isinstance(m, AdvanceWarning) and not self.hub.notify.muted(m.force or f)]
+                        if not isinstance(m, AdvanceWarning) and not self.hub.notify.muted(m.force or f, m)]
+            if self.hub.notify.emergency_silent():
+                self._batch.discard_block_alerts()
             self._flush_warnings(warnings, now)
             text = self._batch.merge([m for m, _, _ in ordinary], now)
             if text:
@@ -238,6 +255,7 @@ class Notices:
             self.toaster.remove(self._block_toast)
             self._block_toast = None
         if front and self._front(message, buttons, sticky, sound, replace_key):
+            self.record(message)
             return
         full = self._fullscreen()
         windows, card = route(self.fmt(), full, bool(buttons), self.toaster.works())
@@ -262,6 +280,7 @@ class Notices:
         if card:
             self.corner.notice(message, buttons, sticky=sticky,
                                **({"key": "notice:" + replace_key} if replace_key else {}))
+        self.record(message)
 
     def clear(self, toast):
         """Take a Windows notification down (on screen and in the notification centre), off the calling thread."""

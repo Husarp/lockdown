@@ -68,16 +68,19 @@ def payable(start, end, excluded):
 
 class Exemptions:
     def __init__(self, db, start, end):
-        self.pauses = tuple(db.quota_pauses(start, end))
+        self.global_spans = list(db.quota_pauses(start, end))
         self.by_item = {}
         for use in db.unlocks_since(start):
             lo, hi = use["started"], use["until"]
             if lo <= end and timedelta(0) < hi - lo <= timedelta(minutes=emergency.MAX_MINUTES):
-                for item in use["item_ids"]:
-                    self.by_item.setdefault(item, []).append((lo, hi))
+                if use.get("all_blocks"):
+                    self.global_spans.append((lo, hi))
+                else:
+                    for item in use["item_ids"]:
+                        self.by_item.setdefault(item, []).append((lo, hi))
 
     def for_scopes(self, scopes):
-        return self.pauses + tuple(span for item in set(scopes) for span in self.by_item.get(item, ()))
+        return [*self.global_spans, *(span for item in set(scopes) for span in self.by_item.get(item, ()))]
 
     def allows_charge(self, scopes, at):
         return not any(lo <= at < hi for lo, hi in self.for_scopes(scopes))

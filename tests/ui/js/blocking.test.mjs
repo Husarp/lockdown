@@ -137,13 +137,6 @@ test("the button words", () => {
   assert.equal(em.nextUse([]), "");
 });
 
-test("the item list: a caption, then its items", () => {
-  const a = { id: 1, name: "A" }, b = { id: 2, name: "B" }, c = { id: 3, name: "C" };
-  assert.deepEqual(em.listRows([a, b], [c]).map((r) => r.key), ["c:blocked", "i:1", "i:2", "c:open", "i:3"]);
-  assert.deepEqual(em.listRows([], [c]).map((r) => r.key), ["c:open", "i:3"]);
-  assert.deepEqual(em.listRows([], []), []);
-});
-
 // ---------------------------------------------------------------- draft.js
 
 test("a notification setting is sent once, 400 ms after the last change to it", async () => {

@@ -54,7 +54,7 @@ def _without_unlock(key: str, value: str) -> str:
     if key != "antibypass":
         return value
     try:
-        return json.dumps({**json.loads(value), "unlocked_until": None})
+        return json.dumps({**json.loads(value), "unlocked_until": None, "unlocked_by_supervisor": False})
     except ValueError:
         return value
 
@@ -92,7 +92,7 @@ def _norm(key: str, value):
             d = json.loads(value)
             if key == "antibypass" and isinstance(d, dict):
                 d = antibypass.with_defaults(d)    # (as it is read: an older backup's own phrase is in use, ...)
-            for drop in ("unlocked_until", "info", "update_now"):
+            for drop in ("unlocked_until", "unlocked_by_supervisor", "info", "update_now"):
                 d.pop(drop, None)
             return json.dumps(d, sort_keys=True)
         except ValueError:

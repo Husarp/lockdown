@@ -6,7 +6,11 @@ class BlockingMessage(str):
     force = False
 
 
-class AdvanceWarning(BlockingMessage):
+class BlockAlert(BlockingMessage):
+    """A blocking warning or visit notice, silent during a global emergency unlock."""
+
+
+class AdvanceWarning(BlockAlert):
     """The prediction, episode and occurrence travel with the display text."""
 
     def __new__(cls, text, *, kind, episode, occurrence, triggers, in_use, timing):
@@ -31,6 +35,9 @@ class NotificationBatch:
         self.lines = {}
         self.last = float("-inf")
 
+    def discard_block_alerts(self):
+        self.lines = {line: alert for line, alert in self.lines.items() if not alert}
+
     def merge(self, messages, now, *, keep_burst=True):
         self.seen = {key: at for key, at in self.seen.items() if now - at < 600}
         fresh = {}
@@ -42,7 +49,7 @@ class NotificationBatch:
                 key = (message.episode, message.occurrence, line) if isinstance(message, AdvanceWarning) else line
                 if key not in self.seen:
                     self.seen[key] = now
-                    fresh[line] = None
+                    fresh[line] = isinstance(message, BlockAlert)
         if not fresh:
             return None
         if not keep_burst or now - self.last > 10:

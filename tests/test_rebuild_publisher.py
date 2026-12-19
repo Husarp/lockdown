@@ -102,6 +102,15 @@ def test_unchanged_payload_is_dropped_but_one_shots_are_not():
     assert [e for e in win.events() if e[0] == "notice"] == [["notice", {"text": "hi"}]] * 2
 
 
+def test_notification_history_refreshes_after_each_delivery_without_sending_the_notice_text():
+    pub, win, _ = make()
+    pub.publish("notification_history", {})
+    pub.flush()
+    pub.publish("notification_history", {})
+    pub.flush()
+    assert win.events() == [["notification_history", {}]] * 2
+
+
 def test_status_is_sent_as_deltas_and_unchanged_status_is_dropped():
     pub, win, clock = make()
     pub.publish("status", {"a": 1, "b": 2})

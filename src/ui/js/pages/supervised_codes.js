@@ -1,19 +1,35 @@
 // Keys stay in Python; the page receives only current codes and labels.
 import { ld } from "../bridge.js";
 import { openDialog, confirmDialog } from "../dialog.js";
-import { esc, toast } from "../ui.js";
+import { esc, ic, kic, toast } from "../ui.js";
+
+const STYLE = `<style>
+.supervised-keys .supervised-summary { margin: 0 0 var(--sp-3); color: var(--text-2); }
+.supervised-keys .supervised-code { color: var(--text); font: var(--fw-semibold) var(--fs-num)/1.2 ui-monospace, Consolas, monospace;
+  letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.supervised-keys .supervised-timing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2);
+  max-width: calc(240px * var(--s)); margin-top: var(--sp-2); }
+.supervised-keys .supervised-timing > div { display: grid; gap: 2px; }
+.supervised-keys .supervised-timing strong { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
+.supervised-keys .supervised-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+</style>`;
 
 export function supervisedSection() {
-  return `<section class="card"><header class="card-h"><h3>Codes I supervise</h3></header>
-    <div class="card-b"><p>Keep other people's supervisor keys here and share a code when you approve their change. Keys stay on this PC and are excluded from backups.</p>
-    <button class="btn" type="button" data-sc="add">Add a key</button>
+  return `${STYLE}<section class="card supervised-keys"><header class="card-h">${kic("k-brand", "lock")}<h3>Codes I supervise</h3>
+    <button class="btn btn-sm" type="button" data-sc="add">${ic("plus")}Add a key</button></header>
+    <div class="card-b"><p class="supervised-summary">Share a code when you approve a change. Keys stay on this PC and are excluded from backups.</p>
     <div data-sc-list></div></div></section>`;
 }
 
 export function codeRows(data) {
   return data.entries.map((r) => `<div class="field"><div class="field-l"><b>${esc(r.name)}</b>
-    <div><span class="sx-key">${esc(r.code)}</span> <span class="small muted">${r.period}s period · Changes in ${r.remaining}s · Expires in ${r.expires_in}s${r.period === 30 ? " · Re-pair for 40-second codes" : ""}</span></div></div>
-    ${["copy", "rename", "delete"].map((act) => `<button class="btn btn-sm" type="button" data-sc="${act}" data-id="${esc(r.id)}">${act[0].toUpperCase() + act.slice(1)}</button>`).join("")}</div>`).join("") || '<p class="muted">No supervised keys yet.</p>';
+    <div class="supervised-code">${esc(r.code)}</div>
+    <div class="supervised-timing small">
+      <div><span>Changes in</span><strong>${r.remaining}s</strong></div>
+      <div><span>Expires in</span><strong>${r.expires_in}s</strong></div>
+    </div>
+    ${r.period === 30 ? '<small class="muted">Re-pair for 40-second codes</small>' : ""}</div>
+    <div class="supervised-actions">${["copy", "rename", "delete"].map((act) => `<button class="btn btn-sm" type="button" data-sc="${act}" data-id="${esc(r.id)}">${act[0].toUpperCase() + act.slice(1)}</button>`).join("")}</div></div>`).join("") || '<p class="muted">No supervised keys yet.</p>';
 }
 
 export function wireSupervised(root, page) {

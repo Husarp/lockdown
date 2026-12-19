@@ -39,6 +39,8 @@ class CornerReminderUI:
             return
         self.close(key)
         self.corner.popup(key, title, text, buttons)
+        if self.notices is not None:
+            self.notices.record(f"{title}: {text}")
 
     def overlay(self, key, title, text, until, buttons):
         self.close(key)
@@ -60,6 +62,8 @@ class CornerReminderUI:
             text, [("Dismiss" if action == "dismiss" else label, lambda a=action: self._held_answer(key, a))
                    for label, action in buttons][:MAX_TOAST_BUTTONS], title=title,
             expire_min=toasts.HELD_EXPIRE_MIN)
+        if self.notices is not None:
+            self.notices.record(f"{title}: {text}")
 
     def close(self, key):
         self.corner.remove(key)
@@ -171,7 +175,8 @@ def attach(win, hub, ctx, show_main, log=None):
         pulse = getattr(tray, "pulse_warning", None)
         return pulse() if pulse is not None else False
 
-    notices = Notices(hub, corner, toaster, flash=lambda: flash_taskbar(window_hwnd(win.main)), pulse=pulse_tray)
+    notices = Notices(hub, corner, toaster, flash=lambda: flash_taskbar(window_hwnd(win.main)), pulse=pulse_tray,
+                      history_changed=lambda: win.publisher.publish("notification_history", {}))
     hub.notify.show = notices.show
     ui = CornerReminderUI(hub, corner, toaster, notices)
     ctx.corner = corner

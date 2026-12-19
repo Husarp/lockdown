@@ -369,147 +369,93 @@ def kinds_of(ctx):
     return got["data"]
 
 
-def unlock(ctx, ids, kind=emergency.LEGACY_TIER, *extra):
-    return ctx.api.emergency_unlock(ids, kind, *extra)
-
-
-def test_candidates_are_the_blocked_items_that_are_not_permanent(env):
-    hours = add(env, "Hours", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    perm = add(env, "Perm", [{"rule_type": "permanent"}])
-    later = add(env, "Later", [{"rule_type": "scheduled", "schedule": HOURS_LATER}])
-    limit = add(env, "Limit", [{"rule_type": "time_limit", "daily_limit_min": 30}])
-    used(env, f"item:{limit}", 31 * 60)
-    got = kinds_of(env)
-    assert got["usable"] is True
-    assert sorted(i["name"] for i in got["blocked"]) == ["Hours", "Limit"]
-    assert [i["name"] for i in got["open"]] == ["Later"]
-    assert got["permanent"] is True
-    assert got["blocked"][0]["icon"]["k"] == "site" and hours and perm and later
+def unlock(ctx, kind=emergency.LEGACY_TIER, *extra):
+    return ctx.api.emergency_unlock(kind, *extra)
 
 
 def test_candidates_list_the_kinds_with_uses_left_and_when_they_reset(env):
     emergency.save_tiers(env.db, [{"id": "a", "uses": 3, "per": "week", "minutes": 20},
                                   {"id": "b", "uses": 1, "per": "day", "minutes": 60}])
-    add(env, "Hours", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    unlock(env, [env.db.list_items()[0]["id"]], "b")
-    kinds = {k["id"]: k for k in kinds_of(env)["kinds"]}
+    assert unlock(env, "b")["ok"]
+    got = kinds_of(env)
+    assert set(got) == {"usable", "kinds"} and got["usable"]
+    kinds = {k["id"]: k for k in got["kinds"]}
     assert kinds["a"]["left"] == 3 and kinds["a"]["allowed"] == 3 and kinds["a"]["per_text"] == "this week"
     assert kinds["a"]["minutes"] == 20 and kinds["a"]["resets_text"] == "Mon 12 Oct 00:00"
     assert kinds["b"]["left"] == 0 and kinds["b"]["per_text"] == "today" and kinds["b"]["resets"] == "2026-10-12T00:00:00"
-    assert kinds_of(env)["alerts_until"] is None
 
 
-def test_nothing_to_offer_when_emergency_unlock_is_off(env):
-    add(env, "Hours", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    env.db.set_setting("emergency.enabled", "0")
-    got = kinds_of(env)
-    assert got["usable"] is False and got["kinds"] == [] and got["blocked"] == []
-    assert env.api.emergency_unlock([env.db.list_items()[0]["id"]], emergency.LEGACY_TIER)["ok"] is False
-
-
-def test_unlock_frees_the_items_for_the_kinds_minutes_and_spends_one_use(env):
+def test_unlock_frees_all_personal_blocks_and_spends_one_use(env):
     emergency.save_tiers(env.db, [{"id": "a", "uses": 2, "per": "week", "minutes": 5}])
     one = add(env, "One", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    two = add(env, "Two", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    reply = unlock(env, [one, two], "a")
+    two = add(env, "Two", [{"rule_type": "permanent"}], host="two.exe", kind="app")
+    assert {one, two} == {b["item"]["id"] for b in env.db.blocks(NOW)}
+    reply = unlock(env, "a")
     assert reply["ok"], reply
-    got = reply["data"]
-    assert got["until"] == "2026-10-11T15:47:17" and got["left"] == 1          # 5 minutes: from the kind
-    assert got["names"] == ["One", "Two"] and got["text"] == "One, Two unlocked until 15:47"
-    assert emergency.left_by_tier(env.db, NOW)[0][1] == 1                        # one use for both
-    assert len(env.db.unlocks_since(NOW - timedelta(days=1))) == 1
-    assert status(env, "One")["k"] == "unlocked"
+    assert reply["data"] == {"until": "2026-10-11T15:47:17", "left": 1, "text": "Personal blocks lifted until 15:47"}
+    [use] = env.db.unlocks_since(NOW - timedelta(days=1))
+    assert use["all_blocks"] and not use["alerts"]
+    assert emergency.alerts_paused_until(env.db, NOW) is None
+    assert status(env, "One")["k"] == status(env, "Two")["k"] == "unlocked"
+    three = add(env, "Three", [{"rule_type": "permanent"}])
+    assert env.db.blocks(NOW) == []
+    assert {one, two, three} == {b["item"]["id"] for b in env.db.blocks(use["until"])}
 
 
-def test_unlock_ignores_any_minutes_sent_by_the_page(env):
+def test_unlock_accepts_only_a_configured_kind(env):
+    for kind in (None, 5, ["t1"], True, {"id": "t1", "minutes": 600}):
+        assert not unlock(env, kind)["ok"], kind
+    assert not unlock(env, "t1", 600)["ok"]
+    assert not unlock(env, "t1", True)["ok"]
+    assert unlock(env, "no-such-kind")["error"] == "That kind is gone - pick another."
+    assert env.db.unlocks_since(NOW - timedelta(days=1)) == []
+
+
+def test_global_unlock_ends_independently_of_pause_and_existing_item_unlock(env):
+    import pause
+    from quota_accounting import Exemptions
+
     emergency.save_tiers(env.db, [{"id": "a", "uses": 2, "per": "week", "minutes": 5}])
     one = add(env, "One", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    assert env.api.emergency_unlock([one], "a", False, 600)["ok"] is False                   # (no such argument)
-    assert env.api.emergency_unlock([one], "a", {"minutes": 600})["ok"] is False
-    assert env.api.emergency_unlock([one], {"id": "a", "minutes": 600})["ok"] is False
-    assert emergency.left_by_tier(env.db, NOW)[0][1] == 2
-    assert unlock(env, [one], "a")["data"]["until"] == "2026-10-11T15:47:17"
+    two = add(env, "Two", [{"rule_type": "permanent"}])
+    legacy_end = NOW + timedelta(minutes=10)
+    env.db.add_unlock([one], ["One"], NOW - timedelta(minutes=1), legacy_end, tier="old")
+    pause.start(env.db, NOW, 30, False)
+    assert unlock(env, "a")["ok"]
+    pause.resume(env.db, NOW + timedelta(minutes=1))
+    global_end = NOW + timedelta(minutes=5)
+    assert not env.db.blocks(global_end - timedelta(seconds=1))
+    assert [b["item"]["id"] for b in env.db.blocks(global_end)] == [two]
+    assert {b["item"]["id"] for b in env.db.blocks(legacy_end)} == {one, two}
 
-
-def test_unlock_refuses_a_permanent_item(env):
-    perm = add(env, "Perm", [{"rule_type": "permanent"}])
-    reply = unlock(env, [perm])
-    assert reply["ok"] is False and "Permanently-blocked" in reply["error"]
-    assert emergency.left_by_tier(env.db, NOW)[0][1] == 3 and env.db.unlocks_since(NOW - timedelta(days=1)) == []
-
-
-def test_unlock_refuses_a_permanent_item_hidden_among_good_ones(env):
-    perm = add(env, "Perm", [{"rule_type": "permanent"}])
-    good = add(env, "Good", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    assert unlock(env, [good, perm])["ok"] is False
-    assert env.db.unlocks_since(NOW - timedelta(days=1)) == []
-
-
-def test_unlock_refuses_an_item_in_a_permanently_blocked_group(env):
-    iid = add(env, "Member", [])
-    env.db.add_group("Never", [{"rule_type": "permanent"}], {iid: {}})
-    reply = unlock(env, [iid])
-    assert reply["ok"] is False and "Permanently-blocked" in reply["error"]
-
-
-def test_unlock_refuses_unknown_ids_and_bad_input(env):
-    good = add(env, "Good", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    for ids in ([999], [good, 999], [-1], "1", [True], [1.5], ["1"], None, {"0": good}, [[good]]):
-        assert env.api.emergency_unlock(ids, emergency.LEGACY_TIER)["ok"] is False, ids
-    for kind in (None, 5, ["t1"], True, {"id": "t1"}):
-        assert env.api.emergency_unlock([good], kind)["ok"] is False, kind
-    assert env.api.emergency_unlock([good], "no-such-kind")["error"] == "That kind is gone - pick another."
-    assert env.api.emergency_unlock([good], emergency.LEGACY_TIER, "yes")["ok"] is False
-    assert env.api.emergency_unlock([], emergency.LEGACY_TIER)["error"] == "Tick at least one."
-    assert env.db.unlocks_since(NOW - timedelta(days=1)) == []
+    check = Exemptions(env.db, NOW - timedelta(minutes=2), legacy_end)
+    assert not check.allows_charge({two}, global_end - timedelta(seconds=1))
+    assert check.allows_charge({two}, global_end)
+    assert not check.allows_charge({one}, global_end)
+    assert check.allows_charge({one}, legacy_end)
 
 
 def test_unlock_refuses_a_kind_with_no_uses_left(env):
     emergency.save_tiers(env.db, [{"id": "a", "uses": 1, "per": "week", "minutes": 5}])
-    one = add(env, "One", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    two = add(env, "Two", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    assert unlock(env, [one], "a")["ok"]
-    reply = unlock(env, [two], "a")
-    assert reply["ok"] is False and reply["error"] == "No emergency unlocks left."
+    assert unlock(env, "a")["ok"]
+    reply = unlock(env, "a")
+    assert not reply["ok"] and reply["error"] == "No emergency unlocks left."
     assert len(env.db.unlocks_since(NOW - timedelta(days=1))) == 1
 
 
 def test_unlock_refuses_when_emergency_is_disabled(env):
-    one = add(env, "One", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
     env.db.set_setting("emergency.enabled", "0")
-    reply = unlock(env, [one])
-    assert reply["ok"] is False and "turned off" in reply["error"]
+    assert kinds_of(env) == {"usable": False, "kinds": []}
+    reply = unlock(env)
+    assert not reply["ok"] and "turned off" in reply["error"]
     assert env.db.unlocks_since(NOW - timedelta(days=1)) == []
-
-
-def test_unlock_refuses_a_disabled_item(env):
-    iid = add(env, "Off", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    env.db.write("UPDATE blocked_items SET disabled = 1 WHERE id = ?", (iid,))
-    assert unlock(env, [iid])["error"] == "A disabled item has nothing to unlock."
-
-
-def test_unlock_can_pause_the_alerts_with_or_without_items(env):
-    one = add(env, "One", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    got = unlock(env, [], emergency.LEGACY_TIER, True)
-    assert got["ok"] and got["data"]["text"] == "Bedtime and break alerts paused until 16:02"
-    assert kinds_of(env)["alerts_until"] == "2026-10-11T16:02:17"
-    both = unlock(env, [one], emergency.LEGACY_TIER, True)["data"]
-    assert both["text"] == "One unlocked until 16:02. Bedtime and break alerts paused until 16:02"
-    assert emergency.left_by_tier(env.db, NOW)[0][1] == 1
 
 
 def test_unlock_tells_the_page_the_blocks_changed(env):
     pushed = []
     env.publish = lambda event, payload=None, key=None: pushed.append(event)
-    one = add(env, "One", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    unlock(env, [one])
+    assert unlock(env)["ok"]
     assert "blocks_changed" in pushed
-
-
-def test_a_duplicate_id_counts_once(env):
-    one = add(env, "One", [{"rule_type": "scheduled", "schedule": HOURS_NOW}])
-    got = unlock(env, [one, one])["data"]
-    assert got["names"] == ["One"]
 
 
 # ---------------------------------------------------------------- speed

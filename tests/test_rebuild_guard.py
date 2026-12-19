@@ -53,8 +53,9 @@ class Change:
         self.cancelled += 1
 
 
-def ask(ctx, change, changes=("Remove YouTube",), force=False):
-    return ctx.guard.request(list(changes), change.action, change.cancel, force=force)
+def ask(ctx, change, changes=("Remove YouTube",), force=False, protect_challenge=False):
+    return ctx.guard.request(list(changes), change.action, change.cancel, force=force,
+                             protect_challenge=protect_challenge)
 
 
 def typing_time(ctx, text_or_words):
@@ -97,13 +98,13 @@ def test_free_inside_an_unlock_runs_at_once(env):
     assert ask(env, change)["data"] == {"saved": 1}
 
 
-def test_enabling_challenge_only_blocks_codes_on_an_already_open_ticket(env, monkeypatch):
+def test_enabling_challenge_protection_blocks_supervisor_on_an_already_open_disable_ticket(env, monkeypatch):
     import challenge_secrets
 
     challenge_secrets.set_totp(env.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
-    recovery = challenge_secrets.make_recovery(env.db, NOW)
+    challenge_secrets.make_recovery(env.db, NOW)
     change = Change()
-    ticket, shown = open_challenge(env, change)
+    ticket, shown = open_challenge(env, change, protect_challenge=True)
     assert shown["supervisor"] and shown["run"]["recovery"]
     ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
 
@@ -111,17 +112,15 @@ def test_enabling_challenge_only_blocks_codes_on_an_already_open_ticket(env, mon
         pytest.fail("A bypass code reached the credential checker")
 
     monkeypatch.setattr(env.guard.secrets, "check_supervisor", unexpected_check)
-    monkeypatch.setattr(env.guard.secrets, "use_recovery", unexpected_check)
-    for submission in ({"supervisor": "123456"}, {"recovery": recovery}):
-        reply = env.guard.submit(ticket, submission)
-        assert not reply["ok"] and "Complete the challenge yourself" in reply["error"]
+    reply = env.guard.submit(ticket, {"supervisor": "123456"})
+    assert not reply["ok"] and "cannot turn off" in reply["error"]
     assert change.ran == 0
     typing_time(env, shown["phrase"])
     reply = env.guard.submit(ticket, shown["phrase"])
     assert not reply["ok"] and "requirements changed" in reply["error"]
     assert ab.unlocked_until(ab.settings(env.db), NOW) is None
     begun = env.guard.begin(ticket)["data"]
-    assert not begun["supervisor"] and not begun["run"]["recovery"]
+    assert not begun["supervisor"] and begun["run"]["recovery"]
     typing_time(env, begun["phrase"])
     assert env.guard.submit(ticket, begun["phrase"])["data"]["passed"] and change.ran == 1
 
@@ -182,10 +181,40 @@ def test_challenge_only_activation_clears_an_inflight_supervisor_unlock(env, mon
     assert ab.challenge_only(cfg) and ab.unlocked_until(cfg, NOW, waiting=True) is None
 
 
-def test_challenge_only_requires_an_edit_window_for_quick_undo(env):
+def test_challenge_protection_keeps_quick_undo_for_other_settings(env):
     ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
     env.guard.grace_note("protection", "before")
-    assert not env.guard.grace_ok("protection", "before")
+    assert env.guard.grace_ok("protection", "before")
+
+
+def test_supervisor_unlock_allows_ordinary_edits_only_when_challenge_is_protected(env, monkeypatch):
+    ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
+    monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
+    unlock = env.api.antibypass_unlock_to_edit()["data"]["ticket"]
+    assert env.guard.begin(unlock)["ok"]
+    assert env.guard.submit(unlock, {"supervisor": "123456"})["data"]["passed"]
+    assert ask(env, Change())["data"] == {"saved": 1}
+
+    disabling = env.api.antibypass_save({"phrase": False}, True)
+    ticket = disabling["data"]["ticket"]
+    shown = env.guard.begin(ticket)["data"]
+    assert not shown["supervisor"]
+    assert not env.guard.submit(ticket, {"supervisor": "123456"})["ok"]
+    assert ab.challenge_only(ab.settings(env.db))
+    typing_time(env, shown["phrase"])
+    assert env.guard.submit(ticket, shown["phrase"])["data"]["passed"]
+    assert not ab.settings(env.db)["phrase"]
+
+
+def test_protected_challenge_allows_direct_supervisor_grant_for_site_edit(env, monkeypatch):
+    import challenge_secrets
+
+    ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
+    challenge_secrets.set_totp(env.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
+    monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
+    ticket, shown = open_challenge(env, Change())
+    assert shown["supervisor"]
+    assert env.guard.submit(ticket, {"supervisor": "123456"})["data"]["result"] == {"saved": 1}
 
 
 def test_force_without_an_unlock_asks_even_when_free(env):

@@ -31,9 +31,11 @@ if (-not $NoSelfTest) {
 
 $zip = "$Build\payload.zip"
 Remove-Item $zip -ErrorAction SilentlyContinue
-Compress-Archive -Path "$Build\dist\Lockdown\*" -DestinationPath $zip -CompressionLevel Optimal -ErrorAction Stop
+# Python writes portable ZIP member names and includes files with the Windows Hidden attribute.
+& $Py -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2])" "$Build\payload" "$Build\dist\Lockdown"
+if ($LASTEXITCODE) { throw "Creating the installer payload failed" }
 
-& $Py -m PyInstaller --noconfirm --log-level WARN --onefile --noconsole --uac-admin --name LockdownSetup `
+& $Py -m PyInstaller --noconfirm --log-level WARN --onefile --noupx --noconsole --uac-admin --name LockdownSetup `
     --icon "$Root\assets\lockdown.ico" --paths "$Root\src" --version-file "$Build\version_LockdownSetup.txt" `
     --add-data "$zip;." --add-data "$Root\assets\lockdown.ico;." --add-data "$Root\assets\setup;setup" `
     --add-data "$Root\assets\fonts\Inter-Regular.otf;fonts" --add-data "$Root\assets\fonts\Inter-SemiBold.otf;fonts" `

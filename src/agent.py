@@ -374,10 +374,9 @@ def _run(argv: list[str], events, state: dict) -> int:
         else:       # (a start at login or by hand is a normal start: the icon comes, the "no icon" flag goes)
             ctx.db.set_setting(antibypass.EXITED_KEY, "0")
             keeper.show()
-        from resident import update_flow   # R17: the in-app update (notice "Install", About, banner); quits WITHOUT EXITED_KEY
+        from resident import update_flow   # R17: setup owns shutdown after preparing the update
         ctx.update_flow = update_flow.attach(pool.hub, pool.updates, win.publisher.publish,
-                                             show=lambda: windows.show_main(win),
-                                             quit_app=lambda: (keeper.stop(), windows.quit_agent(win)))
+                                             show=lambda: windows.show_main(win))
         from resident import protection_watch   # R23: list download progress -> the Site protection tab
         protection_watch.attach(pool, win.publisher.publish, lambda: win.publisher.visible)
         pool.start()

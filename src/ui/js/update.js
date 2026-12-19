@@ -20,6 +20,8 @@ let epoch = 0;          // counts the pushes that named a release: an older upda
 let lastPush = 0;       // when the last download_progress push from Python came (Date.now())
 let asking = false;     // (true while followDownload hands its own answer to ld.push: that is not a push from Python)
 let follow = 0;         // the timer that asks Python itself while a download runs and no push comes
+let whatsNewTimer = 0;
+const WHATS_NEW_NOTICE_MS = 15_000;
 
 // A download (or the installer starting) with no download_progress push for this long: ask Python (update_state) and
 // show its answer as if it had been pushed - the bar moves and the dialog never waits for a push that was lost.
@@ -35,7 +37,7 @@ export function downloadView(dl) {
   switch (dl.state) {
     case "downloading": return { text: `Downloading Lockdown ${dl.version}…`, tone: "", pct, nums };
     case "ready": return { text: "Ready to install.", tone: "ok", pct: 100, nums };
-    case "installing": return { text: "Starting the installer - Lockdown will close. Windows will ask for permission, and may warn that the installer is unsigned.", tone: "", pct: 100, nums };
+    case "installing": return { text: "Starting setup. Lockdown keeps running until setup is ready. If setup does not appear, check Windows Security > Protection history.", tone: "", pct: 100, nums };
     case "failed": return { text: `${dl.error || "The update didn't work."} Press Try again, or get it from GitHub.`, tone: "bad", pct, nums };
     default: return { text: "", tone: "", pct: 0, nums: "" };
   }
@@ -45,15 +47,33 @@ export function downloadView(dl) {
 function renderBanner() {
   const f = state.found;
   if (!host) return;
+  if (f) hideWhatsNew();
   if (!f || f.version === state.closed) { host.banners.hide("update"); return; }
   const actions = [{ label: "What's new", onClick: () => host.go("about") }];
   if (f.installable) actions.push({ label: "Update", primary: true, onClick: () => openUpdateDialog() });
   else actions.push({ label: "Open the page", primary: true, onClick: () => ld.call("open_url").catch((e) => toast(e.message)) });
   host.banners.show("update", {
     tone: "k-brand", icon: "sparkle", order: 3, title: `Lockdown ${f.version} is available.`,
-    text: f.installable ? "Your rules keep running while it installs." : "Open the GitHub page to get it.",
+    text: f.installable ? "Setup restarts Lockdown and keeps your settings." : "Open the GitHub page to get it.",
     actions, onClose: () => { state.closed = f.version; renderBanner(); },       // hidden until the next start
   });
+}
+
+function hideWhatsNew() {
+  clearTimeout(whatsNewTimer);
+  whatsNewTimer = 0;
+  host.banners.hide("whats-new");
+}
+
+async function showWhatsNew() {
+  const version = await ld.call("whats_new_claim");
+  if (!version || state.found || !ld.isVisible()) return;
+  host.banners.show("whats-new", {
+    tone: "k-brand", icon: "sparkle", order: 3,
+    actions: [{ label: `What's new in ${version} ›`, onClick: () => { hideWhatsNew(); host.go("whatsnew"); } }],
+    onClose: hideWhatsNew,
+  });
+  whatsNewTimer = setTimeout(hideWhatsNew, WHATS_NEW_NOTICE_MS);
 }
 
 /** A release was found / is gone (from any source). Keeps the size when the same version is reported again. */
@@ -129,7 +149,7 @@ export async function openUpdateDialog() {
     `<div class="meter k-brand"><i data-up="bar" style="width:0%"></i></div></div>` +
     `<div class="stack-sm"><span class="cap">What's new</span><ul class="changelog small" data-up="notes"></ul>` +
     `<div data-up="more" hidden><button class="btn btn-sm" type="button">Release notes on GitHub</button></div></div>` +
-    `<p class="small faint">Your rules keep running during the update. Lockdown restarts in about 5 s.</p>`;
+    `<p class="small faint">Your settings are kept. Blocking pauses briefly while setup replaces the program and restarts Lockdown.</p>`;
   body.querySelector("b").textContent = `Lockdown ${f.version}`;
   body.querySelector('[data-up="sub"]').textContent = `You have ${state.current}${f.size ? ` · ${megabytes(f.size)} MB` : ""}`;
   const handle = openDialog({
@@ -172,8 +192,7 @@ export async function refreshUpdate() {
 }
 
 /** `shellHost` = {banners, go}. Listens to the pushes, asks Python once what is waiting, and tells it when the window
- *  is shown (it then checks for an update if the last check is old). No timer runs here, except while a download or
- *  the installer start is under way and its pushes don't come (followDownload). */
+ *  is shown (it then checks for an update if the last check is old). */
 export function initUpdate(shellHost) {
   host = shellHost;
   ld.on("status", (delta, whole) => {
@@ -188,7 +207,22 @@ export function initUpdate(shellHost) {
     if (p.open_dialog) refreshUpdate().then(() => openUpdateDialog()).catch(() => {});
   });
   ld.on("download_progress", (p) => { if (!asking) lastPush = Date.now(); setDownload(p); });
-  ld.on("visible", (p) => { if (p && p.visible) ld.call("update_opened").catch(() => {}); });
-  refreshUpdate().catch(() => {});
+  const initial = refreshUpdate().catch(() => {});
+  let claimStarted = false;
+  function syncWhatsNew() {
+    if (!ld.isVisible()) { hideWhatsNew(); return; }
+    if (claimStarted) return;
+    claimStarted = true;
+    initial.then(() => {
+      if (ld.isVisible()) return showWhatsNew();
+      claimStarted = false;
+    }).catch(() => { claimStarted = false; });
+  }
+  ld.on("visible", (p) => {
+    syncWhatsNew();
+    if (p && p.visible) ld.call("update_opened").catch(() => {});
+  });
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", syncWhatsNew);
+  syncWhatsNew();
   if (ld.isVisible()) ld.call("update_opened").catch(() => {});
 }

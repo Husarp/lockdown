@@ -13,7 +13,7 @@ VSVersionInfo(
       StringStruct('FileDescription', %(description)r),
       StringStruct('FileVersion', %(version)r),
       StringStruct('InternalName', %(name)r),
-      StringStruct('LegalCopyright', ''),
+      StringStruct('LegalCopyright', 'Copyright (c) 2026 Husarp. All rights reserved.'),
       StringStruct('OriginalFilename', %(filename)r),
       StringStruct('ProductName', 'Lockdown'),
       StringStruct('ProductVersion', %(version)r)])]),

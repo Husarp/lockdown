@@ -34,7 +34,8 @@ WEB_UI = (collect_submodules("resident") + collect_submodules("webapi")
 import segno  # noqa: F401  (pip install -r requirements.txt)
 
 gui = Analysis([os.path.join(SRC, "main.py")], pathex=[SRC],
-               datas=[(os.path.join(ROOT, "assets"), "assets"), (os.path.join(SRC, "ui"), "ui")] + UIA_DLLS
+               datas=[(os.path.join(ROOT, "assets"), "assets"), (os.path.join(SRC, "ui"), "ui"),
+                      (os.path.join(ROOT, "CHANGELOG.md"), ".")] + UIA_DLLS
                + collect_data_files("webview"),
                hiddenimports=["comtypes.stream", "segno"] + TOASTS + WEB_UI,
                excludes=["pytest", "customtkinter"])
@@ -42,7 +43,8 @@ svc = Analysis([os.path.join(SRC, "service_win.py")], pathex=[SRC],
                hiddenimports=["win32timezone"], excludes=["pytest", "customtkinter", "PIL", "pystray", "uiautomation"])
 
 gui_exe = EXE(PYZ(gui.pure), gui.scripts, [], exclude_binaries=True, name="Lockdown", icon=ICON, console=False,
-              version=GUI_RES)
+              version=GUI_RES, upx=False)
 svc_exe = EXE(PYZ(svc.pure), svc.scripts, [], exclude_binaries=True, name="LockdownService", icon=ICON,
-              console=False, version=SVC_RES)
-COLLECT(gui_exe, gui.binaries, gui.datas, svc_exe, svc.binaries, svc.datas, name="Lockdown")
+              console=False, version=SVC_RES, upx=False)
+# Keep the onedir layout and stock bootloader; UPX-packed binaries add avoidable antivirus heuristics.
+COLLECT(gui_exe, gui.binaries, gui.datas, svc_exe, svc.binaries, svc.datas, name="Lockdown", upx=False)

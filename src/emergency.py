@@ -1,19 +1,16 @@
-"""Emergency unlock: pick one or more sites/apps and unblock them for a while - and/or pause the bedtime and
-break alerts for that while.
+"""Emergency unlock: lift all personal app and site blocks for the chosen duration.
 
-Unlocking several at once counts as one use (pausing the alerts too, in the same go, is still that one use).
 There can be several kinds of emergency at once (TIERS_KEY), each with its own uses per day, week or month (limit
 periods, see rules.LimitClock) and its own length - e.g. 3 a week for 5 min and 1 a month for 60 min. A use is
 counted for the kind it was spent on (by its id, so a kind keeps its count when it is edited, and one added again
 starts afresh). Every unlock is kept in the database (for history / graphs).
 
-An item can be unlocked whether it is blocked right now or not (0.84.7): inside a blocked stretch with allowance
-left, or before a limit runs out, the unlock still holds until it ends - the allowance or limit running out
-meanwhile doesn't block it. The selected activities spend no time, allowance or openings during the unlock.
-Permanently-blocked items (and the sites/apps of a permanently-blocked category) can never be unlocked.
+Personal activities spend no time, allowance or openings during the unlock. Existing per-item unlocks and
+bedtime/break alert pauses still run until their own end times.
 """
 import json
 import secrets
+import threading
 from datetime import datetime, timedelta
 
 import applog
@@ -29,6 +26,7 @@ MINUTE_OPTIONS = [5, 10, 15, 20, 30, 45, 60]
 MAX_MINUTES = max(MINUTE_OPTIONS)
 PERIODS = {"day": "today", "week": "this week", "month": "this month"}
 HISTORY_DAYS = 40   # the longest month plus a held one (a reset-time change)
+_unlock_lock = threading.Lock()   # the desktop dialog and reminder overlay share the same quota
 
 
 def get(db, key: str) -> str:
@@ -171,21 +169,16 @@ def choices(db, now: datetime) -> tuple[list[dict], list[dict]]:
     # what would still be blocked with every candidate unlocked: held by something the unlock doesn't lift
     far = now + timedelta(days=3650)
     trial = Usage(usage.data, usage.clock, {**usage.unlocks, **{f"item:{i['id']}": far for i in candidates}},
-                  usage.paused)
+                  usage.paused, usage.all_unlocked)
     held = {b["item"]["id"] for b in db.blocks(now, trial, items, groups)}
     blocked = {b["item"]["id"] for b in db.blocks(now, usage, items, groups)}
     free = sorted((i for i in candidates if i["id"] not in held), key=lambda i: i["display_name"].lower())
     return [i for i in free if i["id"] in blocked], [i for i in free if i["id"] not in blocked]
 
 
-def unlock(db, items: list[dict], now: datetime, alerts: bool = False, *, tier: str | None = None) -> datetime:
-    """Unlock the items and/or pause the bedtime and break alerts: one use of the kind with this id, for its
-    length. Returns until when. No kind given is only for when there is just one. Raises ValueError if it's off,
-    nothing was chosen, the kind is gone or has no uses left, or something chosen can't be unlocked."""
+def _choose_tier(db, now: datetime, tier: str | None) -> dict:
     if get(db, "emergency.enabled") != "1":
         raise ValueError("Emergency unlock is turned off (Settings).")
-    if not items and not alerts:
-        raise ValueError("Tick at least one.")
     kinds = left_by_tier(db, now)
     if tier is None:
         if not any(left for _t, left, _a, _r in kinds):
@@ -201,14 +194,34 @@ def unlock(db, items: list[dict], now: datetime, alerts: bool = False, *, tier: 
     if left <= 0:
         raise ValueError("No emergency unlocks left." if len(kinds) == 1 else
                          f"No {chosen['minutes']}-min emergency unlocks left {PERIODS[chosen['per']]}.")
-    if items:   # (the screen only offers what it may unlock; this is the check that counts)
-        allowed = {i["id"] for part in choices(db, now) for i in part}
-        never = {i["id"] for i in db.list_items() if not i["disabled"]} - allowed
-        if any(i["id"] in never for i in items):
-            raise ValueError("Permanently-blocked items can't be emergency-unlocked.")
-    until = now + timedelta(minutes=chosen["minutes"])
-    db.add_unlock([i["id"] for i in items], [i["display_name"] for i in items], now, until, alerts=alerts,
-                  tier=chosen["id"])
+    return chosen
+
+
+def unlock_all(db, now: datetime, *, tier: str) -> datetime:
+    """Spend one configured use to lift every personal app/site block, including new blocks during the unlock."""
+    with _unlock_lock:
+        chosen = _choose_tier(db, now, tier)
+        until = now + timedelta(minutes=chosen["minutes"])
+        db.add_unlock([], [], now, until, tier=chosen["id"], all_blocks=True)
+    applog.record("emergency", f"Emergency unlock used for {chosen['minutes']} min until {until:%H:%M}: "
+                  "all personal app and site blocks lifted", db)
+    return until
+
+
+def unlock(db, items: list[dict], now: datetime, alerts: bool = False, *, tier: str | None = None) -> datetime:
+    """Apply a targeted unlock in the original format, which the bedtime/break overlay also uses for its alerts."""
+    if not items and not alerts:
+        raise ValueError("Tick at least one.")
+    with _unlock_lock:
+        chosen = _choose_tier(db, now, tier)
+        if items:
+            allowed = {i["id"] for part in choices(db, now) for i in part}
+            never = {i["id"] for i in db.list_items() if not i["disabled"]} - allowed
+            if any(i["id"] in never for i in items):
+                raise ValueError("Permanently-blocked items can't be emergency-unlocked.")
+        until = now + timedelta(minutes=chosen["minutes"])
+        db.add_unlock([i["id"] for i in items], [i["display_name"] for i in items], now, until, alerts=alerts,
+                      tier=chosen["id"])
     what = ", ".join(i["display_name"] for i in items[:3]) + (f" and {len(items) - 3} more" if len(items) > 3 else "")
     applog.record("emergency", f"Emergency unlock used for {chosen['minutes']} min until {until:%H:%M}: "
                   + (what if items else "") + (" + bedtime and break alerts paused" if alerts and items else

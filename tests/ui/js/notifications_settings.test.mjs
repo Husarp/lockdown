@@ -104,3 +104,47 @@ test("the full-screen warning switch saves independently from the in-use timing 
     ld.call = oldCall;
   }
 });
+
+test("History shows an empty state and updates with escaped text when a notice arrives", async () => {
+  const { ld } = await import("../../../src/ui/js/bridge.js");
+  const history = { hidden: true };
+  const settings = { hidden: false };
+  const state = {};
+  const list = {};
+  const settingsTab = { setAttribute(key, value) { this[key] = value; } };
+  const historyTab = { setAttribute(key, value) { this[key] = value; } };
+  const nodes = {
+    '[data-k="settings"]': settings,
+    '[data-k="history"]': history,
+    '[data-k="history-state"]': state,
+    '[data-k="history-list"]': list,
+    "#nt-settings-tab": settingsTab,
+    "#nt-history-tab": historyTab,
+  };
+  const page = {
+    addEventListener(name, handler) { this[name] = handler; },
+    querySelector(selector) { return nodes[selector]; },
+  };
+  const oldCall = ld.call;
+  const entries = [];
+  ld.call = async (method) => {
+    assert.equal(method, "notifications_history_get");
+    return entries;
+  };
+  try {
+    nt.mount(page, {});
+    await page.click({ target: { closest() { return { dataset: { act: "history" } }; } } });
+    assert.equal(settings.hidden, true);
+    assert.equal(history.hidden, false);
+    assert.equal(historyTab["aria-selected"], "true");
+    assert.match(state.textContent, /No notifications yet/);
+    entries.push({ timestamp: 0, message: "<test>\nNotice" });
+    nt.patch({ event: "notification_history" });
+    await Promise.resolve();
+    assert.equal(state.hidden, true);
+    assert.match(list.innerHTML, /1970-01-01T00:00:00.000Z/);
+    assert.match(list.innerHTML, /&lt;test&gt;\nNotice/);
+  } finally {
+    ld.call = oldCall;
+  }
+});

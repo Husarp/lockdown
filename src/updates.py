@@ -152,6 +152,10 @@ def download(url: str, dest, progress=None, opener=None):
                     done += len(chunk)
                     if progress:
                         progress(done, total)
+            if not done:
+                raise OSError("The update download was empty")
+            if total and done != total:
+                raise OSError(f"Incomplete update download: expected {total} bytes, received {done}")
     except Exception as error:
         applog.problem(f"The update download failed ({type(error).__name__}: {str(error)[:120]})", "update_failed")
         raise
@@ -160,7 +164,7 @@ def download(url: str, dest, progress=None, opener=None):
 
 
 def install(path, run=None):
-    """Start the downloaded installer; Lockdown closes straight after so its own files can be replaced. `run` is
+    """Start the independent elevated installer; setup stops Lockdown when its files are ready. `run` is
     for the tests.
 
     Through the shell (ShellExecute, "runas"), not subprocess: the installer is built to require admin, and
@@ -170,9 +174,10 @@ def install(path, run=None):
     With INSTALLER_ARGS ("--update") the installer asks nothing - you already said Install here - shows only its
     progress, starts Lockdown again and closes by itself."""
     import applog
-    applog.record("update_install", f"The installer of an update was started ({Path(path).name}); Lockdown closes for it")
+    applog.record("update_install", f"Starting the update installer ({Path(path).name}); setup log: "
+                  r"%ProgramFiles%\Lockdown Setup\setup.log")
     try:
-        (run or _run_elevated)(path)
+        return (run or _run_elevated)(path)
     except Exception as error:
         applog.problem(f"The installer could not be started ({error})", "update_failed")
         raise
@@ -182,10 +187,31 @@ INSTALLER_ARGS = "--update"
 
 
 def _run_elevated(path):
-    import ctypes
-    result = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(path), INSTALLER_ARGS, None, 1)
-    if result <= 32:   # ShellExecute: anything up to 32 is an error code (5 = refused / No on the admin prompt)
-        raise OSError(f"the installer could not be started (ShellExecute {result})")
+    import pythoncom
+    from win32com.shell import shell, shellcon
+
+    path = Path(path).absolute()
+    pythoncom.CoInitialize()
+    try:
+        result = shell.ShellExecuteEx(fMask=shellcon.SEE_MASK_NOCLOSEPROCESS | shellcon.SEE_MASK_FLAG_DDEWAIT,
+                                      lpVerb="runas", lpFile=str(path), lpParameters=INSTALLER_ARGS,
+                                      lpDirectory=str(path.parent), nShow=1)
+        process = result.get("hProcess")
+        if not process:
+            raise OSError("Windows did not return a setup process")
+        return process
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def wait_for_installer(process):
+    """Wait off the UI thread. Setup continues independently if it stops this agent."""
+    import win32event
+
+    try:
+        win32event.WaitForSingleObject(process, win32event.INFINITE)
+    finally:
+        process.Close()
 
 
 # ---------- the automatic check ----------

@@ -50,11 +50,11 @@ def data(reply):
 
 
 class Fakes:
-    """Stands in for the network, the disk, the installer and the app quitting."""
+    """Stands in for the network, the disk and the installer."""
 
     def __init__(self, tmp_path, found=None, fail_download=False, fail_run=False):
         self.found, self.fail_download, self.fail_run = found, fail_download, fail_run
-        self.pushes, self.downloads, self.runs, self.quits, self.slept = [], [], [], [], []
+        self.pushes, self.downloads, self.runs = [], [], []
         self.folder = tmp_path / "tmp"
         self.folder.mkdir(exist_ok=True)
 
@@ -86,8 +86,8 @@ def fakes(tmp_path):
 @pytest.fixture
 def flow(ctx, fakes):
     f = update_flow.UpdateFlow(lambda: ctx.db, lambda event, payload=None, key=None: fakes.pushes.append((event, payload)),
-                               quit_app=lambda: fakes.quits.append(1), latest=fakes.latest, downloader=fakes.download,
-                               run_installer=fakes.run, sleep=fakes.slept.append, folder=fakes.folder)
+                               latest=fakes.latest, downloader=fakes.download,
+                               run_installer=fakes.run, folder=fakes.folder)
     ctx.update_flow = f
     return f
 
@@ -148,14 +148,40 @@ def test_without_a_repository_there_is_nothing_to_open_or_check(api, monkeypatch
 def test_every_method_is_classified_and_none_takes_an_address_or_path():
     mine = {n: k for n, k in core.api_methods() if n in {
         "about_get", "update_state", "update_notes", "update_check", "update_download", "update_install",
-        "update_set_prefs", "update_opened", "open_path", "open_url"}}
-    assert set(mine.values()) <= {"read", "ui"} and len(mine) == 10
+        "update_set_prefs", "update_opened", "open_path", "open_url", "whats_new_claim", "whats_new_notes"}}
+    assert set(mine.values()) <= {"read", "ui"} and len(mine) == 12
     names = {"update_download": [], "update_install": [], "update_check": [], "open_url": ["ignored"],
-             "update_set_prefs": ["auto", "notify"], "open_path": ["which"], "update_notes": ["version"]}
+             "update_set_prefs": ["auto", "notify"], "open_path": ["which"], "update_notes": ["version"],
+             "whats_new_claim": [], "whats_new_notes": []}
     for name, params in names.items():
         fn = core.registry.get(name)[0]
         got = [p for p in inspect.signature(fn).parameters if p != "ctx"]
         assert got == params, name          # (open_url's *ignored swallows whatever the page sends)
+
+
+def test_whats_new_only_once_for_the_installed_upgrade(api, monkeypatch, tmp_path):
+    from version import VERSION, WHATS_NEW_MARKER
+
+    monkeypatch.setattr(about.paths, "APP_DIR", tmp_path)
+    marker = tmp_path / WHATS_NEW_MARKER
+    assert data(api.whats_new_claim()) is None
+    marker.write_text("0.0.1", encoding="utf-8")
+    assert data(api.whats_new_claim()) is None
+    marker.write_text(VERSION, encoding="utf-8")
+    assert data(api.whats_new_claim()) == VERSION
+    fresh_context = core.build_api(webapi.make_context(tmp_path / "t.db"))
+    assert data(fresh_context.whats_new_claim()) is None
+
+
+def test_whats_new_notes_are_available_locally_for_recent_releases(api, monkeypatch):
+    from version import VERSION
+
+    monkeypatch.setattr(updates, "REPO", "")
+    releases = data(api.whats_new_notes())
+    assert releases[0]["version"] == VERSION
+    assert len({release["version"] for release in releases}) == 3
+    assert all(release["items"] for release in releases)
+    assert all("Tests:" not in item for release in releases for item in release["items"])
 
 
 # ---------------------------------------------------------------- what a check says
@@ -220,18 +246,17 @@ def test_an_older_release_is_never_offered(flow, fakes, ctx):
     assert fakes.downloads == [] and fakes.runs == []
 
 
-# ---------------------------------------------------------------- download, install, quit
+# ---------------------------------------------------------------- download and install
 
-def test_install_downloads_runs_the_installer_then_quits_without_the_exited_flag(flow, fakes, ctx):
+def test_install_hands_shutdown_to_setup_without_the_exited_flag(flow, fakes, ctx):
     keep(ctx, release())
     flow.install()
     flow.join()
     assert fakes.downloads == [ASSET]
     assert fakes.runs == [fakes.folder / "LockdownSetup-9.9.9.exe"]
-    assert fakes.quits == [1] and fakes.slept == [update_flow.QUIT_DELAY_SEC]
     assert ctx.db.get_setting(antibypass.EXITED_KEY, "") in ("", "0")         # Lockdown comes back by itself
     states = [p["state"] for p in fakes.events("download_progress")]
-    assert states[0] == "downloading" and "ready" in states and states[-1] == "installing"
+    assert states[0] == "downloading" and states[-1] == "installing"
     assert all(p["total"] in (0, 2097152, 40 * 1048576) for p in fakes.events("download_progress"))
 
 
@@ -239,10 +264,10 @@ def test_the_dialog_downloads_first_and_installs_only_on_the_second_step(flow, f
     keep(ctx, release())
     flow.download()
     flow.join()
-    assert flow.state == "ready" and fakes.runs == [] and fakes.quits == []
+    assert flow.state == "ready" and fakes.runs == []
     flow.install()
     flow.join()
-    assert len(fakes.downloads) == 1 and len(fakes.runs) == 1 and fakes.quits == [1]
+    assert len(fakes.downloads) == 1 and len(fakes.runs) == 1
 
 
 def test_install_twice_runs_one_installer(flow, fakes, ctx):
@@ -253,17 +278,46 @@ def test_install_twice_runs_one_installer(flow, fakes, ctx):
     assert len(fakes.downloads) == 1 and len(fakes.runs) == 1
 
 
+def test_install_click_during_download_completion_does_not_start_setup_twice(flow, fakes, ctx):
+    keep(ctx, release())
+    publish = flow.publish
+
+    def click_again(event, payload, **kwargs):
+        if event == "download_progress" and payload["state"] == "ready":
+            flow.install()
+        return publish(event, payload, **kwargs)
+
+    flow.publish = click_again
+    flow.install()
+    flow.join()
+    assert len(fakes.runs) == 1
+
+
+def test_setup_exit_before_agent_shutdown_allows_retry(flow, fakes, ctx):
+    keep(ctx, release())
+    process = object()
+    waited = []
+    flow._run = lambda path: (fakes.run(path), process)[1]
+    flow._wait = waited.append
+    flow.install()
+    flow.join()
+    assert waited == [process]
+    assert flow.state == "failed" and "Setup ended" in flow.error
+    flow.install()
+    flow.join()
+    assert len(fakes.downloads) == 1 and waited == [process, process]
+
+
 def test_the_installer_not_starting_is_said_and_try_again_does_not_download_again(flow, fakes, ctx):
     keep(ctx, release())
     fakes.fail_run = True
     flow.install()
     flow.join()
     assert flow.state == "failed" and "installer didn't start" in flow.error and flow.status()["file_down"]
-    assert fakes.quits == []
     fakes.fail_run = False
     flow.install()
     flow.join()
-    assert len(fakes.downloads) == 1 and len(fakes.runs) == 2 and fakes.quits == [1]
+    assert len(fakes.downloads) == 1 and len(fakes.runs) == 2
 
 
 def test_a_failed_download_removes_the_part_file_and_try_again_downloads_again(flow, fakes, ctx):
@@ -272,7 +326,7 @@ def test_a_failed_download_removes_the_part_file_and_try_again_downloads_again(f
     flow.download()
     flow.join()
     assert flow.state == "failed" and "download didn't finish" in flow.error and not flow.status()["file_down"]
-    assert fakes.runs == [] and fakes.quits == []
+    assert fakes.runs == []
     fakes.fail_download = False
     flow.download()
     flow.join()
@@ -394,8 +448,7 @@ def test_attach_wires_the_notice_the_window_open_and_the_banner(tmp_path, ctx, f
                           status_worker=SimpleNamespace(poke=lambda: poked.append(1)))
     worker = SimpleNamespace(check_soon=lambda: asked.append(1))
     pushes = []
-    flow = update_flow.attach(hub, worker, lambda e, p=None, key=None: pushes.append((e, p)), show=lambda: shown.append(1),
-                              quit_app=lambda: None)
+    flow = update_flow.attach(hub, worker, lambda e, p=None, key=None: pushes.append((e, p)), show=lambda: shown.append(1))
     assert update_flow.current is flow and flow.on_open is worker.check_soon
     flow.on_change()
     flow.opened()
@@ -408,13 +461,13 @@ def test_attach_wires_the_notice_the_window_open_and_the_banner(tmp_path, ctx, f
     assert flow.state == "ready" and fakes.runs == []   # downloaded, waiting for "Restart & update"
 
 
-def test_the_agent_calls_attach_and_quits_without_the_exited_flag():
+def test_the_agent_leaves_shutdown_to_setup_without_the_exited_flag():
     text = (SRC / "agent.py").read_text(encoding="utf-8")
     assert "update_flow.attach(" in text and "ctx.update_flow" in text
     start = text.index("update_flow.attach(")
     block = text[start:start + 400]
-    assert "windows.quit_agent(win)" in block and "EXITED_KEY" not in block
+    assert "quit_app=" not in block and "EXITED_KEY" not in block
     flow_text = (SRC / "resident" / "update_flow.py").read_text(encoding="utf-8")
     used = {n.id for n in ast.walk(ast.parse(flow_text)) if isinstance(n, ast.Name)} | \
            {n.attr for n in ast.walk(ast.parse(flow_text)) if isinstance(n, ast.Attribute)}
-    assert "EXITED_KEY" not in used                       # (only the docstring mentions it)
+    assert "quit_app" not in used and "EXITED_KEY" not in used                       # (only the docstring mentions it)

@@ -55,16 +55,12 @@ def test_challenge_only_relocks_and_needs_the_challenge_to_switch_off(ctx, api, 
     assert all(result["config"][key] is value for key, value in change.items())
 
 
-def test_challenge_only_emergency_unlock_cannot_spend_a_use_before_completion(ctx, api):
+def test_protecting_the_challenge_does_not_change_emergency_unlock(ctx, api):
     locked(ctx, challenge_only=True)
-    item = ctx.db.add_site("YouTube", ["youtube.com"], rules=[{"rule_type": "time_limit", "daily_limit_min": 60}])
     kind = data(api.emergency_get_candidates())["kinds"][0]
-    ticket = needs_ticket(api.emergency_unlock([item], kind["id"]))
-    data(api.challenge_cancel(ticket))
-    assert data(api.emergency_get_candidates())["kinds"][0]["left"] == kind["left"]
-    ticket = needs_ticket(api.emergency_unlock([item], kind["id"]))
-    result = pass_challenge(ctx, api, ticket)["result"]
-    assert result["names"] == ["YouTube"] and result["left"] == kind["left"] - 1
+    result = data(api.emergency_unlock(kind["id"]))
+    assert result["until"] and result["left"] == kind["left"] - 1
+    assert ab.challenge_only(stored(ctx))
 
 
 @pytest.fixture(autouse=True)

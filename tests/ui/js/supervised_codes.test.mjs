@@ -7,11 +7,15 @@ import { codeRows, supervisedSection } from "../../../src/ui/js/pages/supervised
 const data = { entries: [{ id: "a", name: '<Alice "PC">', code: "005924", period: 40, remaining: 1, expires_in: 41 }, { id: "b", name: "Bob", code: "123456", period: 30, remaining: 11, expires_in: 41 }] };
 test("section and rows show multiple escaped names, leading zeroes, countdown and actions", () => {
   assert.match(supervisedSection(), /Codes I supervise/);
+  assert.match(supervisedSection(), /btn btn-sm[^>]+data-sc="add".+#i-plus/);
   const html = codeRows(data);
   assert.ok(!html.includes('<Alice'));
   assert.match(html, /005924/);
-  assert.match(html, /40s period · Changes in 1s · Expires in 41s/);
-  assert.match(html, /30s period · Changes in 11s · Expires in 41s · Re-pair/);
+  assert.match(html, /supervised-code">005924/);
+  assert.match(html, /Changes in<\/span><strong>1s<\/strong>/);
+  assert.match(html, /Changes in<\/span><strong>11s<\/strong>/);
+  assert.match(html, /Expires in<\/span><strong>41s<\/strong>/);
+  assert.equal((html.match(/Re-pair for 40-second codes/g) || []).length, 1);
   for (const action of ["copy", "rename", "delete"]) assert.equal((html.match(new RegExp(`data-sc="${action}"`, "g")) || []).length, 2);
   assert.match(codeRows({ entries: [] }), /No supervised keys/);
 });

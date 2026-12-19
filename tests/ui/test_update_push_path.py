@@ -43,7 +43,7 @@ class RealPath:
         self.window = Window()
         self.publisher = Publisher(self.window, start=False, visible=True)
         self.found, self.steps = None, queue.Queue()
-        self.runs, self.quits = [], []
+        self.runs = []
         folder = tmp_path / "dl"
         folder.mkdir()
         ticks = iter(range(1, 10_000))
@@ -56,9 +56,9 @@ class RealPath:
                 progress(done, SIZE)
             Path(dest).write_bytes(b"MZ")
         self.flow = update_flow.UpdateFlow(
-            lambda: harness.ctx.db, self.publisher.publish, quit_app=lambda: self.quits.append(1),
+            lambda: harness.ctx.db, self.publisher.publish,
             latest=lambda: self.found, downloader=download, run_installer=lambda path: self.runs.append(path),
-            fetch=lambda url: {"body": "- Faster lists"}, sleep=lambda s: None, folder=folder,
+            fetch=lambda url: {"body": "- Faster lists"}, folder=folder,
             mono=lambda: next(ticks))                # (every progress step is pushed: no 100 ms throttle in the way)
         harness.ctx.update_flow = self.flow
 
@@ -217,8 +217,8 @@ def test_banner_update_shows_the_dialog_the_bar_moves_and_the_installer_starts(r
         go.click()
     real.flow.join()
     real.deliver()
-    page.wait_for_function("document.querySelector('#dlg').textContent.includes('Starting the installer')", polling=100)
-    assert len(real.runs) == 1 and real.quits == [1]
+    page.wait_for_function("document.querySelector('#dlg').textContent.includes('Starting setup')", polling=100)
+    assert len(real.runs) == 1
 
 
 def test_with_every_push_lost_the_dialog_still_shows_the_progress(real, shell, page, harness):

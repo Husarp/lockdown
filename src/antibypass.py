@@ -64,7 +64,7 @@ settings_lock = threading.Lock()   # resident challenge approval and settings ed
 DEFAULTS = {"phrase": False, "length": 60, "grid": False, "complex": False, "custom_phrase": "", "hours": False,
             "sort_unassigned": False, "challenge_only": False,
             "windows": [{"days": [6], "start": "18:00", "end": "20:00"}], "wait_min": 0,
-            "unlocked_from": None, "unlocked_until": None}   # (+ "use_own" and "steps", see with_defaults)
+            "unlocked_from": None, "unlocked_until": None, "unlocked_by_supervisor": False}   # (+ "use_own" and "steps")
 
 
 def settings(db) -> dict:
@@ -126,7 +126,7 @@ def active(cfg: dict) -> bool:
 
 
 def challenge_only(cfg: dict) -> bool:
-    """Whether an enabled Anti-Bypass challenge must be completed in full."""
+    """Whether a supervisor code is barred from turning off the active challenge."""
     return bool(cfg["phrase"] and cfg.get("challenge_only"))
 
 
@@ -179,6 +179,7 @@ def unlock(db, now: datetime, wait: bool = True) -> datetime | None:
     start = now + timedelta(minutes=(cfg.get("wait_min") or 0) if wait else 0)
     cfg["unlocked_from"] = start.strftime(TIME_FMT)
     cfg["unlocked_until"] = (start + timedelta(minutes=UNLOCK_MIN)).strftime(TIME_FMT)
+    cfg["unlocked_by_supervisor"] = not wait
     save(db, cfg)
     return start if start > now else None
 
@@ -227,6 +228,7 @@ def uninstall_used(db):
 def lock(db):
     cfg = settings(db)
     cfg["unlocked_from"] = cfg["unlocked_until"] = None
+    cfg["unlocked_by_supervisor"] = False
     save(db, cfg)
 
 

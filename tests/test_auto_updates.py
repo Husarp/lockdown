@@ -3,7 +3,9 @@ every few hours rather than on every tick."""
 import pytest
 import io
 import json
+import sys
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import updates
 from db import Database
@@ -65,6 +67,13 @@ def test_the_installer_is_started_and_nothing_else(tmp_path):
     assert started == [tmp_path / "setup.exe"]
 
 
+def test_a_truncated_download_is_not_reported_as_success(tmp_path):
+    class Response(io.BytesIO):
+        headers = {"Content-Length": "100"}
+    with pytest.raises(OSError, match="Incomplete update download"):
+        updates.download("http://x/s.exe", tmp_path / "setup.exe", opener=lambda r: Response(b"short"))
+
+
 # ---------- the daily check ----------
 
 def test_it_asks_every_few_hours_not_on_every_tick(tmp_path):
@@ -118,38 +127,53 @@ def test_a_failed_check_says_nothing_and_is_not_written_down(tmp_path):
     assert updates.due(db, NOW)                    # so it tries again rather than waiting a day
 
 
-def test_installer_is_started_through_the_shell_so_windows_can_ask_for_admin(tmp_path, monkeypatch):
+@pytest.fixture
+def setup_shell(monkeypatch):
+    calls = []
+    handle = SimpleNamespace(Close=lambda: calls.append("closed"))
+
+    def execute(**kwargs):
+        calls.append(kwargs)
+        if shell.error:
+            raise OSError("UAC refused")
+        return {"hProcess": handle}
+
+    shell = SimpleNamespace(ShellExecuteEx=execute, error=False)
+    config = SimpleNamespace(SEE_MASK_NOCLOSEPROCESS=64, SEE_MASK_FLAG_DDEWAIT=256)
+    monkeypatch.setitem(sys.modules, "pythoncom",
+                        SimpleNamespace(CoInitialize=lambda: None, CoUninitialize=lambda: None))
+    package = SimpleNamespace(shell=shell, shellcon=config)
+    monkeypatch.setitem(sys.modules, "win32com", SimpleNamespace(shell=package))
+    monkeypatch.setitem(sys.modules, "win32com.shell", package)
+    monkeypatch.setitem(sys.modules, "win32event", SimpleNamespace(
+        INFINITE=-1, WaitForSingleObject=lambda *args: calls.append(args)))
+    return shell, handle, calls
+
+
+def test_installer_is_started_through_the_shell_so_windows_can_ask_for_admin(tmp_path, setup_shell):
     """0.84.5: subprocess (CreateProcess) can't start an installer that requires admin - Windows refused with error
     740, nothing was shown and the update sat at 100%. ShellExecute "runas" shows the admin prompt instead."""
-    import ctypes
-    calls = []
-
-    class Shell32:
-        result = 42
-        def ShellExecuteW(self, hwnd, verb, file, params, folder, show):
-            calls.append((verb, file, params))
-            return Shell32.result
-
-    monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": Shell32()})(), raising=False)
-    updates.install(tmp_path / "setup.exe")
-    assert calls == [("runas", str(tmp_path / "setup.exe"), "--update")]
-    Shell32.result = 5                      # refused, or No on the admin prompt: an error the window can show
+    shell, handle, calls = setup_shell
+    process = updates.install(tmp_path / "setup.exe")
+    assert process is handle
+    assert calls == [{"fMask": 320, "lpVerb": "runas", "lpFile": str(tmp_path / "setup.exe"),
+                      "lpParameters": "--update", "lpDirectory": str(tmp_path), "nShow": 1}]
+    updates.wait_for_installer(process)
+    assert calls[1:] == [(handle, -1), "closed"]
+    shell.error = True
     with pytest.raises(OSError):
         updates.install(tmp_path / "setup.exe")
 
 
-def test_the_installer_is_told_it_is_an_in_app_update(tmp_path, monkeypatch):
+def test_the_installer_is_told_it_is_an_in_app_update(tmp_path, setup_shell):
     """0.84.6: "--update" - the installer then asks nothing (you already said Install in Lockdown), shows only its
     progress bar, starts Lockdown again and closes by itself. LockdownSetup.exe reads it in setup.mode_of."""
-    import ctypes
     import importlib.util
     from pathlib import Path
-    seen = []
-    shell = type("S", (), {"ShellExecuteW": lambda self, *a: seen.append(a[3]) or 42})()
-    monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": shell})(), raising=False)
+    _, _, seen = setup_shell
     updates.install(tmp_path / "setup.exe")
     spec = importlib.util.spec_from_file_location(
         "lockdown_setup_args", Path(__file__).resolve().parents[1] / "installer" / "setup.py")
     setup = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(setup)
-    assert setup.mode_of(["LockdownSetup.exe", *seen[0].split()]) == "update"
+    assert setup.mode_of(["LockdownSetup.exe", *seen[0]["lpParameters"].split()]) == "update"

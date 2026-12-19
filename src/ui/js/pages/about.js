@@ -55,7 +55,7 @@ function field(label, desc, control) {
   return `<div class="field"><div class="field-l"><b>${esc(label)}</b><span>${desc}</span></div><div class="field-c">${control}</div></div>`;
 }
 
-export function mount(el) {
+export function mount(el, page) {
   root = el;
   const features = FEATURES.map(([head, lines]) =>
     `<div class="stack-sm"><span class="cap">${esc(head)}</span><ul class="changelog small">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`).join("");
@@ -67,6 +67,7 @@ export function mount(el) {
     <section class="card">
       <div class="about-hero"><span class="logo-tile">${ic("logo")}</span>
         <div class="grow"><h2>Lockdown</h2><p class="muted" data-a="ver"></p></div>
+        <button class="btn btn-sm" type="button" data-a="whats-new">What's new ›</button>
         <button class="btn btn-primary" type="button" data-a="hero" hidden>${ic("download")}<span data-a="hero-t"></span></button></div>
       <div data-a="repo-on" hidden>
         <div class="field"><div class="field-l"><b>Updates</b><span data-a="note"></span></div>
@@ -90,6 +91,7 @@ export function mount(el) {
   q("install").addEventListener("click", () => run("update_install"));
   q("retry").addEventListener("click", () => run(d && d.download.state === "failed" && !d.download.file_down ? "update_download" : "update_install"));
   q("github").addEventListener("click", () => ld.call("open_url").catch((e) => toast(e.message)));
+  q("whats-new").addEventListener("click", () => page.go("whatsnew"));
   q("hero").addEventListener("click", () => openUpdateDialog());
   for (const [key,, openable] of PLACES) {
     if (openable) q(`open-${key}`).addEventListener("click", () => ld.call("open_path", key).catch((e) => toast(e.message)));

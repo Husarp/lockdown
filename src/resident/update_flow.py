@@ -1,4 +1,4 @@
-"""The in-app update, new window: check, download, install, quit - all off the GUI thread, with progress pushed to the
+"""The in-app update, new window: check, download, install - all off the GUI thread, with progress pushed to the
 page. One UpdateFlow per agent; the Api (webapi/about.py) and the update notice ("Install") share it.
 
 What may be downloaded is decided HERE, from Python's own records, never from anything the page sends:
@@ -7,9 +7,9 @@ What may be downloaded is decided HERE, from Python's own records, never from an
 - the file is that release's installer asset, and its address must start with this repository's release-download
   address (version.REPO) - nothing else is ever fetched;
 - the file name is built from the version, which must be plain letters / digits / dots.
-The installer is started like today (ShellExecute "runas", `--update`), and only when it started does Lockdown quit -
-by closing the window and tray and ending the agent, NOT through the tray's Exit: that one only closes the icon and window
-(sets EXITED_KEY) and keeps the agent running, but an update is meant to restart it.
+The installer runs independently through ShellExecute "runas" (`--update`). It owns shutdown, after preparing the
+payload: dispatching an EXE does not mean its bootloader, extraction or window succeeded. Keep enforcing until setup
+is ready to replace the files. This never uses the tray's Exit (EXITED_KEY).
 
 Pushes (all through `publish(event, payload)`):
   download_progress  {state: downloading | ready | installing | failed, version, done, total, error}
@@ -29,7 +29,6 @@ import updates
 from version import REPO, VERSION
 
 SAFE_VERSION = re.compile(r"[0-9][0-9A-Za-z.+_-]{0,30}")
-QUIT_DELAY_SEC = 1.5          # the page shows "Starting the installer" before Lockdown goes
 PROGRESS_EVERY_SEC = 0.1      # at most this many progress pushes (the publisher coalesces further)
 MAX_NOTES = 8                 # lines of release notes shown in the update dialog
 MAX_NOTE_CHARS = 160
@@ -82,7 +81,7 @@ def outcome(found: dict | None, error: str = "") -> dict:
     return {"kind": "newest", "installable": False, "text": "This is the newest version."}
 
 
-def notes_from(body: str) -> list[str]:
+def notes_from(body: str, *, max_items=MAX_NOTES, max_chars=MAX_NOTE_CHARS) -> list[str]:
     """The release text as a few plain lines: bullets first (they are the changelog), else the first lines.
     Markdown marks are dropped; the page shows them as text only."""
     lines = []
@@ -97,8 +96,8 @@ def notes_from(body: str) -> list[str]:
     for text in chosen:
         text = re.sub(r"[*_`]|!?\[([^\]]*)\]\([^)]*\)", lambda m: m.group(1) or "", text).strip()
         if text:
-            out.append(text[:MAX_NOTE_CHARS])
-        if len(out) >= MAX_NOTES:
+            out.append(text[:max_chars])
+        if max_items is not None and len(out) >= max_items:
             break
     return out
 
@@ -107,18 +106,18 @@ class UpdateFlow:
     """`get_db()` gives THIS thread's own Database (workers call it on their own thread). Everything that touches the
     network or the disk runs on a thread of its own; the methods the page calls return at once."""
 
-    def __init__(self, get_db, publish=None, quit_app=None, *, latest=None, downloader=None, run_installer=None,
-                 fetch=None, sleep=time.sleep, mono=time.monotonic, folder=None):
+    def __init__(self, get_db, publish=None, *, latest=None, downloader=None, run_installer=None, wait_installer=None,
+                 fetch=None, mono=time.monotonic, folder=None):
         self._open_db = get_db
         self.publish = publish or (lambda event, payload=None, key=None: None)
-        self.quit_app = quit_app          # closes the window and tray WITHOUT setting EXITED_KEY (agent.py)
         self.on_open = None               # check_soon of the UpdateWorker: the window was opened
         self.on_change = None             # poke the status worker: a check changed what the banner says
         self._latest = latest or updates.latest_release
         self._download = downloader or updates.download
         self._run = run_installer or updates.install
+        self._wait = wait_installer or updates.wait_for_installer
         self._fetch = fetch or _fetch_release
-        self._sleep, self._mono, self._folder = sleep, mono, folder
+        self._mono, self._folder = mono, folder
         self._lock = threading.RLock()
         self._local = threading.local()
         self._threads: list[threading.Thread] = []
@@ -273,7 +272,7 @@ class UpdateFlow:
         return self.status()
 
     def install(self) -> dict:
-        """Download if needed, then run the installer and quit. Safe to call twice."""
+        """Download if needed, then hand over to the installer. Safe to call twice."""
         return self.download(install_after=True)
 
     def _progress(self, done: int, total: int):
@@ -288,17 +287,19 @@ class UpdateFlow:
         try:
             self._download(url, path, progress=self._progress)
         except Exception as error:
+            self._log(error)
             try:
                 Path(path).unlink()
             except OSError:
                 pass
             self._file_down = False
-            self._set_failed(f"The download didn't finish ({type(error).__name__} - no connection, or GitHub "
-                             "didn't answer).")
+            self._set_failed(f"The download didn't finish ({type(error).__name__}: {str(error)[:200]}). "
+                             "If Windows blocked it, check Windows Security > Protection history.")
             return
         with self._lock:
-            self.state, self.done, self._file_down = "ready", self.total or self.done, True
             install = self._install_after
+            self.state = "installing" if install else "ready"
+            self.done, self._file_down = self.total or self.done, True
         self._push_progress()
         if install:
             self._install_run()
@@ -307,21 +308,22 @@ class UpdateFlow:
         """(lock held) Run the installer that is already down."""
         self.state, self.error = "installing", ""
         self._push_progress()
-        self._spawn(self._install_run, True)
+        self._spawn(self._install_run)
 
-    def _install_run(self, announced: bool = False):
-        if not announced:
-            with self._lock:
-                self.state, self.error = "installing", ""
-            self._push_progress()
+    def _install_run(self):
         try:
-            self._run(self.path)
+            process = self._run(self.path)
         except Exception as error:   # it used to fail silently and sit at 100%
             self._set_failed(f"The installer didn't start ({error}).")
             return
-        self._sleep(QUIT_DELAY_SEC)
-        if self.quit_app:
-            self.quit_app()
+        if process is None:
+            return
+        try:
+            self._wait(process)
+        except Exception as error:
+            self._log(error)
+        self._set_failed("Setup ended before updating Lockdown. Check Windows Security > Protection history "
+                         r"and %ProgramFiles%\Lockdown Setup\setup.log.")
 
     def _set_failed(self, text: str):
         with self._lock:
@@ -356,16 +358,16 @@ def _fetch_release(url: str) -> dict:
         return json.loads(response.read())
 
 
-def attach(hub, update_worker, publish, show=None, quit_app=None) -> UpdateFlow:
+def attach(hub, update_worker, publish, show=None) -> UpdateFlow:
     """Wire the flow into the agent: the update notice's Install button (hub.install_update) opens the window on
     the update dialog, the window opening asks the worker for a check, a check pokes the status worker so the
-    banner follows. `show()` brings the main window up; `quit_app()` closes window + tray without EXITED_KEY."""
+    banner follows. `show()` brings the main window up; setup owns stopping and restarting the agent."""
     global current
 
     def poke():
         if hub.status_worker is not None:
             hub.status_worker.poke()
-    flow = UpdateFlow(hub.open_db, publish, quit_app)
+    flow = UpdateFlow(hub.open_db, publish)
     flow.on_open = update_worker.check_soon
     flow.on_change = poke
 

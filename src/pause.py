@@ -6,7 +6,7 @@ the blocked words, SafeSearch / YouTube Restricted. Activity during an authorize
 
 Starting it is loosening, so it needs the Anti-Bypass challenge (LockdownApp.pause_blocks, through app.guard);
 ending it early is free. It is not the whole-app off switch (antibypass.OFF_KEY - that stops everything, the
-protection lists too, until you switch back on) and not an emergency unlock (those pick items and spend a use).
+protection lists too, until you switch back on). Emergency unlocks lift the same personal blocks and spend a use.
 
 Kept in one setting (KEY), in trusted time like the emergency unlocks: it survives a restart, and the service and
 the tray app both read it (db.usage_lookup puts it in the Usage every rule check gets), so it ends on the dot for

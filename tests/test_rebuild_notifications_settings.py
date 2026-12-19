@@ -143,6 +143,26 @@ def test_the_notifications_page_data_has_everything(api):
     assert d["draft"] == {"dirty": False, "autosave": True, "change_summary": ""}
 
 
+def test_notification_history_is_bounded_and_survives_reopening(api, ctx):
+    from db import Database, NOTIFICATION_HISTORY_LIMIT
+
+    assert data(api.notifications_history_get()) == []
+    for i in range(NOTIFICATION_HISTORY_LIMIT + 2):
+        ctx.db.record_notification(i, f"Notice <{i}>")
+    history = data(api.notifications_history_get())
+    assert len(history) == NOTIFICATION_HISTORY_LIMIT
+    assert history[0] == {"timestamp": NOTIFICATION_HISTORY_LIMIT + 1,
+                          "message": f"Notice <{NOTIFICATION_HISTORY_LIMIT + 1}>"}
+    assert history[-1] == {"timestamp": 2, "message": "Notice <2>"}
+    assert ctx.db.conn.execute("SELECT COUNT(*) FROM notification_history").fetchone()[0] == NOTIFICATION_HISTORY_LIMIT
+    reopened = Database(ctx.db.path)
+    try:
+        assert reopened.notification_history() == history
+        assert "Notice <2>" not in json.dumps(backup.export(reopened))
+    finally:
+        reopened.close()
+
+
 def test_a_saved_odd_value_is_still_offered_in_the_menus(api, ctx):
     ctx.db.set_setting("notify.cooldown_min", "7")
     ctx.db.set_setting("digest.time", "19:30")

@@ -57,7 +57,7 @@ def test_rule_events_keep_different_reasons_and_end_times():
                         "Instagram is now blocked until 22:00 (temporary block)."]
 
 
-def _sink(tmp_path, monkeypatch):
+def _sink(tmp_path, monkeypatch, fmt="toast"):
     import sys
     from gui.toast import Toaster
     from resident.notices import Notices
@@ -67,7 +67,7 @@ def _sink(tmp_path, monkeypatch):
     env = Env(tmp_path)
     toaster = Toaster(lambda fn: fn(), lambda text: None)
     scheduled, times = [], [0]
-    sink = Notices(env.hub, env.corner, toaster, read_format=lambda: "toast", clock=lambda: times[0],
+    sink = Notices(env.hub, env.corner, toaster, read_format=lambda: fmt, clock=lambda: times[0],
                    schedule=lambda delay, fn: scheduled.append((delay, fn)) or object())
     env.hub.notify.show = sink.show
     return env, toaster, scheduled, times
@@ -99,10 +99,46 @@ def test_delayed_notices_respect_new_silent_pause(tmp_path, monkeypatch):
     env.hub.snapshot = SimpleNamespace(pause={"silent": True}, mode=None)
     scheduled.pop()[1]()
     assert toaster._toaster is None
+    assert env.db.notification_history() == []
     env.hub.snapshot = None
     env.hub.notify(BlockingMessage("YouTube blocked."))
     scheduled.pop()[1]()
     assert len(toaster._toaster.shown) == 1
+    assert [row["message"] for row in env.db.notification_history()] == ["YouTube blocked."]
+
+
+def test_history_records_each_dispatched_batch_once_for_both_channels(tmp_path, monkeypatch):
+    env, toaster, scheduled, _ = _sink(tmp_path, monkeypatch, fmt="both")
+    env.hub.notify(BlockingMessage("YouTube blocked."))
+    env.hub.notify(BlockingMessage("Instagram blocked."))
+    assert env.db.notification_history() == []
+    scheduled.pop()[1]()
+    assert len(env.corner.cards()) == len(toaster._toaster.shown) == 1
+    assert [row["message"] for row in env.db.notification_history()] == ["YouTube blocked.\nInstagram blocked."]
+    env.hub.notify(BlockingMessage("YouTube blocked."))
+    scheduled.pop()[1]()
+    assert len(env.db.notification_history()) == 1
+
+
+def test_global_emergency_silences_block_alerts_but_delivers_reminders(tmp_path, monkeypatch):
+    from datetime import timedelta
+    from notification_batch import BlockAlert
+    from resident.snapshot import build
+    from tests.test_rebuild_reminder_ui import NOW
+
+    env, toaster, scheduled, _ = _sink(tmp_path, monkeypatch)
+    env.hub.notify(BlockAlert("A block notice shown before the unlock."))
+    scheduled.pop()[1]()
+    env.hub.notify(BlockAlert("A block notice already waiting to be shown."))
+    end = NOW + timedelta(minutes=5)
+    env.db.add_unlock([], [], NOW, end, all_blocks=True)
+    env.hub.snapshot = build(env.db, NOW)
+    assert not env.hub.notify(BlockAlert("Another block notice."), force=True)
+    assert env.hub.notify(BlockingMessage("Break reminder."))
+    scheduled.pop()[1]()
+    assert toaster._toaster.shown[-1].text_fields == ["Break reminder."]
+    env.hub.snapshot = build(env.db, end)
+    assert env.hub.notify(BlockAlert("Block notices resume."))
 
 
 def test_warning_for_app_in_front_merges_without_windows_duplicate(tmp_path, monkeypatch):

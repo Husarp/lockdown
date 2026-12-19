@@ -1,29 +1,34 @@
-# Complete the challenge yourself
+# Protect the challenge
 
 ```mermaid
 flowchart TD
     Standard["Standard Anti-Bypass"]
-    SelfOnly["Challenge-only protection"]
+    SelfOnly["Challenge protected from supervisor codes"]
     Pending["Challenge awaiting answers"]
     Restart["Dialog reloads the challenge"]
     Wait["Waiting for the edit window"]
     Edit["Edit window open"]
+    Applied["Requested change applied"]
     Failed["Change failed. Show the error"]
 
-    Standard -->|"Save the option with Ask a challenge on and confirm"| SelfOnly
+    Standard -->|"Save Protect the challenge with Ask a challenge on and confirm"| SelfOnly
     Standard -->|"Save with Ask a challenge off"| Standard
-    SelfOnly -->|"Request a protected change while locked"| Pending
+    SelfOnly -->|"Request a change that turns off or replaces the challenge"| Pending
+    SelfOnly -->|"Request an ordinary change while locked"| Pending
     SelfOnly -->|"Request a change outside allowed hours"| SelfOnly
-    Pending -->|"Submit a supervisor, recovery or incorrect answer"| Pending
+    Pending -->|"Submit a supervisor code for a protected change or give an incorrect answer"| Pending
+    Pending -->|"Supervisor code for one ordinary change"| Applied
+    Pending -->|"Supervisor code for Unlock to edit"| Edit
     Pending -->|"Submit after the challenge requirements changed"| Restart
     Restart -->|"Updated challenge is available"| Pending
     Restart -->|"Updated hours or wait prevent editing"| SelfOnly
     Pending -->|"Cancel or let the request expire"| SelfOnly
-    Pending -->|"Complete every step with a wait configured"| Wait
+    Pending -->|"Complete the challenge or use a recovery code with a wait"| Wait
     Wait -->|"Wait ends"| Edit
-    Pending -->|"Complete every step without a wait"| Edit
+    Pending -->|"Complete the challenge or use a recovery code without a wait"| Edit
     Edit -->|"Requested change succeeds with both settings on"| Edit
-    Edit -->|"Switch off either setting"| Standard
+    Edit -->|"Switch off either setting after a personal challenge or recovery code"| Standard
+    Edit -->|"Try to switch off either setting with a supervisor edit window"| Pending
     Edit -->|"Lock now or let the edit window expire"| SelfOnly
     Edit -->|"The requested change fails to save"| Failed
     Failed -->|"Retry within the edit window"| Edit
@@ -31,6 +36,6 @@ flowchart TD
 ```
 
 Enabling the option while the challenge is on closes any existing edit window.
-A fresh emergency unlock for an app or site follows the same challenge flow and
-still spends one emergency use. A quick undo of a Protection change uses the
-standard edit flow while challenge-only protection is active.
+A supervisor can still approve an individual change or open an edit window.
+Completing the challenge or using a recovery code authorizes turning protection
+or the challenge off.

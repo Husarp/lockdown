@@ -491,4 +491,5 @@ def backup_import_apply(ctx, token):
         return {"items": len(again["items"]), "groups": len(again.get("groups", [])),
                 **({"warnings": warnings} if warnings else {})}
 
-    return ctx.guard.request([f"Import settings from {name} (replaces your blocks and settings)"], restore)
+    return ctx.guard.request([f"Import settings from {name} (replaces your blocks and settings)"], restore,
+                             protect_challenge=True)

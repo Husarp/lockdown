@@ -34,6 +34,7 @@ export const NAV = [
   { id: "about", title: "About", icon: "info" },
 ];
 export const PAGE_IDS = NAV.filter(Boolean).map((n) => n.id);
+const isPage = (id) => PAGE_IDS.includes(id) || id === "whatsnew";
 
 export function createRouter(env = {}) {
   const doc = env.document || globalThis.document;          // (only used once start() / go() run: importing never touches the DOM)
@@ -172,7 +173,7 @@ export function createRouter(env = {}) {
 
   // ---------------------------------------------------------------- going somewhere
   function go(id, opts) {
-    if (!PAGE_IDS.includes(id)) return false;
+    if (!isPage(id)) return false;
     const p = stateOf(id);
     if (current === p) {
       if (p.active && p.mod && p.mod.show) { try { p.mod.show(opts); } catch (err) { report(`${id}.show`, err); } }
@@ -217,7 +218,7 @@ export function createRouter(env = {}) {
       const id = typeof payload === "string" ? payload : payload && payload.page;
       go(id, payload && typeof payload === "object" ? payload : undefined);
     });
-    const fromHash = () => { const id = (location.hash || "").slice(1); return PAGE_IDS.includes(id) ? id : null; };
+    const fromHash = () => { const id = (location.hash || "").slice(1); return isPage(id) ? id : null; };
     window.addEventListener("hashchange", () => { const id = fromHash(); if (id) go(id); });
     go(fromHash() || "dashboard");
   }

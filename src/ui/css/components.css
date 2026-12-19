@@ -305,6 +305,8 @@ html:not([data-kbd]) :focus-visible { outline: none; }   /* (keyboard only - bri
 .banner > .ic { color: var(--k); }
 .banner b { font-weight: var(--fw-semibold); }
 .banner .grow { flex: 1; min-width: 0; }
+.banner[data-banner="whats-new"] > .grow { display: none; }
+.banner[data-banner="whats-new"] > .icon-btn { margin-inline-start: auto; }
 .notice { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--k-soft); }
 .notice > .ic { color: var(--k); margin-top: 2px; }
 

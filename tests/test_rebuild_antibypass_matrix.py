@@ -50,9 +50,9 @@ ROOT = Path(__file__).resolve().parents[1]
 READ = """supervised_codes_get about_get antibypass_get applog_get applog_text antibypass_status appmenu_info apps_list blocking_add_time_options blocking_block_now_options blocking_overview_get blocklist_brief calendar_get
 categories_list dashboard_get display_get draft_get_state emergency_get_candidates get_status get_theme group_get
 group_member_search groups_list host_normalize item_get manual_get mode_extra_check modes_brief modes_get
-network_block_target network_get network_graph notifications_get overlay_emergency_kinds pause_get pick_program_file
+network_block_target network_get network_graph notifications_get notifications_history_get overlay_emergency_kinds pause_get pick_program_file
 protection_check protection_get reminders_get reset_change_preview rules_validate screentime_day screentime_get
-screentime_month settings_get suggest update_notes update_state wordlist_get words_get"""
+screentime_month settings_get suggest update_notes update_state whats_new_notes wordlist_get words_get"""
 TIGHTEN = """antibypass_lock antibypass_recovery_remove antibypass_switch_on blocking_block_now break_allow_remove draft_add_to_group manual_create pause_resume
 protection_connect protection_unallow service_start"""
 LOOSEN = """antibypass_save antibypass_try antibypass_unlock_to_edit antibypass_password_set antibypass_secret_remove
@@ -70,9 +70,9 @@ log_client_error network_export_csv network_live_stop notify_front_steps_set not
 open_url overlay_ready
 page_ready protection_preview protection_set_updates protection_update_now reveal_in_explorer screentime_export_csv
 set_accent set_appearance set_goal set_icons_download set_scale suggest_clear_history ui_ready ui_setting update_check
-update_download update_install update_opened update_set_prefs window_seen"""
+update_download update_install update_opened update_set_prefs whats_new_claim window_seen"""
 CLASSES = {kind: text.split() for kind, text in (("read", READ), ("tighten", TIGHTEN), ("loosen", LOOSEN), ("ui", UI))}
-COUNTS = {"read": 50, "tighten": 11, "loosen": 49, "ui": 47}
+COUNTS = {"read": 52, "tighten": 11, "loosen": 49, "ui": 48}
 # Loosen methods that are NOT a challenge: the emergency unlock's quota is their limit (BLUEPRINT 4: "not a challenge").
 QUOTA = ("emergency_unlock", "overlay_emergency")
 
@@ -81,7 +81,7 @@ def test_every_api_method_is_classified_here_and_the_count_is_known():
     table = {name: kind for kind, names in CLASSES.items() for name in names}
     assert sum(len(n) for n in CLASSES.values()) == len(table)              # (no name twice)
     assert dict(webapi.api_methods()) == table
-    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 157
+    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 160
 
 
 def test_every_public_function_of_a_webapi_module_is_an_api_method_or_marked_internal():
@@ -541,17 +541,13 @@ def test_unlock_to_edit_only_opens_the_unlock(tmp_path, monkeypatch):
 
 def test_emergency_unlock_is_its_quota_not_the_challenge_and_minutes_come_from_the_kind(tmp_path, monkeypatch):
     env = Env(tmp_path, "locked", monkeypatch)
-    a, b = env.ids["a"], env.ids["b"]
-    assert "Permanently" in env.call("emergency_unlock", [b], "t1")["error"]           # a permanent block: never
-    assert not env.call("emergency_unlock", [9999], "t1")["ok"]                          # not an item
-    assert not env.call("emergency_unlock", [a], "made-up")["ok"]                        # not a kind
-    assert not env.call("emergency_unlock", [a], "t1", "yes")["ok"]                      # a forged flag
-    assert not env.call("emergency_unlock", [a], "t1", False, 999)["ok"]                 # forged minutes: bad arguments
-    got = data(env.call("emergency_unlock", [a], "t1"))
-    assert got["until"] == (NOW + timedelta(minutes=5)).isoformat(timespec="seconds")   # the kind's 5 minutes
-    assert "No" in env.call("emergency_unlock", [a], "t1")["error"]                      # 1 a week: spent
+    assert not env.call("emergency_unlock", "made-up")["ok"]
+    assert not env.call("emergency_unlock", "t1", 999)["ok"]  # forged minutes
+    got = data(env.call("emergency_unlock", "t1"))
+    assert got["until"] == (NOW + timedelta(minutes=5)).isoformat(timespec="seconds")
+    assert "No" in env.call("emergency_unlock", "t1")["error"]
     env.db.set_setting("emergency.enabled", "0")
-    assert not env.call("emergency_unlock", [a], "t1")["ok"]
+    assert not env.call("emergency_unlock", "t1")["ok"]
 
 
 def test_the_cover_emergency_spends_only_a_kind_that_has_a_use_left(tmp_path, monkeypatch):
@@ -667,7 +663,7 @@ UI_ARGS = {
     "set_accent": ["#112233"], "set_appearance": ["light"], "set_goal": [3], "set_icons_download": [False], "set_scale": ["80"],
     "suggest_clear_history": [], "page_ready": ["main"], "ui_ready": [], "ui_setting": ["dash.cards", "x"],
     "update_check": [], "update_download": [], "update_install": [], "update_opened": [], "update_set_prefs": [False, False],
-    "window_seen": [],
+    "whats_new_claim": [], "window_seen": [],
     "applog_save": [],                                  # (no Save dialog in a test: it answers an error and changes nothing)
 }
 # What a tighten method may change, checked to be stricter (state before, state after).

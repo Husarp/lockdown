@@ -32,7 +32,7 @@ from collections import deque
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from notification_batch import AdvanceWarning, BlockingMessage
+from notification_batch import AdvanceWarning, BlockAlert, BlockingMessage
 import alerts
 import digest
 import reminders
@@ -178,11 +178,18 @@ class Notifier:
     def _remember(self, message, action=None, actions=None, sticky=False, front=False, sound=False):
         self.recent.append((message, action, actions, sticky))
 
-    def muted(self, force: bool = False) -> bool:
+    def emergency_silent(self) -> bool:
+        snap = self.hub.snapshot
+        end = getattr(getattr(snap, "usage", None), "all_unlocked", None)
+        return bool(end and snap.now < end)
+
+    def muted(self, force: bool = False, message: str | None = None) -> bool:
         snap = self.hub.snapshot
         if snap is None:
             return False
         if snap.pause and snap.pause["silent"]:
+            return True
+        if isinstance(message, BlockAlert) and self.emergency_silent():
             return True
         return bool(snap.mode and snap.mode["mute"] and not force)
 
@@ -192,7 +199,7 @@ class Notifier:
 
     def __call__(self, message: str, force: bool = False, action=None, *, actions=None, sticky: bool = False,
                  front: bool = False, sound: bool = False) -> bool:
-        if self.muted(force or front):
+        if self.muted(force or front, message):
             if isinstance(message, AdvanceWarning):
                 now = self.hub.clock.mono()
                 if now - self._last_held_warning >= 30:
@@ -512,6 +519,8 @@ class Alerter:
             db = self._open()
             wall = hub.clock.wall()
             reason = alerts.base_reason(event["reason"])
+            if db.unlock_state(hub.clock.now(db))[1]:
+                return False
             enabled = alerts.get(db, f"notify.enabled.{reason}") == "1"
             cooldown = int(alerts.get(db, "notify.cooldown_min"))
             if not alerts.should_notify(event, item_notify, enabled, self.last_alert.get(event["item_id"]), wall,
@@ -526,7 +535,7 @@ class Alerter:
                 names = {c["key"]: c["name"] for c in categories.load(db)}
             message = alerts.format_message(alerts.get(db, f"notify.msg.{reason}"), event, hub.clock.now(db),
                                             protection.list_names(db), names)
-        hub.notify(BlockingMessage(message))
+        hub.notify(BlockAlert(message))
         return True
 
     def flush_due(self):
@@ -670,7 +679,7 @@ class WatcherWorker(Worker):
                 else:
                     hub.notify(message, force=message.in_use)
             else:
-                hub.notify(BlockingMessage(message), force=message in self.watcher.urgent)
+                hub.notify(BlockAlert(message), force=message in self.watcher.urgent)
         if slow and digest.due(self.db, snap.now):       # the weekly summary
             db = self.db
             names = lambda kind, name: name_of(kind, name, snap.items)   # noqa: E731
@@ -1001,6 +1010,8 @@ class WordNotices:
         return timer
 
     def add(self, word: str, action: str):
+        if self.hub.notify.emergency_silent():
+            return
         with self._lock:
             if self._batch is not None:
                 self._batch.append(word)
@@ -1008,7 +1019,7 @@ class WordNotices:
             self._batch = []
             self._timer_handle = self._schedule(WORDS_BATCH_SEC, self._summary)
         done = "closing the tab" if action == "close" else "going back"
-        self.hub.notify(BlockingMessage(f'"{word.rstrip("*")}" is a blocked word - {done}.'))
+        self.hub.notify(BlockAlert(f'"{word.rstrip("*")}" is a blocked word - {done}.'))
 
     def _summary(self):
         with self._lock:
@@ -1020,7 +1031,7 @@ class WordNotices:
                 self._timer_handle = None
         if batch:
             n = len(batch)
-            self.hub.notify(BlockingMessage(f"Closed {n} more tab{'s' * (n > 1)} with blocked words."))
+            self.hub.notify(BlockAlert(f"Closed {n} more tab{'s' * (n > 1)} with blocked words."))
 
     def stop(self):
         with self._lock:

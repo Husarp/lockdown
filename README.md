@@ -186,6 +186,9 @@ registers the "Lockdown Enforcer" Windows service and starts everything. Run a n
 your settings, blocks and history (in `C:\ProgramData\Lockdown`) are kept. Uninstall from Settings > Apps
 (needs the Anti-Bypass challenge if it's on).
 
+If an update fails, see [Windows update troubleshooting](installer/WINDOWS-UPDATES.md). Setup writes its steps,
+Windows command results and errors to `%ProgramFiles%\Lockdown Setup\setup.log`, even if the app cannot open.
+
 ## Build
 
 ```powershell

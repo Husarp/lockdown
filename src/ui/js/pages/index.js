@@ -24,3 +24,4 @@ pages.netlog = () => import("./netlog.js");
 pages.screentime = () => import("./screentime.js");
 pages.notifications = () => import("./notifications.js");
 pages.settings = () => import("./settings.js");
+pages.whatsnew = () => import("./whatsnew.js");
