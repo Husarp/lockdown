@@ -11,6 +11,10 @@ REQUEST_WINDOW = timedelta(hours=2)
 MAX_DESCRIPTION_BYTES = 1700
 
 
+class ApprovalExpired(Exception):
+    """A signed approval could no longer apply to its original limit period."""
+
+
 def fingerprint(state) -> str:
     text = json.dumps(state, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -44,7 +48,7 @@ def apply(ctx, action):
     from webapi.core import ApiError
 
     if action["until"] and ctx.now() >= datetime.fromisoformat(action["until"]):
-        raise ApiError("The original daily limit reset before the approval arrived.")
+        raise ApprovalExpired("The original daily limit reset before the approval arrived.")
     handlers = {"add_time": blocking._approve_add_time, "challenge": antibypass_page._approve_challenge,
                 "draft": draft._approve_draft, "emergency": settings._approve_emergency}
     handler = handlers.get(action["kind"])

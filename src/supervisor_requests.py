@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from resident.icons import clean_host
+from supervisor_actions import ApprovalExpired
 from webapi.core import ApiError
 
 POLL_SECONDS = 12
@@ -457,6 +458,8 @@ class Inbox:
                 else:
                     _actions_module().apply(self.ctx, json.loads(row["operation"]))
                     status = "approved"
+            except ApprovalExpired as exc:
+                status, reason = "late", str(exc)
             except ApiError as exc:
                 if datetime.fromisoformat(row["expires_at"]) <= self.ctx.now():
                     status, reason = "late", row["expiry_reason"] or LATE

@@ -124,3 +124,16 @@ def test_queue_error_keeps_the_challenge_available(desktops):
     with pytest.raises(ApiError, match="outbox"):
         requester.guard.take_online(ticket, broken_queue)
     assert data(api.challenge_begin(ticket))["request"]
+
+
+def test_manual_limit_reset_marks_earlier_approval_too_late(desktops):
+    now, _, requester, outgoing, api, incoming = desktops
+    site = requester.db.add_site("YouTube", ["youtube.com"], rules=[LIMIT])
+    row = send(requester, api, data(api.blocking_add_time(site, 15))["ticket"], outgoing, incoming)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    requester.db.set_setting(RESET_KEY, '{"time":"23:00"}')
+    outgoing.tick()
+    result = outgoing.get()["outgoing"][0]
+    assert result["status"] == "late" and "limit reset" in result["reason"]
+    assert extra_time(f"item:{site}", now[0], requester.db.usage_lookup(now[0])) == 0

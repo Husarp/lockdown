@@ -474,7 +474,7 @@ def _renew_add_time(ctx, action):
 def _approve_add_time(ctx, action):
     current = _renew_add_time(ctx, action)
     if current["day"] != action["day"]:
-        raise ApiError("The original daily limit reset before the approval arrived.")
+        raise supervisor_actions.ApprovalExpired("The original daily limit reset before the approval arrived.")
     return _grant_time(ctx, action["owner_id"], action["minutes"], action["group"],
                        action["day"])
 
