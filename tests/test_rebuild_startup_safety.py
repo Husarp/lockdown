@@ -190,7 +190,7 @@ def test_the_agent_wires_the_cover_gated_and_bedtime_falls_back_to_a_windows_not
                               send=lambda text, buttons=(), **kw: sent.append((text, kw)))
     ui = SimpleNamespace(worker=SimpleNamespace(db=db, answer=lambda k, a: None, poke=lambda: None),
                          overlay_handler=None, toaster=toaster)
-    hub = Hub(clock=SimpleNamespace(now_with=lambda off: None), win=SimpleNamespace(is_fullscreen=lambda: False))
+    hub = Hub(db.path, win=SimpleNamespace(is_fullscreen=lambda: False))
     hub.snapshot = SimpleNamespace(pause=None, mode={"mute": True})
     corner = Corner(Pub(), None, page_ready=False)
     sink = notices.Notices(hub, corner, toaster, read_format=lambda: "toast", clock=lambda: 0,
@@ -247,12 +247,14 @@ def test_the_corner_window_waits_for_its_page_and_cards_wait_with_it():
     assert host.calls == ["show"] and corner.page_ok
 
 
-def test_while_the_corner_page_is_not_ready_popups_and_notices_go_to_windows_notifications():
+def test_while_the_corner_page_is_not_ready_popups_and_notices_go_to_windows_notifications(tmp_path):
+    from resident.workers import Hub
+
     corner = Corner(Pub(), None, page_ready=False)
     sent = []
     toaster = SimpleNamespace(send=lambda text, buttons=(), **kw: sent.append((kw.get("title"), text)) or "toast",
                               works=lambda: True, remove=lambda t: None)
-    hub = SimpleNamespace(snapshot=None, notify=None, win=SimpleNamespace(is_fullscreen=lambda: False))
+    hub = Hub(tmp_path / "notices.db", win=SimpleNamespace(is_fullscreen=lambda: False))
     ui = reminder_ui.CornerReminderUI(hub, corner, toaster)
     ui.popup("custom:water", "Water", "Drink some", [("Done", "done")])
     assert corner.cards() == [] and sent == [("Water", "Drink some")] and "custom:water" in ui.held_notices

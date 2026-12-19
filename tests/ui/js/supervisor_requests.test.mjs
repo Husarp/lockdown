@@ -42,3 +42,22 @@ test("the Requests tab has setup for both peers and separate popup controls", ()
   assert.match(requestSettings(), /data-sr="popup-requests"/);
   assert.match(requestSettings(), /data-sr="popup-results"/);
 });
+
+test("a request toast can select the inbox while Notifications is loading", async () => {
+  const { createRouter } = await import("../../../src/ui/js/router.js");
+  let finishImport;
+  const showOptions = [];
+  const loading = new Promise((resolve) => { finishImport = resolve; });
+  const view = { append() {}, scrollTop: 0 };
+  const doc = {
+    createElement() { return { dataset: {}, style: {} }; },
+    getElementById(id) { return id === "view" ? view : null; },
+    querySelectorAll() { return []; },
+  };
+  const router = createRouter({ document: doc, pages: { notifications: () => loading } });
+  router.go("notifications");
+  router.go("notifications", { tab: "requests", direction: "incoming" });
+  finishImport({ mount() {}, load() {}, show: (opts) => showOptions.push(opts) });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(showOptions, [{ tab: "requests", direction: "incoming" }]);
+});

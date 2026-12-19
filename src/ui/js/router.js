@@ -114,7 +114,7 @@ export function createRouter(env = {}) {
     if (boot) boot.remove();
   }
 
-  async function first(p, opts) {
+  async function first(p) {
     p.status = "loading";
     const timer = setTimeout(() => showSkeleton(p), SKELETON_MS);
     try {
@@ -132,7 +132,7 @@ export function createRouter(env = {}) {
         }
         p.mounted = true;
         p.status = "mounted";
-        if (current === p) activate(p, opts);
+        if (current === p) activate(p, p.showOptions);
       }
       p.stale = false;                                // (before the call: a flag that comes in during load() survives it)
       await p.mod.load();
@@ -142,7 +142,7 @@ export function createRouter(env = {}) {
       p.status = "error";
       report(`${p.id} first visit`, err);
       const card = el('<div class="page-error" style="position:absolute;inset:0;background:var(--surface-2);z-index:1"></div>');
-      card.append(errorCard(err && err.message, () => { card.remove(); first(p, opts); }));       // a retry never mounts twice
+      card.append(errorCard(err && err.message, () => { card.remove(); first(p); }));       // a retry never mounts twice
       if (p.mounted) p.host.append(card); else p.host.replaceChildren(card);
     } finally {
       clearTimeout(timer);
@@ -176,11 +176,13 @@ export function createRouter(env = {}) {
     if (!isPage(id)) return false;
     const p = stateOf(id);
     if (current === p) {
+      if (opts !== undefined) p.showOptions = opts;
       if (p.active && p.mod && p.mod.show) { try { p.mod.show(opts); } catch (err) { report(`${id}.show`, err); } }
       return true;
     }
     if (current) deactivate(current);
     current = p;
+    p.showOptions = opts;
     setNav(id);
     try { history.replaceState(null, "", "#" + id); } catch (_) { /* a file:// or sandboxed page */ }
     if (p.status === "new") {
@@ -189,7 +191,7 @@ export function createRouter(env = {}) {
       p.host.dataset.page = id;
       p.host.style.position = "relative";
       view().append(p.host);
-      first(p, opts);
+      first(p);
     } else if (p.status !== "ready") {                  // loading / mounted / error: show what is there
       p.host.hidden = false;
       if (p.mounted) activate(p, opts);
