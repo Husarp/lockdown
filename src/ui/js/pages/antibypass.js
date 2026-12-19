@@ -169,7 +169,7 @@ function challengeCard() {
   return `<section class="card card-x" data-card="challenges"><header class="card-h">${kic("k-brand", "keyboard")}<h3>Challenges</h3></header>
     <div class="card-b">
       ${field("Ask a challenge", "Before anything that loosens a block - the steps below, one after another.", sw(false, 'data-k="phrase" aria-label="Ask a challenge"'), "lead")}
-      ${field("Protect the challenge", "Supervisor codes can still approve ordinary changes. To turn off the challenge or this setting, use your challenge or recovery code.", sw(false, 'data-k="challenge_only" aria-label="Protect the challenge"'))}
+      ${field("Protect the challenge", "Supervisor codes still approve ordinary changes. Turning this off or disabling the challenge requires your challenge, a recovery code, or online approval of that exact change.", sw(false, 'data-k="challenge_only" aria-label="Protect the challenge"'))}
       ${csec(k, "layers", "Steps - done top to bottom", `
         <div class="ab-steps" data-k="steps"></div>
         <div class="ab-savebar"><p class="ab-why" data-k="steps-why" role="status"></p>

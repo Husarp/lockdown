@@ -26,6 +26,7 @@ flowchart TD
     Pending -->|"Complete the challenge or use a recovery code with a wait"| Wait
     Wait -->|"Wait ends"| Edit
     Pending -->|"Complete the challenge or use a recovery code without a wait"| Edit
+    Pending -->|"Paired supervisor approves the exact online request"| Applied
     Edit -->|"Requested change succeeds with both settings on"| Edit
     Edit -->|"Switch off either setting after a personal challenge or recovery code"| Standard
     Edit -->|"Try to switch off either setting with a supervisor edit window"| Pending
@@ -36,6 +37,6 @@ flowchart TD
 ```
 
 Enabling the option while the challenge is on closes any existing edit window.
-A supervisor can still approve an individual change or open an edit window.
-Completing the challenge or using a recovery code authorizes turning protection
-or the challenge off.
+A supervisor code can still approve ordinary changes or open an edit window.
+Turning protection or the challenge off requires completing the challenge,
+using a recovery code, or getting approval of that specific online request.
