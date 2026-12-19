@@ -8,6 +8,7 @@ import threading
 import time
 import zipfile
 from contextlib import nullcontext
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,8 @@ def setup(monkeypatch, tmp_path):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(module, "INSTALL_DIR", tmp_path / "Lockdown")
+    heartbeats = count()
+    monkeypatch.setattr(module, "service_heartbeat", lambda: str(next(heartbeats)))
     return module
 
 
