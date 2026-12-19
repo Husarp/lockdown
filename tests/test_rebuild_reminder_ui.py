@@ -254,6 +254,19 @@ def test_a_size_report_before_page_ready_is_applied_when_the_corner_shows(env):
     assert env.host.placed == [(480, 1.25)]
 
 
+def test_a_size_report_from_a_previous_stack_cannot_show_a_new_card(env):
+    corner = env.corner
+    corner.popup("a", "Reminder", "A", [("Done", "done")])
+    old_seq = corner.payload()["seq"]
+    corner.remove("a")
+    corner.popup("b", "Reminder", "B", [("Done", "done")])
+
+    corner.page_size(120, 1.25, [(8, 8, 352, 112, 8)], old_seq)
+    assert not env.host.placed
+    corner.page_size(140, 1.25, [(8, 8, 352, 132, 8)], corner.payload()["seq"])
+    assert env.host.placed == [(140, 1.25)]
+
+
 def test_a_failing_window_never_stops_a_reminder(env):
     env.host.show = lambda: (_ for _ in ()).throw(RuntimeError("no window"))
     errors = []

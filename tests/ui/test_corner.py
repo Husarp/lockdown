@@ -246,10 +246,10 @@ def test_the_page_reports_its_height_so_the_window_can_be_cut_to_fit(corner):
     popup(corner, "custom:a")
     corner.sync()
     corner.wait_keys(["custom:a"])
-    page.wait_for_function("window.__ldCalls.raf >= 1")
     deadline = time.time() + 3
     while not corner.host.placed and time.time() < deadline:
         time.sleep(0.02)
+    assert corner.host.placed
     height, dpr, outlines = corner.host.placed[-1][1:]
     assert dpr == 1 and abs(height - page.evaluate("document.getElementById('stack').getBoundingClientRect().height")) <= 1
     assert len(outlines) == 1

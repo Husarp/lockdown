@@ -26,7 +26,7 @@ def corner_ready(ctx):
 
 
 @core.ui
-def corner_size(ctx, height, dpr=1, outlines=None):
+def corner_size(ctx, height, dpr=1, outlines=None, seq=None):
     """Resize the window and clip it to the card bounds in CSS pixels."""
     if outlines is None:
         outlines = []
@@ -34,6 +34,8 @@ def corner_size(ctx, height, dpr=1, outlines=None):
           and isinstance(dpr, (int, float)) and not isinstance(dpr, bool) and 0.5 <= dpr <= 5)
     if not ok:
         raise ApiError("Bad request: a size is expected.")
+    if seq is not None and (type(seq) is not int or seq < 0):
+        raise ApiError("Bad request: a card revision is expected.")
     if not isinstance(outlines, list) or len(outlines) > MAX_OUTLINES:
         raise ApiError("Bad request: card outlines are expected.")
     for outline in outlines:
@@ -43,7 +45,8 @@ def corner_size(ctx, height, dpr=1, outlines=None):
         left, top, right, bottom, radius = outline
         if not (0 <= left < right and top < bottom and 0 <= radius <= 100):
             raise ApiError("Bad request: card outlines are expected.")
-    _corner(ctx).page_size(float(height), float(dpr), outlines)
+    if _corner(ctx).page_size(float(height), float(dpr), outlines, seq) is False:
+        raise ApiError("The corner window could not be placed.")
 
 
 @core.ui

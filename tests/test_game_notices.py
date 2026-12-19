@@ -386,15 +386,15 @@ def test_warning_host_repositions_on_the_active_monitor_without_activating(monke
     from resident.corner import (SW_SHOWNOACTIVATE, SWP_NOACTIVATE, WS_EX_APPWINDOW,
                                  WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, Corner, CornerHost, corner_rect)
 
-    style, visible, moves, shows = [WS_EX_APPWINDOW], [False], [], []
+    style, visible, moves, events = [WS_EX_APPWINDOW], [False], [], []
     area = [(1920, 0, 3840, 1040)]
 
     def set_style(hwnd, index, value):
         style[0] = value
 
     def show(hwnd, flag):
-        shows.append((hwnd, flag))
-        visible[0] = True
+        events.append((hwnd, flag))
+        visible[0] = flag != 0
 
     user32 = types.SimpleNamespace(
         GetWindowLongW=Mock(side_effect=lambda *args: style[0]), SetWindowLongW=Mock(side_effect=set_style),
@@ -402,19 +402,36 @@ def test_warning_host_repositions_on_the_active_monitor_without_activating(monke
         IsWindowVisible=Mock(side_effect=lambda _: visible[0]), ShowWindow=Mock(side_effect=show),
     )
     monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32, raising=False)
+    monkeypatch.setattr("resident.corner._disable_backdrop", lambda hwnd: events.append("backdrop off"))
+    clip = Mock(side_effect=lambda *args: events.append("clip") or True)
+    monkeypatch.setattr("resident.corner._clip_cards", clip)
     native = types.SimpleNamespace(IsHandleCreated=True, Handle=types.SimpleNamespace(ToInt64=lambda: 42))
     host = CornerHost(types.SimpleNamespace(native=native), work_area=lambda: area[0])
     monkeypatch.setattr(sys, "platform", "win32")
     corner = Corner(host=host)
     assert corner.warning("First")
     assert style == [WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE]
-    assert shows == [(42, SW_SHOWNOACTIVATE)]
+    assert not events and not moves
+    outlines = [(8, 8, 352, 112, 8)]
+    corner.page_size(120, 1, outlines)
+    assert events == ["clip", "backdrop off", (42, SW_SHOWNOACTIVATE)]
     assert moves[0][2:6] == corner_rect(area[0], 120)
     area[0] = (-1920, 0, 0, 1040)
     assert corner.warning("Second")
     assert moves[-1][2:6] == corner_rect(area[0], 120)
     assert all(move[0] == 42 and move[-1] & SWP_NOACTIVATE for move in moves)
-    assert len(shows) == 1
+    assert events.count((42, SW_SHOWNOACTIVATE)) == 1
+
+    corner.remove("notice:warnings")
+    corner.warning("Third")
+    assert not visible[0]                     # The old card's region may not authorize showing the next card.
+    clip.side_effect = None
+    clip.return_value = False
+    assert corner.page_size(120, 1, outlines) is False
+    assert not visible[0]
+    clip.return_value = True
+    assert corner.page_size(120, 1, outlines) is True
+    assert visible[0]
 
 
 def test_capped_corner_keeps_the_scrollbar_in_its_native_region(monkeypatch):
@@ -423,7 +440,9 @@ def test_capped_corner_keeps_the_scrollbar_in_its_native_region(monkeypatch):
 
     from resident import corner
 
-    user32 = types.SimpleNamespace(GetWindowLongW=Mock(return_value=0), SetWindowLongW=Mock(),
+    style = [0]
+    user32 = types.SimpleNamespace(GetWindowLongW=Mock(side_effect=lambda *_: style[0]),
+                                 SetWindowLongW=Mock(side_effect=lambda _, __, value: style.__setitem__(0, value)),
                                  SetWindowPos=Mock(return_value=True), IsWindowVisible=Mock(return_value=True),
                                  ShowWindow=Mock())
     monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32, raising=False)

@@ -288,11 +288,14 @@ def test_the_corner_window_is_a_tool_window_without_appwindow(monkeypatch):
     written = []
 
     class User32:
+        style = WS_EX_APPWINDOW
+
         def __getattr__(self, name):
             def fn(*args):
                 if name == "SetWindowLongW":
-                    written.append(args[2] & 0xFFFFFFFF)
-                return {"IsWindowVisible": 0, "GetWindowLongW": WS_EX_APPWINDOW}.get(name, 1)
+                    self.style = args[2] & 0xFFFFFFFF
+                    written.append(self.style)
+                return self.style if name == "GetWindowLongW" else 1
             return fn
 
     monkeypatch.setattr(corner_mod.CornerHost, "_hwnd", staticmethod(lambda: 42))

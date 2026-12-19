@@ -269,29 +269,36 @@ def test_while_the_corner_page_is_not_ready_popups_and_notices_go_to_windows_not
 
 
 def test_the_corner_is_shown_through_showwindow_so_webview2_draws(monkeypatch):
-    """SetWindowPos(SWP_SHOWWINDOW) alone shows the frame without telling WinForms (no WM_SHOWWINDOW), and WebView2
-    draws nothing while its form counts as hidden: an empty dark box. ShowWindow(SW_SHOWNOACTIVATE) first."""
+    """The clipped HWND gets WM_SHOWWINDOW so the WebView2 control draws."""
     import ctypes
     calls = []
 
     class User32:
-        def __init__(self, visible):
-            self.visible = visible
+        def __init__(self):
+            self.visible = False
+            self.style = 0
 
         def __getattr__(self, name):
             def fn(*args):
                 calls.append(name)
-                return {"IsWindowVisible": self.visible, "GetWindowLongW": 0}.get(name, 1)
+                if name == "ShowWindow":
+                    self.visible = True
+                if name == "SetWindowLongW":
+                    self.style = args[2]
+                return {"IsWindowVisible": self.visible, "GetWindowLongW": self.style}.get(name, 1)
             return fn
 
     monkeypatch.setattr(CornerHost, "_hwnd", staticmethod(lambda: 42))
     host = CornerHost(window=None, work_area=lambda: (0, 0, 1920, 1040))
-    monkeypatch.setattr(ctypes, "WinDLL", lambda name: User32(visible=False), raising=False)
+    user32 = User32()
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32, raising=False)
     host.show()
-    assert calls.index("ShowWindow") < calls.index("SetWindowPos")
+    assert "ShowWindow" not in calls
+    outlines = [(8, 8, 352, 192, 8)]
+    host.place(200, 1.0, outlines)
+    assert calls.index("SetWindowPos") < calls.index("SetWindowRgn") < calls.index("ShowWindow")
     calls.clear()
-    monkeypatch.setattr(ctypes, "WinDLL", lambda name: User32(visible=True), raising=False)
-    host.place(200, 1.0)                                       # (already up: only moved / resized)
+    host.place(200, 1.0, outlines)
     assert "ShowWindow" not in calls and "SetWindowPos" in calls
     assert corner_mod.SW_SHOWNOACTIVATE == 4
 

@@ -9,9 +9,8 @@ the list, times the notices out and tells Python what was pressed (`corner_answe
 Python removes a popup's card FIRST and only then lets the reminder engine hear the answer (as the old popup did: a
 challenge or question that follows can never end up behind a popup that is still up).
 
-The window is shown only once its page has said it is ready (`page_loaded`, from the page's `page_ready` call after it
-drew the cards): before that it would be an empty dark box. Cards that come earlier wait for it; the agent sends
-notices and reminder popups as Windows notifications while the page is not ready (`page_ok`).
+On Windows the window stays hidden until its page is ready and the first card region is installed. Cards that come
+earlier wait for the page; the agent sends Windows notifications while the page is not ready (`page_ok`).
 
 `CornerHost` is the Win32 / pywebview glue (bottom-right of the work area of the monitor with the window in front,
 topmost, never takes the focus). It is kept thin; the maths is in `corner_rect`."""
@@ -169,8 +168,10 @@ class Corner:
                 else:
                     self._shown = self._guard(self.host.show)
                 if self._shown and self._pending_size is not None:
-                    self._guard(self.host.place, *self._pending_size)
+                    seq, args = self._pending_size
                     self._pending_size = None
+                    if seq is None or seq == self._seq:
+                        self._guard(self.host.place, *args)
             elif not wanted:
                 self._pending_size = None
                 self.height = 0
@@ -190,18 +191,18 @@ class Corner:
         """What the page asks for when it has loaded: the cards as they are now (it may have missed a push)."""
         return self.payload()
 
-    def page_size(self, height: float, dpr: float = 1.0, outlines=()):
+    def page_size(self, height: float, dpr: float = 1.0, outlines=(), seq=None):
         """Resize and shape the window to the stack of cards, in CSS pixels."""
         if height <= 0:
             return
         with self._host_lock:
-            if not self._cards:
+            if not self._cards or (seq is not None and seq != self._seq):
                 return
             self.height = height
             if self.host is not None and self._shown:
-                self._guard(self.host.place, height, dpr, outlines)
+                return self._guard(self.host.place, height, dpr, outlines)
             else:
-                self._pending_size = (height, dpr, outlines)
+                self._pending_size = (seq, (height, dpr, outlines))
 
     # ------------------------------------------------------------------ answers from the page
     def answer(self, key: str, action: str):
@@ -241,7 +242,7 @@ def _spawn(fn):
 # ====================================================================== the window (Windows only, thin glue)
 
 WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, GWL_EXSTYLE = 0x08000000, 0x80, 0x40000, -20
-HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE = -1, 0x10, 0x40, 0, 4
+HWND_TOPMOST, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE = -1, 0x10, 0, 4
 
 
 def foreground_work_area():
@@ -318,10 +319,20 @@ def _clip_cards(user32, hwnd, outlines, dpr, scrollbar=(0, 0, 0, 0)):
             gdi32.DeleteObject(region)
 
 
+def _disable_backdrop(hwnd):
+    """pywebview sets a DWM system backdrop on WinForms windows. The corner only uses the WebView surface."""
+    import ctypes
+    from ctypes import wintypes
+
+    setting = ctypes.c_int(1)    # DWMSBT_NONE
+    apply = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
+    apply.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    apply(hwnd, 38, ctypes.byref(setting), ctypes.sizeof(setting))    # DWMWA_SYSTEMBACKDROP_TYPE (Windows 11)
+
+
 class CornerHost:
     """Shows / hides / places the pywebview window `window` ("Lockdown notices"). With Win32 it is placed with
-    SWP_NOACTIVATE and WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW (never takes the focus, no taskbar button); without it
-    (or when the native handle isn't found) pywebview's own show / hide / move / resize are used."""
+    SWP_NOACTIVATE and WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW (never takes the focus, no taskbar button)."""
 
     def __init__(self, window, work_area=foreground_work_area):
         self.window, self._work_area = window, work_area
@@ -332,17 +343,20 @@ class CornerHost:
 
     def show(self):
         self.work = self._work_area() or self.work       # the monitor with the window in front, as it is now
-        self._put()
+        self._on_window_thread(self._put)
 
     def show_warning(self):
-        self.work = self._work_area() or self.work
-        self._put(require_native=sys.platform == "win32")
+        self.show()
 
     def place(self, height_css: float, dpr: float = 1.0, outlines=()):
         self.size, self.dpr, self.outlines = (CARD_W, height_css), dpr, outlines
-        self._put()
+        self._on_window_thread(self._put)
 
     def hide(self):
+        self.outlines = ()
+        self._on_window_thread(self._hide)
+
+    def _hide(self):
         hwnd = self._hwnd()
         if hwnd:
             import ctypes
@@ -353,11 +367,19 @@ class CornerHost:
         else:
             self.window.hide()
 
-    def _put(self, *, require_native=False):
+    def _on_window_thread(self, fn):
+        native = getattr(self.window, "native", None)
+        if sys.platform == "win32" and getattr(native, "InvokeRequired", False):
+            from System import Action
+            native.Invoke(Action(fn))
+        else:
+            fn()
+
+    def _put(self):
         x, y, w, h = corner_rect(self.work, self.size[1], self.dpr)
         hwnd = self._hwnd()
         if not hwnd:
-            if require_native:
+            if sys.platform == "win32":
                 raise OSError("Missing corner HWND")
             self.window.resize(round(w / self.dpr), round(h / self.dpr))
             self.window.move(x, y)
@@ -377,23 +399,23 @@ class CornerHost:
         wanted = (style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
         if wanted != style:
             user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ctypes.c_long(wanted).value)
-            if require_native and (user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF) != wanted:
+            if (user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF) != wanted:
                 raise OSError("Could not apply corner window styles")
-        was_visible = user32.IsWindowVisible(hwnd)
-        if not was_visible:
+        if not self.outlines:
+            return                          # Never expose the rectangular host while waiting for the page.
+        if not user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE):
+            raise OSError("Could not position corner window")
+        scrollbar = (0, 0, 0, 0)
+        if h < round(self.size[1] * self.dpr):
+            scrollbar = (w - round(SCROLLBAR_W * self.dpr), 0, w, h)
+        if not _clip_cards(user32, hwnd, self.outlines, self.dpr, scrollbar):
+            raise OSError("Could not clip corner window")
+        if not user32.IsWindowVisible(hwnd):
+            _disable_backdrop(hwnd)
             # ShowWindow sends WM_SHOWWINDOW so the WinForms WebView2 control starts drawing.
             user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
-        positioned = user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
-        if positioned and self.outlines:
-            scrollbar = (0, 0, 0, 0)
-            if h < round(self.size[1] * self.dpr):
-                scrollbar = (w - round(SCROLLBAR_W * self.dpr), 0, w, h)
-            if not _clip_cards(user32, hwnd, self.outlines, self.dpr, scrollbar):
-                user32.SetWindowRgn(hwnd, None, True)    # Keep the cards accessible if clipping fails.
-        if require_native and (not positioned or not user32.IsWindowVisible(hwnd)):
-            if not was_visible:
-                user32.ShowWindow(hwnd, SW_HIDE)
-            raise OSError("Could not position or show corner window")
+            if not user32.IsWindowVisible(hwnd):
+                raise OSError("Could not show corner window")
 
     def _hwnd(self):
         try:

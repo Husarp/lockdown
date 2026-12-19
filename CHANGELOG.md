@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.99.1 - 2026-12-19
+- In-app Windows notifications show only the rounded cards. The desktop stays visible around and between them.
+
 ## 0.99.0 - 2026-12-19
 - Send online approval requests for extra time, blocklist edits, emergency unlock settings, and turning off the challenge.
 - The supervisor sees the exact change and your optional comment in Notifications → Requests and can approve or decline without handing back a code.

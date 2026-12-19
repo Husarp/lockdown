@@ -2,7 +2,7 @@
 // Python owns the list and pushes it whole (`corner` event, {cards}); this file only reconciles the DOM with it (keyed:
 // a card that is still there is not rebuilt), times notices out (8 s, held while the mouse is over one), tells Python what
 // was pressed (`corner_answer`) and the card outlines (`corner_size`, so the window can be cut to fit).
-// Nothing runs while no card is up: the only timers are the notices' own and one animation-frame for the size report.
+// A hidden WebView can suspend animation frames, so measure the layout in a microtask.
 import { ld } from "./bridge.js";
 import { symbol } from "./icons.js";
 import { applyLook } from "./theme.js";
@@ -52,13 +52,13 @@ export function createCorner(env = {}) {
   const call = env.call || ((...a) => ld.call(...a));
   const setT = env.setTimeout || ((f, ms) => setTimeout(f, ms));
   const clearT = env.clearTimeout || ((t) => clearTimeout(t));
-  const raf = env.raf || ((f) => requestAnimationFrame(f));
 
   const cards = new Map();        // key -> {data, el, timer, busy, leaving}
   const closed = new Map();       // key -> id of the card the user closed here (a stale push must not bring it back)
   let reported = "";
   let seq = -1;                   // the newest list seen: an older one (corner_ready answering late) is ignored
-  let framePending = false;
+  let sizePending = false;
+  let reporting = false;
 
   // ------------------------------------------------------------ talking to Python
   function answer(card, action) {
@@ -69,23 +69,30 @@ export function createCorner(env = {}) {
     Promise.resolve(call("corner_answer", card.data.key, action)).catch(() => {});   // (gone already / refused: nothing to show)
   }
 
-  function reportSize() {
-    framePending = false;
+  async function reportSize() {
+    sizePending = false;
     const height = root.childElementCount ? Math.ceil(root.getBoundingClientRect().height) : 0;
     const dpr = window.devicePixelRatio || 1;
     const outlines = [...root.children].map((el) => {
       const { left, top, right, bottom } = el.getBoundingClientRect();
       return [left, top, right, bottom, parseFloat(getComputedStyle(el).borderTopLeftRadius)];
     });
-    const layout = JSON.stringify([height, dpr, outlines]);
-    if (layout === reported) return;
-    reported = layout;
-    if (height > 0) Promise.resolve(call("corner_size", height, dpr, outlines)).catch(() => {});
+    const layout = JSON.stringify([height, dpr, outlines, seq]);
+    if (!height || layout === reported) return;
+    reporting = true;
+    try {
+      await call("corner_size", height, dpr, outlines, seq);
+      reported = layout;
+    } catch { /* Python logs a native placement failure. The next layout report can try again. */ }
+    finally {
+      reporting = false;
+      if (sizePending) queueMicrotask(reportSize);
+    }
   }
   function sizeSoon() {
-    if (framePending) return;
-    framePending = true;
-    raf(reportSize);
+    if (sizePending) return;
+    sizePending = true;
+    if (!reporting) queueMicrotask(reportSize);
   }
 
   // ------------------------------------------------------------ building a card
