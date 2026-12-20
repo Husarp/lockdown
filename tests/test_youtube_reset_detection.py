@@ -113,7 +113,10 @@ def test_profile_title_stays_attributed_across_reset_with_bar_unavailable(visibl
 
 
 @pytest.mark.parametrize("address_error", [False, True])
-def test_visible_firefox_split_tab_spends_quota_while_other_pane_has_focus(tmp_path, monkeypatch, desktop, address_error):
+@pytest.mark.parametrize("legacy_video", [False, True])
+def test_visible_firefox_split_tab_spends_quota_while_other_pane_has_focus(
+    tmp_path, monkeypatch, desktop, address_error, legacy_video,
+):
     db = Database(tmp_path / "t.db")
     yt = db.add_item("YouTube", ["youtube.com"], "site",
                      rules=[{"rule_type": "time_limit", "daily_limit_min": 1}])
@@ -132,11 +135,20 @@ def test_visible_firefox_split_tab_spends_quota_while_other_pane_has_focus(tmp_p
             raise OSError("Firefox did not provide the pane's address")
         monkeypatch.setattr(work, "GetValuePattern", unreadable)
     video = Node("DocumentControl", value=YT)
+    if legacy_video:
+        monkeypatch.setattr(video, "GetValuePattern", lambda: None)
+        video.GetLegacyIAccessiblePattern = lambda: SimpleNamespace(Value=YT)
     hidden = Node("DocumentControl", value="https://background.example")
     hidden.IsOffscreen = True
+    background_tabs = [Node("PaneControl", f"tabpanel-{i}", children=[Node("DocumentControl", value=YT)])
+                       for i in range(100)]
+    for tab in background_tabs:
+        tab.IsOffscreen = True
     work.BoundingRectangle = SimpleNamespace(left=0, right=900, top=100, bottom=1080)
     video.BoundingRectangle = SimpleNamespace(left=906, right=1920, top=100, bottom=1080)
-    panels = Node("PaneControl", "tabbrowser-tabpanels", children=[work, video, hidden])
+    work_pane = Node("PaneControl", "tabpanel-work", children=[work])
+    video_pane = Node("PaneControl", "tabpanel-video", children=[video])
+    panels = Node("PaneControl", "tabbrowser-tabpanels", children=[work_pane, *background_tabs, video_pane, hidden])
     desktop.root.set_children(desktop.strip, desktop.bar, Node("PaneControl", "browser", children=[panels]))
     monkeypatch.setattr(usage, "_tab_local", SimpleNamespace())
     monkeypatch.setattr(win, "foreground_process", lambda: (HWND, desktop.exe, str(desktop.file)))
@@ -161,6 +173,14 @@ def test_visible_firefox_split_tab_spends_quota_while_other_pane_has_focus(tmp_p
     history = db.conn.execute("SELECT site, SUM(seconds) FROM activity GROUP BY site")
     assert [tuple(row) for row in history] == [("example.com", 60)]
     assert nested.values_read == hidden.values_read == 0
+    assert not any(tab.children[0].values_read for tab in background_tabs)
+
+    # Navigation replaces the document, not its pane. A cached pane must read the new address.
+    replacement = Node("DocumentControl", value="https://replacement.test")
+    replacement.BoundingRectangle = video.BoundingRectangle
+    video_pane.set_children(replacement)
+    assert any(row[1] == "https://replacement.test" for row in usage.sense_desktop()[-1])
+    video_pane.set_children(video)
 
     # Closing split view leaves only the selected site and must stop charging immediately.
     video.IsOffscreen = True

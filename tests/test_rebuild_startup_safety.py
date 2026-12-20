@@ -219,7 +219,7 @@ def test_a_challenge_never_goes_to_a_cover_that_is_not_on_screen():
     cover, _host, _ = gated_overlay(ready_wait=30)
     cover.show("sleep", "Time for bed", "x", None, BEDTIME)
     shown = []
-    win = windows.Windows(main=SimpleNamespace(show=lambda: shown.append(1), restore=lambda: None), publisher=Pub(),
+    win = windows.Windows(main=SimpleNamespace(show=lambda: shown.append(1), maximize=lambda: None), publisher=Pub(),
                           overlay_ctl=cover, overlay_publisher=Pub())
     windows.page_ready(win, "main")
     windows.open_challenge(win, {"needs_challenge": True, "ticket": "T"})
@@ -312,8 +312,8 @@ class MainWin:
     def show(self):
         self.calls.append("show")
 
-    def restore(self):
-        self.calls.append("restore")
+    def maximize(self):
+        self.calls.append("maximize")
 
 
 def test_the_main_window_is_shown_only_once_its_page_says_it_works():
@@ -321,10 +321,10 @@ def test_the_main_window_is_shown_only_once_its_page_says_it_works():
     windows.show_main(win)
     assert win.main.calls == [] and win.show_wanted
     assert windows.page_ready(win, "main") is True
-    assert win.main.calls == ["show", "restore"] and not win.show_wanted
+    assert win.main.calls == ["show", "maximize"] and not win.show_wanted
     assert windows.page_ready(win, "main") is False and windows.page_ready(win, "nope") is False
     windows.show_main(win)                                     # (ready: at once)
-    assert win.main.calls == ["show", "restore", "show", "restore"]
+    assert win.main.calls == ["show", "maximize", "show", "maximize"]
 
 
 def test_page_ready_hooks_run_once_and_late_hooks_at_once():
@@ -421,7 +421,7 @@ class FakeWebview:
         w.events.shown.set()
         w.show = lambda: w.calls.append("show")
         w.hide = lambda: w.calls.append("hide")
-        w.restore = lambda: w.calls.append("restore")
+        w.maximize = lambda: w.calls.append("maximize")
         w.destroy = lambda: w.destroyed.set()
         w.evaluate_js = lambda script: None
         w.move = lambda x, y: None
@@ -567,7 +567,7 @@ def test_a_page_that_says_ready_is_shown_and_nothing_is_retried(agent_env):
     fake = FakeWebview(page_ready_after=0.3, limit=1.5)
     assert agent_env.run(fake, ready_sec=1.0) == 0
     main = fake.created[0]
-    assert main.title == "Lockdown" and main.calls[:2] == ["show", "restore"]
+    assert main.title == "Lockdown" and main.calls[:2] == ["show", "maximize"]
     assert agent_env.retries == [] and agent_env.boxes == []
     assert "main page ready after" in newui_log(agent_env)
 

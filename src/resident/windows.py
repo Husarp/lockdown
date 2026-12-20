@@ -33,6 +33,7 @@ class Windows:
     ready: dict = field(default_factory=lambda: {name: threading.Event() for name in PAGES})   # page -> said it works
     ready_hooks: dict = field(default_factory=lambda: {name: [] for name in PAGES})   # page -> [fn()] run when it does
     show_wanted: bool = False   # the main window was asked for before its page was ready: shown once it is
+    main_minimized: bool = False
     lock: object = field(default_factory=threading.Lock)
 
 
@@ -60,11 +61,11 @@ def create(base_url: str, background: str, js_api=None, overlay_background: str 
         hidden=True, easy_drag=False, shadow=False, resizable=False, background_color=overlay_background)
     win.main.events.closing += lambda: close_means_hide(win)
     win.overlay.events.closing += lambda: win.quitting      # Alt+F4 does nothing (the agent really quitting is allowed)
-    win.main.events.minimized += lambda: set_visible(win, False)
-    win.main.events.restored += lambda: set_visible(win, True)
+    win.main.events.minimized += lambda: _main_minimized(win)
+    win.main.events.restored += lambda: _main_restored(win)
     # (back from the taskbar to a MAXIMISED window pywebview says "maximized", not "restored": without this the publisher
     # stayed hidden - no pushes, the page paused - while the window was on screen)
-    win.main.events.maximized += lambda: set_visible(win, True)
+    win.main.events.maximized += lambda: _main_maximized(win)
     return win
 
 
@@ -104,8 +105,27 @@ def show_main(win: Windows):
 
 
 def _show_now(win: Windows):
+    win.main_minimized = False
     win.main.show()
-    win.main.restore()
+    win.main.maximize()
+    set_visible(win, True)
+
+
+def _main_minimized(win: Windows):
+    win.main_minimized = True
+    set_visible(win, False)
+
+
+def _main_restored(win: Windows):
+    from_taskbar = win.main_minimized
+    win.main_minimized = False
+    if from_taskbar and win.ready["main"].is_set() and not win.quitting:
+        win.main.maximize()
+    set_visible(win, True)
+
+
+def _main_maximized(win: Windows):
+    win.main_minimized = False
     set_visible(win, True)
 
 

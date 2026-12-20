@@ -45,7 +45,7 @@ class FakeMain:
     def hide(self):
         self.hidden += 1
 
-    def restore(self):
+    def maximize(self):
         pass
 
 

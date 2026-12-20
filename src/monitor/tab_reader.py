@@ -207,6 +207,7 @@ class TabReader:
         if previous and role == previous.role == "visible" and previous.failures >= NO_BAR_AFTER:
             interval = NO_BAR_RETRY_SEC
         resample = (refresh or previous is None or role != previous.role
+                    or previous.read.reason in {"uia-timeout", "uia-busy"}
                     or not 0 <= now - previous.attempted_at < interval)
         started = time.perf_counter()
         read = self._probe.call("read", hwnd, generation, browser, title, resample, refresh or previous is None,

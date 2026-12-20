@@ -168,8 +168,10 @@ class GuardService:
         if pending is None:
             raise core.ApiError(self._unavailable(ticket)["error"])
         with self._lock:
-            if self._open is not pending or pending.mode is None or not pending.online or not self._online_peer():
+            if self._open is not pending or pending.mode is None or not pending.online:
                 raise core.ApiError("This change cannot be sent for approval. Start the change again.")
+            if not self._online_peer():
+                raise core.ApiError("Pair with a supervisor in Notifications → Requests first.")
             request = describe_request(pending.online, self._now(self._db()))
             result = queue(request) if queue is not None else request
             self._end_locked("was sent for supervisor approval")
@@ -277,14 +279,19 @@ class GuardService:
             mode = self._mode(run)
             data.update(self._shown(run))
         data["supervisor"] = not supervisor_blocked and challenge_secrets.status(db)["supervisor"]["set"]
-        if pending.online and (peer := self._online_peer()):
+        if pending.online:
             try:
                 request = describe_request(pending.online, now)
-            except core.ApiError:
-                pass
+            except core.ApiError as error:
+                data["request_unavailable"] = str(error)
             else:
-                data.update(request=True, request_peer=peer, request_changes=request["changes"],
+                data.update(request=True, request_peer=self._online_peer(), request_changes=request["changes"],
                             request_host=request.get("host"))
+        elif pending.unlock_only:
+            data["request_unavailable"] = "To send a request, open the specific edit first, such as Add time. Unlock to edit has no specific change to approve."
+        elif not (pending.dry or pending.plain or pending.uninstall) and (data["supervisor"] or self._online_peer()):
+            method = "your challenge or a supervisor code" if data["supervisor"] else "your challenge"
+            data["request_unavailable"] = f"This change uses {method}. Online requests are available for Add time and supported settings or rule edits."
         data["mode"] = mode
         with self._lock:
             if self._open is not pending:        # replaced while we were working

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.99.2 - 2026-12-20
+
+- Lockdown opens maximized when launched or reopened from the taskbar, tray, or a notification.
+- Send request now opens online supervisor setup directly when the desktop has only been paired for codes.
+- Blocking Overview shows all rule chips and gives longer rule lists more room.
+- Firefox Split View detects the unfocused pane even with many inactive tabs. It counts toward site limits and can trigger a configured Minimize rule.
 
 ## 0.99.1 - 2026-12-19
 - In-app Windows notifications show only the rounded cards. The desktop stays visible around and between them.

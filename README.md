@@ -166,14 +166,24 @@ See [PLAN.md](PLAN.md) for the full plan and later phases.
 
 ### Firefox split-view limits
 
+Both visible panes spend quota, even when the safe pane has focus. Hidden
+tabs do not spend quota. If a visible pane matches a rule set to **Minimize**,
+Lockdown can minimize the browser window after a fresh check. Close and Back
+shortcuts still require the matching pane to have focus.
+
 ```mermaid
 flowchart TD
     WindowSample[Sample a visible Firefox window]
     SplitCount[Charge limits for both readable sites]
     FocusedCount[Charge limits for the selected site if known]
     NextSample[Wait for the next desktop sample]
-    WindowSample -->|Two on-screen documents are side by side in the tab panel| SplitCount
+    CheckWindow[Recheck the pane, window and block]
+    Minimized[Browser window minimized]
+    WindowSample -->|Two on-screen documents are side by side after filtering hidden panels| SplitCount
     WindowSample -->|No visible split or accessibility read failed| FocusedCount
+    SplitCount -->|A visible pane matches a Minimize rule| CheckWindow
+    CheckWindow -->|Same pane and block confirmed| Minimized
+    CheckWindow -->|Pane or rule changed| NextSample
     SplitCount -->|Record the focused site in Screen Time| NextSample
     FocusedCount -->|Record the focused site in Screen Time| NextSample
     NextSample -->|Firefox window still visible| WindowSample

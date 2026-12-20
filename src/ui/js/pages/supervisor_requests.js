@@ -307,6 +307,7 @@ export function wireRequests(root) {
       }
       if (opts?.request_id) wanted = opts.request_id;
       paint();
+      if (opts?.setup) openPairing(false, refresh);
     },
   };
 }

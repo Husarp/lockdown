@@ -374,6 +374,79 @@ def test_blocked_uia_returns_on_deadline_and_drops_abandoned_result(desktop, mon
     assert obs.url == OTHER
 
 
+def test_slow_initial_discovery_keeps_controls_but_reads_live_address_next_time(desktop, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    call = desktop.control_from_handle
+
+    def blocked(hwnd):
+        entered.set()
+        release.wait(3)
+        return call(hwnd)
+
+    monkeypatch.setattr(browser_url.auto, "ControlFromHandle", blocked)
+    monkeypatch.setattr(browser_url, "_READ_TIMEOUT", 0.05)
+    try:
+        assert desktop.read().failure_reason == "uia-timeout" and entered.is_set()
+    finally:
+        release.set()
+    with desktop.reader._probe._condition:
+        request = desktop.reader._probe._request
+    if request is not None:
+        assert request.done.wait(1)
+    desktop.bar.value = OTHER
+    assert desktop.read(.5).url == OTHER
+    assert len(desktop.calls) == 1
+
+
+def test_firefox_split_observation_survives_a_slow_selected_address_bar(desktop, monkeypatch, tmp_path):
+    desktop.title = "Work — Mozilla Firefox"
+    desktop.exe = "firefox.exe"
+    desktop.file = tmp_path / desktop.exe
+    desktop.file.touch()
+    desktop.root.ClassName = "MozillaWindowClass"
+    desktop.bar.ControlTypeName = "ComboBoxControl"
+    desktop.bar.AutomationId = "urlbar-input"
+    desktop.reader = tab_reader.TabReader(include_split=True)
+    work = Node("DocumentControl", value=OTHER)
+    video = Node("DocumentControl", value=YT)
+    work.BoundingRectangle = SimpleNamespace(left=0, right=400, top=100, bottom=600)
+    video.BoundingRectangle = SimpleNamespace(left=405, right=800, top=100, bottom=600)
+    panels = Node("PaneControl", "tabbrowser-tabpanels", children=[work, video])
+    desktop.root.set_children(desktop.strip, desktop.bar, panels)
+    entered, release = threading.Event(), threading.Event()
+
+    def blocked_value():
+        entered.set()
+        release.wait(3)
+        return SimpleNamespace(Value=OTHER)
+
+    monkeypatch.setattr(desktop.bar, "GetValuePattern", blocked_value)
+    monkeypatch.setattr(browser_url, "_READ_TIMEOUT", 0.15)
+    try:
+        observation = desktop.read()
+        assert entered.is_set() and observation.failure_reason == "uia-timeout"
+        assert observation.split_urls == (OTHER, YT)
+        assert not observation.host and not observation.actionable
+    finally:
+        release.set()
+
+
+def test_firefox_legacy_proxy_uses_raw_children_when_the_visible_query_misses_a_pane(monkeypatch):
+    work = Node("DocumentControl", value=OTHER)
+    video = Node("DocumentControl", value=YT)
+    work.BoundingRectangle = SimpleNamespace(left=0, right=400, top=0, bottom=600)
+    video.BoundingRectangle = SimpleNamespace(left=405, right=800, top=0, bottom=600)
+    left = Node("PaneControl", "tabpanel-work", children=[work])
+    right = Node("PaneControl", "tabpanel-video", children=[video])
+    left.BoundingRectangle = work.BoundingRectangle
+    right.BoundingRectangle = video.BoundingRectangle
+    panels = Node("PaneControl", "tabbrowser-tabpanels", children=[left, right])
+    panels.BoundingRectangle = SimpleNamespace(left=0, right=800)
+    monkeypatch.setattr(browser_url, "_visible_panel_children",
+                        lambda _panels, raw=False: [left, right] if raw else [right])
+    assert browser_url._firefox_split_urls(panels) == ((OTHER, YT), (left, right))
+
+
 def test_observations_plain_and_available_across_threads(desktop):
     obs = desktop.read()
     reader = tab_reader.TabReader()

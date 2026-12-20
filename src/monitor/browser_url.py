@@ -17,6 +17,7 @@ from monitor.browser_catalog import BROWSERS, BrowserIdentity, identify
 SEARCH_DEPTH = 10
 _MAX_CONTROLS = 160
 _MAX_SPLIT_CONTROLS = 64
+_MAX_SPLIT_SIBLINGS = 256
 _MAX_WINDOWS = 64
 _READ_TIMEOUT = 0.3
 _EDITS = {"EditControl", "ComboBoxControl"}
@@ -77,48 +78,123 @@ def _chrome(window, include_split=False):
             continue
         nav = nav or aid in _NAV_IDS or cls in {"navigationtoolbar", "locationbarview", "omniboxcontainer"}
         yield control, kind, aid, cls, nav
-        if depth < SEARCH_DEPTH and kind not in {"EditControl", "TabItemControl", "HyperlinkControl"}:
+        # Firefox puts many inactive popup menus before the tab panels. Their
+        # children can fill the probe budget without supplying a browser address.
+        if (depth < SEARCH_DEPTH and kind not in {"EditControl", "TabItemControl", "HyperlinkControl"}
+                and not (include_split and kind == "MenuControl")):
             child = control.GetFirstChildControl()
             while child is not None and visited + len(pending) < _MAX_CONTROLS:
                 pending.append((child, depth + 1, nav))
                 child = child.GetNextSiblingControl()
 
 
-def _firefox_split_urls(panels):
+def _visible_panel_children(panels, *, raw=False):
+    """Keep inactive Firefox tabs out of the budget before walking either pane."""
+    element = None if raw else getattr(panels, "Element", None)
+    if element is not None:
+        try:
+            from uiautomation.uiautomation import _AutomationClient
+
+            client = _AutomationClient.instance().IUIAutomation
+            visible = client.CreatePropertyCondition(auto.PropertyId.IsOffscreenProperty, False)
+            children = element.FindAll(2, visible)   # TreeScope_Children
+            if children.Length:
+                return [auto.Control.CreateControlFromElement(children.GetElement(i))
+                        for i in range(min(children.Length, _MAX_SPLIT_CONTROLS))]
+        except Exception:
+            pass
+    result = []
+    child = panels.GetFirstChildControl()
+    for _ in range(_MAX_SPLIT_SIBLINGS):
+        if child is None or len(result) >= _MAX_SPLIT_CONTROLS:
+            break
+        if not child.IsOffscreen:
+            result.append(child)
+        child = child.GetNextSiblingControl()
+    return result
+
+
+def _find_firefox_panels(window):
+    """Firefox normally exposes its tab panel container directly under the window."""
+    element = getattr(window, "Element", None)
+    if element is not None:
+        try:
+            from uiautomation.uiautomation import _AutomationClient
+
+            client = _AutomationClient.instance().IUIAutomation
+            known_id = client.CreatePropertyCondition(auto.PropertyId.AutomationIdProperty, _FIREFOX_PANELS)
+            direct = element.FindFirst(2, known_id)   # TreeScope_Children
+            if direct:
+                return auto.Control.CreateControlFromElement(direct)
+        except Exception:
+            pass
+    return next((control for control, _kind, aid, _cls, _nav in _chrome(window, True)
+                 if aid == _FIREFOX_PANELS), None)
+
+
+def _document_url(doc):
+    for pattern_name in ("GetValuePattern", "GetLegacyIAccessiblePattern"):
+        try:
+            pattern = getattr(doc, pattern_name)()
+            value = pattern.Value if pattern is not None else None
+        except Exception:
+            continue
+        url, host = classify_address(value)
+        if url:
+            return url if host and url.lower().startswith(("http://", "https://")) else None
+    return None
+
+
+def _firefox_split_urls(panels, known_panes=()):
     """Read browser-supplied URLs from two side-by-side top-level documents."""
-    pending = deque([panels])
+    if panels.IsOffscreen:
+        return (), ()
+    # Keep the two pane containers, not URLs or child documents. This avoids
+    # repeatedly walking a large legacy tab deck and still reads each new page.
+    panes = known_panes if all(not pane.IsOffscreen for pane in known_panes) else ()
+    children = panes or _visible_panel_children(panels)
+    urls, verified = _urls_from_panes(children)
+    if not urls and not verified:
+        # The MSAA bridge can flatten or omit a visible panel in FindAll.
+        # A browser tabpanel occupying only part of its deck warrants a raw
+        # walk. Avoid that slower pass for normal single-tab browsing.
+        for child in children:
+            if child is None or not _key(child, "AutomationId").startswith("tabpanel-"):
+                continue
+            width = panels.BoundingRectangle.right - panels.BoundingRectangle.left
+            rect = child.BoundingRectangle
+            if 0 < rect.right - rect.left < width * 0.9:
+                return _urls_from_panes(_visible_panel_children(panels, raw=True))
+    return urls, verified
+
+
+def _urls_from_panes(children):
+    pending = deque((pane, pane) for pane in children if pane is not None)
     documents = []
     visited = 0
     while pending:
-        control = pending.popleft()
+        pane, control = pending.popleft()
         visited += 1
         if control.IsOffscreen:
             continue
         if control.ControlTypeName == "DocumentControl":
             rect = control.BoundingRectangle
             if rect.left < rect.right and rect.top < rect.bottom:
-                documents.append((control, rect))
+                documents.append((control, rect, pane))
             continue   # Never inspect anything inside a web page, including frames.
         child = control.GetFirstChildControl()
         while child is not None and visited + len(pending) < _MAX_SPLIT_CONTROLS:
-            pending.append(child)
+            pending.append((pane, child))
             child = child.GetNextSiblingControl()
     if len(documents) != 2:
-        return ()
-    (left, a), (right, b) = sorted(documents, key=lambda doc: doc[1].left)
+        return (), ()
+    (left, a, left_pane), (right, b, right_pane) = sorted(documents, key=lambda doc: doc[1].left)
     if a.right > b.left or min(a.bottom, b.bottom) <= max(a.top, b.top):
-        return ()
-    urls = []
-    for doc in (left, right):
-        try:
-            pattern = doc.GetValuePattern()
-            value = pattern.Value if pattern is not None else None
-        except Exception:
-            continue   # A pane can deny its address while the other still exposes a usable URL.
-        url, host = classify_address(value)
-        if host and url.lower().startswith(("http://", "https://")):
-            urls.append(url)
-    return tuple(urls)
+        return (), ()
+    verified_panes = ()
+    if left_pane is not right_pane and left_pane is not left and right_pane is not right:
+        verified_panes = (left_pane, right_pane)
+    return tuple(url for doc in (left, right) if (url := _document_url(doc))), verified_panes
 
 
 def _stage(kind, aid, cls, nav, family):
@@ -196,25 +272,34 @@ class _WindowControls:
         self.bar = None
         self.stage = "chrome"
         self.panels = None
+        self.split_panes = ()
 
 
 class _Probe:
     def __init__(self):
         self.windows = OrderedDict()
 
-    def read(self, hwnd, generation, browser, title, sample=True, rebuild=False, include_split=False):
+    def read(self, hwnd, generation, browser, title, sample=True, rebuild=False, include_split=False, report_split=None):
         include_split = include_split and browser.family == "mozilla"
-        read = self._read_address(hwnd, generation, browser, title, sample, rebuild, include_split)
-        state = self.windows[hwnd]
-        if include_split and state.panels is not None:
+        state = self._window(hwnd, generation, rebuild and not include_split)
+        urls = ()
+        if include_split:
             try:
-                return replace(read, split_urls=_firefox_split_urls(state.panels))
+                if state.panels is None:
+                    state.panels = _find_firefox_panels(auto.ControlFromHandle(hwnd))
+                if state.panels is not None:
+                    urls, state.split_panes = _firefox_split_urls(state.panels, state.split_panes)
             except Exception:
                 # Reacquire chrome on the next tick if Firefox replaced its pane tree.
+                state.panels = None
+                state.split_panes = ()
                 state.title = ""
-        return read
+            if urls and report_split is not None:
+                report_split(urls)
+        read = self._read_address(hwnd, browser, title, sample, state, include_split, bool(urls))
+        return replace(read, split_urls=urls) if urls else read
 
-    def _read_address(self, hwnd, generation, browser, title, sample, rebuild, include_split):
+    def _window(self, hwnd, generation, rebuild):
         state = self.windows.get(hwnd) or _WindowControls()
         if state.generation != generation or rebuild:
             state = _WindowControls()
@@ -223,36 +308,44 @@ class _Probe:
         self.windows.move_to_end(hwnd)
         if len(self.windows) > _MAX_WINDOWS:
             self.windows.popitem(last=False)
+        return state
 
+    def _read_address(self, hwnd, browser, title, sample, state, include_split, split_visible):
         # A cached strip gives us a same-title switch signal even between address
         # samples. If a proxy was invalidated, reacquire chrome in this call.
         try:
-            item, token = _selected(state.strips)
+            # Firefox's legacy provider can make a scan of all selected tab
+            # items slower than the entire sampling window. With visible pane
+            # URLs already known, sample the live address without that scan.
+            _item, token = (None, None) if split_visible else _selected(state.strips)
             changed = not title or title != state.title or token != state.tab_token
-            if not sample and not changed:
+            if not split_visible and not sample and not changed:
                 return ChromeRead(tab_token=token, window_class=state.window_class, sampled=False)
-            if state.bar is not None and not changed:
+            if state.bar is not None and (split_visible or not changed):
                 url, host, reason = _address(state.bar, state.stage)
                 if url or reason == "address-edit":
+                    state.title, state.tab_token = title, token
                     return ChromeRead(url, host, token, state.window_class, state.stage, reason)
         except Exception:
             pass
 
         try:
-            return self._discover(hwnd, browser, title, state, include_split)
+            return self._discover(hwnd, browser, title, state, include_split, split_visible)
         except Exception as exc:
             state.bar = None
             state.strips = []
             state.tab_token = None
             state.panels = None
+            state.split_panes = ()
             return ChromeRead(window_class=state.window_class, stage="chrome", reason=_automation_error(exc))
 
-    def _discover(self, hwnd, browser, title, state, include_split):
+    def _discover(self, hwnd, browser, title, state, include_split, split_visible):
         state.title = title
         state.bar = None
-        state.panels = None
         window = auto.ControlFromHandle(hwnd)
         if window is None:
+            state.panels = None
+            state.split_panes = ()
             return ChromeRead(reason="window-unavailable")
         state.window_class = _window_class(window)
         candidates = {stage: [] for stage in ("fast-selector", "address-id", "navigation-value")}
@@ -260,7 +353,8 @@ class _Probe:
         if callable(getattr(window, "GetFirstChildControl", None)):
             for control, kind, aid, cls, nav in _chrome(window, include_split):
                 if include_split and aid == _FIREFOX_PANELS:
-                    state.panels = control
+                    if state.panels is None:
+                        state.panels = control
                 if kind == "TabControl" or aid in _TAB_IDS or cls.endswith("tabstrip"):
                     state.strips.append(control)
                 stage = _stage(kind, aid, cls, nav, browser.family)
@@ -278,7 +372,7 @@ class _Probe:
                 candidates["fast-selector"].append(bar)
 
         try:
-            item, token = _selected(state.strips)
+            item, token = (None, None) if split_visible else _selected(state.strips)
         except Exception:
             item, token = None, None
             state.strips = []
@@ -352,7 +446,7 @@ class _Request:
     args: tuple
     done: threading.Event = field(default_factory=threading.Event)
     result: ChromeRead | None = None
-    abandoned: bool = False
+    split_urls: tuple[str, ...] = ()
 
 
 class _ProbeLane:
@@ -372,9 +466,7 @@ class _ProbeLane:
                 self._thread.start()
             self._condition.notify()
         if not request.done.wait(_READ_TIMEOUT):
-            with self._condition:
-                request.abandoned = True
-            return ChromeRead(stage="uia", reason="uia-timeout")
+            return ChromeRead(stage="uia", reason="uia-timeout", split_urls=request.split_urls)
         return request.result
 
     def _run(self):
@@ -401,12 +493,17 @@ class _ProbeLane:
                     return
                 request = self._request
             try:
-                result = getattr(probe, request.method)(*request.args)
+                if request.method == "read":
+                    result = probe.read(*request.args, report_split=lambda urls: setattr(request, "split_urls", urls))
+                else:
+                    result = getattr(probe, request.method)(*request.args)
             except Exception as exc:
                 result = ChromeRead(reason=_automation_error(exc))
             with self._condition:
-                if request.abandoned:
-                    probe.windows.clear()
+                # The caller never receives a late reading. Keep discovered
+                # controls for the next fresh read, which checks the window
+                # generation and selected tab again. Repeating cold discovery
+                # after every timeout can prevent Firefox panes ever being read.
                 request.result = result
                 self._request = None
                 request.done.set()

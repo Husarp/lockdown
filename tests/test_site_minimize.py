@@ -64,7 +64,8 @@ class Desktop:
         return TabObservation(hwnd, window.pid, role, 0, host=host, tab_token=(hwnd, window.selected),
                               url=f"https://{host}/" if host else None, title="Same title",
                               source="uia" if host else "unknown", actionable=bool(host),
-                              process_started_at=getattr(window, "started", None))
+                              process_started_at=getattr(window, "started", None),
+                              split_urls=getattr(window, "split_urls", ()))
 
 
 def site(way="minimize", target="example.org", *, until=None, disabled=False):
@@ -85,7 +86,7 @@ def scanner(tmp_path, monkeypatch):
 
     automation.UIAutomationInitializerInThread = COM
     monkeypatch.setitem(sys.modules, automation.__name__, automation)
-    monkeypatch.setattr(tab_reader, "TabReader", lambda: desktop)
+    monkeypatch.setattr(tab_reader, "TabReader", lambda **_: desktop)
     notes = []
     monkeypatch.setattr("resident.diag.note", lambda text, *, important: notes.append((text, important)))
     clock = SimpleNamespace(wall=lambda: 100.0)
@@ -136,6 +137,22 @@ def test_foreground_minimize_only_still_enforces(scanner):
     desktop.windows[1].selected = 0
     worker.tick()
     assert ("minimize", 1, 42) in desktop.events
+
+
+def test_blocked_unfocused_split_pane_minimizes_the_window_when_configured(scanner):
+    worker, desktop, _ = scanner
+    desktop.windows[1].split_urls = ("https://safe.org/", "https://video.example.org/")
+    worker.tick()
+    assert ("minimize", 1, 42) in desktop.events
+    assert not any(event[0] == "pause" and event[1] == 1 for event in desktop.events)
+
+
+def test_unfocused_split_pane_does_not_turn_close_tab_into_minimize(scanner):
+    worker, desktop, _ = scanner
+    desktop.windows[1].split_urls = ("https://safe.org/", "https://video.example.org/")
+    worker.hub.snapshot.block_list = [site("close"), site("minimize", "unrelated.test")]
+    worker.tick()
+    assert not desktop.windows[1].minimized
 
 
 def test_media_failure_still_enforces_and_native_refusal_is_reported(scanner, monkeypatch):

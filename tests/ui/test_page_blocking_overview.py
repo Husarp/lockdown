@@ -371,8 +371,7 @@ def test_removing_a_group_and_disabling_it(shell, page, harness):
     assert harness.db.list_groups()[0]["disabled"] == 1
     assert page.locator('.vl-row[data-t="drow"] .name b').all_inner_texts()[-1] == "Fun (group)"
     # members of a disabled group are loose rows with "→ Fun · disabled" on them
-    row(page, "Twitch").locator(".bo-rules").hover()
-    assert "→ Fun · disabled" in page.locator(".bo-rule-tip").inner_text()
+    assert "→ Fun · disabled" in row(page, "Twitch").locator(".bo-chips").inner_text()
     # edit it back on from the Disabled list: the Groups tab is asked to open that group
     option(page, "Fun (group)", "Edit").click()
     page.wait_for_selector('[data-tab="groups"][aria-selected="true"]')
@@ -745,36 +744,56 @@ def test_no_console_errors_in_any_theme_and_a_narrow_window(shell, page, harness
     assert page.locator(".bo-row").count() > 3
 
 
-@pytest.mark.parametrize("width", [1280, 800])
-def test_rule_summary_and_full_list_keep_fixed_rows(shell, page, width):
+def test_rules_fit_the_card_and_wrap_when_the_window_shrinks(shell, page):
+    short = [
+        {"t": "Blocked now", "k": "danger", "r": "permanent"},
+        {"t": "5 minutes allowed", "k": "allowance", "r": "allowance"},
+    ]
+    long_label = "Daily limit · " + "long description " * 15 + "ending"
+    many = short + [
+        {"t": long_label, "k": "ok", "r": "scheduled"},
+        {"t": "Extra limit", "k": "warn", "r": "time_limit"},
+    ]
+
     def multi_rules(route):
         reply = route.fetch().json()
-        reply["data"]["entries"][0]["chips"] = [
-            {"t": "Later daily limit " + "long description " * 15, "k": "ok", "r": "time_limit"},
-            {"t": "Blocked now", "k": "danger", "r": "permanent"},
-            {"t": "5 minutes allowed", "k": "allowance", "r": "allowance"},
-        ]
+        entries = reply["data"]["entries"]
+        next(e for e in entries if e["name"] == "Discord")["chips"] = many
+        next(e for e in entries if e["name"] == "Steam")["chips"] = short
+        group = next(e for e in entries if e["name"] == "Fun")
+        next(m for m in group["members"] if m["name"] == "Twitch")["chips"] = many
         route.fulfill(json=reply)
 
     page.route("**/rpc/blocking_overview_get", multi_rules)
-    open_page(shell, page, width=width, height=800)
-    button = row(page, "Discord").locator(".bo-rules")
-    assert button.inner_text().splitlines() == ["Blocked now", "+2 more"]
-    button.hover()
-    tip = page.locator(".bo-rule-tip:popover-open")
-    assert tip.locator(".bchip").count() == 3
-    assert "long description " * 15 in tip.inner_text()
-    button.click()                        # clicking the hovered summary keeps it open
-    assert tip.is_visible()
-    page.keyboard.press("Escape")
-    assert page.locator(".bo-rule-tip").count() == 0
-    page.locator('[data-k="search"]').focus()
-    button.focus()
-    assert tip.is_visible()                # keyboard focus reveals the same full list
-    page.keyboard.press("Tab")
-    assert page.locator(".bo-rule-tip").count() == 0
-    assert page.eval_on_selector_all(LIVE, "ns => new Set(ns.map(n => n.getBoundingClientRect().height)).size") == 1
-    assert button.evaluate("b => b.scrollWidth <= b.clientWidth")
+    open_page(shell, page, width=1280, height=800)
+    two = row(page, "Steam").locator(".bo-chips")
+    four = row(page, "Discord").locator(".bo-chips")
+    member = row(page, "Twitch").locator(".bo-chips")
+    assert two.locator(".bchip span").all_inner_texts() == [c["t"] for c in short]
+    assert four.bounding_box()["width"] > two.bounding_box()["width"]
+    assert two.evaluate("e => new Set([...e.children].map(c => c.getBoundingClientRect().top)).size") == 1
+
+    # Resize the same list. Long wording and the following card must remain visible and separate.
+    for width in (1280, 800, 640):
+        page.set_viewport_size({"width": width, "height": 800})
+        for chips in (four, member):
+            assert chips.locator(".bchip span").all_inner_texts() == [c["t"] for c in many]
+            assert chips.evaluate("""e => {
+                const right = e.getBoundingClientRect().right;
+                const bottom = e.closest('.bo-row').getBoundingClientRect().bottom;
+                return [...e.children].every(c => c.getBoundingClientRect().right <= right + 1 &&
+                    c.getBoundingClientRect().bottom < bottom && c.scrollWidth <= c.clientWidth);
+            }""")
+        wait_for(page, f"""(() => {{
+            const rows = ({BY_PLACE})([...document.querySelectorAll('{LIVE}')]);
+            return rows.every((r, i) => !i ||
+                rows[i - 1].getBoundingClientRect().bottom <= r.getBoundingClientRect().top + 1);
+        }})()""")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert page.locator("#bo-list").evaluate("e => e.scrollWidth <= e.clientWidth")
+
+    row(page, "Twitch").locator(".name b").click()
+    page.wait_for_selector('[data-tab="add"][aria-selected="true"]')
 
 
 @pytest.mark.parametrize("name", ["Discord", "X", "Fun", "Twitch"])

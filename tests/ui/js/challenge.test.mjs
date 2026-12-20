@@ -63,13 +63,13 @@ test("guarded passes plain answers through", async () => {
   assert.equal(await guarded(Promise.resolve("text")), "text");
 });
 
-async function mockSupervisorChallenge({ request = false } = {}) {
+async function mockSupervisorChallenge({ request = false, peer = "Morgan", unavailable = "" } = {}) {
   const { readFileSync } = await import("node:fs");
   const { runInNewContext } = await import("node:vm");
   const source = readFileSync(new URL("../../../src/ui/js/challenge.js", import.meta.url), "utf8");
   const runSource = source.slice(source.indexOf("function run("), source.lastIndexOf("// ---------------------------------------------------------------- wiring"));
-  const events = new Map(), calls = [], buttons = [];
-  let composer, sentToast = 0;
+  const events = new Map(), calls = [], buttons = [], pushes = [];
+  let composer, setupDialog, sentToast = 0;
   const build = () => ({
     dataset: {},
     addEventListener(type, handler) { this[type] = handler; },
@@ -113,10 +113,17 @@ async function mockSupervisorChallenge({ request = false } = {}) {
     performance, cancelAnimationFrame() {},
     BLOCKED_INPUT: new Set(["insertFromPaste", "insertFromPasteAsQuotation", "insertFromDrop", "insertFromYank"]),
     document: { createElement: build },
-    openDialog: ({ onClose }) => ({ el: dlg, body, close: onClose }),
-    ld: { call: async (method, ...args) => {
+    openDialog: (opts) => {
+      if (opts.key !== "supervisor-request-setup") return { el: dlg, body, close: opts.onClose };
+      let close;
+      const done = new Promise((resolve) => { close = resolve; });
+      setupDialog = { opts, done, close };
+      return setupDialog;
+    },
+    ld: { push: (batch) => pushes.push(batch), call: async (method, ...args) => {
       if (method === "challenge_begin") return {
-        mode: "closed", supervisor: true, request, request_changes: ["Exact change"], request_peer: "Morgan",
+        mode: "closed", supervisor: true, request, request_changes: ["Exact change"], request_peer: peer,
+        request_unavailable: unavailable,
       };
       calls.push([method, ...args]);
       return { passed: true, result: "saved" };
@@ -124,7 +131,8 @@ async function mockSupervisorChallenge({ request = false } = {}) {
   });
   const result = run({ ticket: "ticket" });
   await new Promise((resolve) => setImmediate(resolve));
-  return { buttons, calls, capture, err, field, result, unrelated, composer: () => composer, sentToast: () => sentToast };
+  return { buttons, calls, capture, err, field, result, unrelated, body, pushes, composer: () => composer,
+    setupDialog: () => setupDialog, sentToast: () => sentToast };
 }
 
 test("the dialog exempts the live supervisor field from paste protection and validates on explicit submit", async () => {
@@ -177,4 +185,25 @@ test("sending an online request only queues the exact change and closes as cance
   assert.equal(await run.result, CANCELLED);
   assert.deepEqual(run.calls, [["supervisor_request_send", "ticket", "A note"]]);
   assert.equal(run.sentToast(), 1);
+});
+
+test("Send request on an unpaired PC explains setup and opens Use an invitation", async () => {
+  const run = await mockSupervisorChallenge({ request: true, peer: "" });
+  assert.ok(run.buttons.find((button) => button.innerHTML === "Supervisor code"));
+  run.buttons.find((button) => button.innerHTML === "Send request").click();
+  const setup = run.setupDialog();
+  assert.match(setup.opts.body, /Create invitation/);
+  assert.equal(run.composer(), undefined);
+  setup.close(true);
+  assert.equal(await run.result, CANCELLED);
+  await new Promise(setImmediate);
+  assert.deepEqual(run.calls, [["challenge_cancel", "ticket"]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(run.pushes)), [[["show_page",
+    { page: "notifications", tab: "requests", direction: "outgoing", setup: true }]]]);
+});
+
+test("an edit without online approval explains the missing button", async () => {
+  const run = await mockSupervisorChallenge({ unavailable: "Open the specific edit first." });
+  assert.match(run.body.innerHTML, /Open the specific edit first\./);
+  assert.ok(!run.buttons.some((button) => button.innerHTML === "Send request"));
 });

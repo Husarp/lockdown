@@ -230,7 +230,7 @@ def test_windows_hooks_tell_the_publisher_when_shown_or_hidden():
 
         def show(self): self.calls.append("show")
         def hide(self): self.calls.append("hide")
-        def restore(self): self.calls.append("restore")
+        def maximize(self): self.calls.append("maximize")
 
     pub, fake, clock = make(visible=False)
     w = windows.Windows(main=Win(), publisher=pub)
@@ -238,7 +238,7 @@ def test_windows_hooks_tell_the_publisher_when_shown_or_hidden():
     windows.show_main(w)
     assert pub._visible is False and w.main.calls == []      # (its page has not said it works yet: not shown)
     windows.page_ready(w, "main")                            # ... and now it has: shown at once
-    assert w.main.calls == ["show", "restore"]
+    assert w.main.calls == ["show", "maximize"]
     assert pub._visible is True
     assert windows.close_means_hide(w) is False
     assert pub._visible is False

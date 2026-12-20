@@ -9,10 +9,13 @@ The challenge can offer **Send request** for Add time, app and site rule edits,
 emergency unlock settings, and turning off the challenge or its protection.
 The action is fixed before the comment window opens. Online approval only
 authorizes that action and opens no general edit window.
+On an unpaired PC, **Send request** opens setup and links directly to the
+invitation. Supervisor codes use a separate pairing.
 
 ```mermaid
 flowchart TD
     Challenge["Challenge for a particular action"]
+    Pair["Online supervisor setup"]
     Composer["Review the fixed change and add an optional comment"]
     Outbox["Saved in local outbox"]
     Inbox["Pending in the supervisor inbox"]
@@ -22,7 +25,9 @@ flowchart TD
     Stale["Original action changed or could not be applied"]
     Applied["The exact action is applied once"]
 
-    Challenge -->|"Send request"| Composer
+    Challenge -->|"Send request on a paired PC"| Composer
+    Challenge -->|"Send request before online pairing"| Pair
+    Pair -->|"Use the supervisor's invitation and reopen the edit"| Challenge
     Composer -->|"Cancel"| Challenge
     Composer -->|"Send and save locally"| Outbox
     Outbox -->|"Relay offline"| Outbox

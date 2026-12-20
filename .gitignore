@@ -12,10 +12,8 @@ build/
 # Private notes and plans. Put new ones in notes/ and they are ignored automatically.
 notes/
 
-# Design working material: screenshots and conversation exports, 5.8 MB and the largest part of this
-# repository. DESIGN.md is kept below - it is written documentation, not working material.
-design/*
-!design/DESIGN.md
+# Design briefs, screenshots and working material.
+design/
 *.dc.html
 *.zip
 

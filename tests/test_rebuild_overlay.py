@@ -985,7 +985,7 @@ class FakePub:
 
 
 def test_a_challenge_asked_for_by_the_tray_opens_on_the_cover_while_it_is_up(env):
-    main = SimpleNamespace(shown=0, show=lambda: None, restore=lambda: None)
+    main = SimpleNamespace(shown=0, show=lambda: None, maximize=lambda: None)
     win = windows.Windows(main=main, publisher=FakePub(), overlay_ctl=env.overlay, overlay_publisher=FakePub())
     windows.page_ready(win, "main")
     up(env)
@@ -994,7 +994,7 @@ def test_a_challenge_asked_for_by_the_tray_opens_on_the_cover_while_it_is_up(env
     assert win.publisher.sent == []                                                      # not in the main window behind it
     env.overlay.close("sleep")
     shown = []
-    win.main = SimpleNamespace(show=lambda: shown.append(1), restore=lambda: None)
+    win.main = SimpleNamespace(show=lambda: shown.append(1), maximize=lambda: None)
     windows.open_challenge(win, {"needs_challenge": True, "ticket": "U"})
     assert win.publisher.sent == [("challenge_open", {"needs_challenge": True, "ticket": "U"})] and shown == [1]
 

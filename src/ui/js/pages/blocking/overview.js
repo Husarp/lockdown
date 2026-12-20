@@ -3,7 +3,7 @@
 // itself (the order comes from Python), only filters and searches what it got, and paints it.
 //
 // One virtual list (vlist) holds every row - a loose item, a group's header, one of its members, the "Disabled (N)"
-// heading and its rows - all the same fixed height, so 200 items cost about 30 DOM rows. A reload (a push, a draft change,
+// heading and its rows. Rows can grow as their Rules wrap, and 200 items still cost about 30 DOM rows. A reload (a push, a draft change,
 // every 30 s) replaces the rows with keyed reuse: nodes keep their place and only the text that changed is written.
 // Countdowns ("Unlocked · 12m left") tick locally from their end time.
 //
@@ -107,12 +107,6 @@ export function chipsHtml(chips) {
   return chips.map((c) => `<span class="bchip ${CHIP_CLASS[c.k] || "k-grey"}">${ic(CHIP_ICON[c.r] || "clock")}<span>${esc(c.t)}</span></span>`).join("");
 }
 
-/** Prefer blocking / nearly exhausted rules; retain the server's order within each state. */
-export function primaryChip(chips) {
-  const rank = { blocked: 0, danger: 0, soon: 1, warn: 1, allowance: 2, allowed: 3, ok: 3, neutral: 4 };
-  return chips.reduce((best, c) => !best || (rank[c.state || c.k] ?? 4) < (rank[best.state || best.k] ?? 4) ? c : best, null);
-}
-
 // ---------------------------------------------------------------- state
 
 let tab = null, root = null, list = null, vl = null;
@@ -126,33 +120,27 @@ const trustedNow = () => clock.base + (performance.now() - clock.at);
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
 
 const STYLE = `<style>
-.bo { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; min-height: 0; }
+.bo { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; min-height: 0; min-width: 0; }
+.bo .list-card { container-type: inline-size; min-width: 0; }
+#bo-list { overflow-anchor: none; }
 .bo .toolbar .search { width: min(260px, 100%); }
 .bo-h { padding-bottom: var(--sp-2); flex-wrap: wrap; }
 .bo-h h3 { flex: none; }
-.bo-grid { grid-template-columns: var(--app-icon) minmax(140px, 1.1fr) minmax(0, 2fr) calc(190px * var(--s)) calc(40px * var(--s)); }
+.bo-grid { --bo-name: minmax(calc(140px * var(--s)), 1.1fr); --bo-rules: minmax(0, 2fr); --bo-status: calc(190px * var(--s));
+  grid-template-columns: var(--app-icon) var(--bo-name) var(--bo-rules) var(--bo-status) calc(40px * var(--s)); }
+.bo-grid[data-many-rules] { --bo-name: minmax(calc(120px * var(--s)), .75fr); --bo-rules: minmax(0, 3fr); }
 .bo-head { display: grid; align-items: center; gap: var(--sp-3); height: calc(34px * var(--s)); padding: 0 var(--sp-4); background: var(--surface-2); border-bottom: 1px solid var(--line); }
-.bo-row { padding-right: var(--sp-3); }
+.bo-row { height: auto; min-height: var(--row-h); padding-block: var(--sp-1); padding-right: var(--sp-3); }
 .bo-row .name { gap: 1px; }
 .bo-nl { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .bo-nl b { min-width: 0; }
 .bo-type { flex: none; font-style: normal; font-weight: var(--fw-regular); }
 .bo-type[hidden] { display: none; }
-.bo-chips { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.bo-rules { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; padding: 2px; border: 0; background: transparent; color: var(--text); cursor: pointer; text-align: left; }
-.bo-rules .bchip { min-width: 0; }
-.bo-more { flex: none; font-size: var(--fs-sm); color: var(--text-2); }
-.bo-rule-tip { position: fixed; inset: auto; margin: 0; padding: var(--sp-3); max-width: min(440px, calc(100vw - 16px)); max-height: 60vh; overflow: auto;
-  border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow-card); }
-.bo-rule-tip .bchip { height: auto; min-height: calc(20px * var(--s)); white-space: normal; line-height: 1.4; padding-block: 4px; }
-.bo-rule-tip .bchip span { overflow: visible; overflow-wrap: anywhere; }
-.bo-rule-tip .bchip .ic { flex: none; }
-.bo-rule-tip .bchip + .bchip { margin-top: var(--sp-1); }
-.bo-rule-tip > div { display: grid; }
-.bchip { display: inline-flex; align-items: center; gap: 4px; height: calc(20px * var(--s)); max-width: 100%; padding: 0 var(--sp-2); border-radius: var(--r-pill);
-  background: var(--k-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1; white-space: nowrap; }
-.bchip .ic { color: var(--k); width: calc(12px * var(--s)); height: calc(12px * var(--s)); }
-.bchip span { overflow: hidden; text-overflow: ellipsis; }
+.bo-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.bchip { display: inline-flex; align-items: center; gap: 4px; min-height: calc(20px * var(--s)); max-width: 100%; padding: 2px var(--sp-2); border-radius: var(--r-pill);
+  background: var(--k-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.3; }
+.bchip .ic { flex: none; color: var(--k); width: calc(12px * var(--s)); height: calc(12px * var(--s)); }
+.bchip span { min-width: 0; overflow-wrap: anywhere; }
 .bo-st { min-width: 0; display: flex; }
 .bo-st .chip { max-width: 100%; }
 .bo-st .chip span { overflow: hidden; text-overflow: ellipsis; }
@@ -175,24 +163,27 @@ const STYLE = `<style>
 .bo-empty { flex: 1; display: grid; align-content: center; }
 .bo-empty[hidden] { display: none; }
 .bo-note { padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-sm); }
-@media (max-width: 1100px) { .bo-grid { grid-template-columns: var(--app-icon) minmax(120px, 1fr) minmax(0, 1.4fr) calc(140px * var(--s)) calc(40px * var(--s)); } }
-@media (max-width: 860px) { .bo-grid { grid-template-columns: var(--app-icon) minmax(0, 1fr) calc(130px * var(--s)) auto; } .bo-grid .bo-chips, .bo-head .h-chips { display: none; } }
-@media (max-width: 860px) {
-  .bo-row { grid-template-rows: 1fr 1fr; row-gap: 0; }
-  .bo-row > .name { grid-column: 2; grid-row: 1; align-self: end; }
-  .bo-row > .name > span { display: none; }
-  .bo-row > .bo-chips { display: flex; grid-column: 2; grid-row: 2; align-self: start; }
-  .bo-row > .bo-ic { grid-column: 1; grid-row: 1 / 3; }
-  .bo-row > .bo-st { grid-column: 3; grid-row: 1 / 3; }
-  .bo-row > .bo-acts { grid-column: 4; grid-row: 1 / 3; }
-  .bo-row[data-t="dhead"] > .name { grid-column: 1 / -1; grid-row: 1 / 3; align-self: center; }
+@container (max-width: 900px) {
+  .bo-grid { --bo-name: minmax(calc(120px * var(--s)), 1fr); --bo-rules: minmax(0, 1.4fr); --bo-status: calc(140px * var(--s)); }
 }
-@media (max-width: 620px) { .bo-more span { display: none; } }
+@container (max-width: 730px) {
+  .bo-grid { grid-template-columns: var(--app-icon) minmax(0, 1fr) minmax(0, calc(125px * var(--s))) auto; }
+  .bo-head .h-chips { display: none; }
+  .bo-row { row-gap: var(--sp-1); }
+  .bo-row > .name { grid-column: 2; grid-row: 1; }
+  .bo-row > .name > span { display: none; }
+  .bo-row > .bo-chips { grid-column: 2 / -1; grid-row: 2; }
+  .bo-row > .bo-chips:empty { display: none; }
+  .bo-row > .bo-ic { grid-column: 1; grid-row: 1; }
+  .bo-row > .bo-st { grid-column: 3; grid-row: 1; }
+  .bo-row > .bo-acts { grid-column: 4; grid-row: 1; }
+  .bo-row[data-t="dhead"] > .name { grid-column: 1 / -1; }
+}
 </style>`;
 
 const ROW_HTML = `<span class="bo-ic"><span class="aic"><img alt="" loading="lazy" decoding="async" draggable="false">${ic("layers", "bo-tile")}</span></span>
   <div class="name"><div class="bo-nl"><b class="ellip"></b><em class="chip chip-soft chip-xs bo-type" hidden></em></div><span class="ellip"></span></div>
-  <div class="bo-chips tags-col"><button type="button" class="bo-rules" data-act="rules"></button></div>
+  <div class="bo-chips"></div>
   <div class="bo-st"><span class="chip">${ic("ban")}<span></span></span></div>
   <div class="acts bo-acts"><button class="btn btn-sm" type="button" data-act="more" aria-label="More options" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
 
@@ -202,7 +193,7 @@ function createRow() {
   const node = el(`<div class="row bo-row bo-grid">${ROW_HTML}</div>`);
   node._refs = {
     ic: node.querySelector(".bo-ic"), img: node.querySelector("img"), use: node.querySelector(".bo-tile use"),
-    b: node.querySelector(".name b"), type: node.querySelector(".bo-type"), sub: node.querySelector(".name > span"), chips: node.querySelector(".bo-rules"),
+    b: node.querySelector(".name b"), type: node.querySelector(".bo-type"), sub: node.querySelector(".name > span"), chips: node.querySelector(".bo-chips"),
     chip: node.querySelector(".bo-st .chip"), chipUse: node.querySelector(".bo-st .chip use"), chipText: node.querySelector(".bo-st .chip span"),
   };
   return node;
@@ -234,10 +225,8 @@ function setChips(node, chips) {
   const r = node._refs, sig = JSON.stringify(chips);
   if (node._chipSig !== sig) {
     node._chipSig = sig;
-    const primary = primaryChip(chips);
-    r.chips.innerHTML = primary ? chipsHtml([primary]) + (chips.length > 1 ? `<span class="bo-more">+${chips.length - 1}<span> more</span></span>` : "") : "";
-    r.chips.hidden = !primary;
-    r.chips.setAttribute("aria-label", primary ? `${primary.t}. Show all ${chips.length} rules` : "No rules");
+    r.chips.innerHTML = chipsHtml(chips);
+    node.toggleAttribute("data-many-rules", chips.length >= 3);
   }
 }
 
@@ -257,6 +246,7 @@ function renderRow(node, row) {
   if (row.k === "member") node.tabIndex = 0; else node.removeAttribute("tabindex");        // (a member line opens its item: Enter / Space too)
   const e = row.e;
   if (row.k === "dhead") {
+    setChips(node, []);
     setText(r.b, `Disabled (${row.n})`);
     setType(r, "");
     setText(r.sub, "Kept with their blockers, but nothing is enforced. Edit one to turn it back on.");
@@ -264,6 +254,7 @@ function renderRow(node, row) {
   }
   setIcon(r, e, row.k === "ghead" || (row.k === "drow" && e.t === "group"));
   if (row.k === "drow") {
+    setChips(node, []);
     setText(r.b, e.t === "group" ? `${e.name} (group)` : e.name);
     setType(r, e.t === "group" ? "" : e.type);
     setText(r.sub, "");
@@ -314,7 +305,6 @@ function editItemMenu(btn, e) {
 
 function rowMenu(btn, row) {
   if (row.k === "dhead") return;
-  closeRules();
   const e = row.e, group = row.k === "ghead" || e.t === "group";
   const edit = () => group ? tab.editGroup(e.id) : row.k === "item" && e.groups.length ? editItemMenu(btn, e) : tab.editItem(e.id);
   const items = [
@@ -340,34 +330,7 @@ function onClick(e) {
   if (!node || !node._row) return;
   const row = node._row, btn = e.target.closest("[data-act]");
   if (!btn) { if (row.k === "member") tab.editItem(row.e.id); return; }
-  if (btn.dataset.act === "rules") showRules(btn, row.e);
-  else if (btn.dataset.act === "more") rowMenu(btn, row);
-}
-
-// One top-layer popover: it escapes the virtual list's clipping and never changes row heights.
-let ruleTip = null, ruleAnchor = null, ruleTimer = 0;
-function closeRules() {
-  clearTimeout(ruleTimer);
-  if (ruleAnchor) ruleAnchor.removeAttribute("aria-describedby");
-  if (ruleTip) { ruleTip.remove(); ruleTip = null; }
-  ruleAnchor = null;
-}
-function showRules(btn, entry) {
-  clearTimeout(ruleTimer);
-  if (!entry || !entry.chips || !entry.chips.length || ruleAnchor === btn) return;
-  closeRules();
-  ruleAnchor = btn;
-  ruleTip = el(`<div class="bo-rule-tip" popover="manual" role="tooltip" id="bo-rule-tip"><div>${chipsHtml(entry.chips)}</div></div>`);
-  root.append(ruleTip);
-  btn.setAttribute("aria-describedby", "bo-rule-tip");
-  const tip = ruleTip;
-  tip.addEventListener("toggle", () => { if (ruleTip === tip && !tip.matches(":popover-open")) closeRules(); });
-  tip.addEventListener("pointerenter", () => clearTimeout(ruleTimer));
-  tip.addEventListener("pointerleave", () => { if (document.activeElement !== btn) closeRules(); });
-  ruleTip.showPopover();
-  const rect = btn.getBoundingClientRect(), bounds = ruleTip.getBoundingClientRect();
-  ruleTip.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - bounds.width - 8))}px`;
-  ruleTip.style.top = `${rect.bottom + bounds.height + 8 < window.innerHeight ? rect.bottom + 4 : Math.max(8, rect.top - bounds.height - 4)}px`;
+  if (btn.dataset.act === "more") rowMenu(btn, row);
 }
 
 // ---------------------------------------------------------------- the toolbar
@@ -407,7 +370,6 @@ function showEmergency() {
 
 function applyView(keepScroll = true) {
   closeMenu();
-  closeRules();
   rows = flatten(data.entries, data.disabled, { q: query, filter });
   const none = data.counts.total === 0 && data.disabled.length === 0;
   els.empty.hidden = !none;
@@ -451,22 +413,8 @@ export function mount(host, t) {
   </div>`;
   for (const k of ["toolbar", "search", "count", "sort", "emergency", "title", "list", "nomatch", "empty", "card"]) els[k] = q(k);
   list = els.list;
-  vl = createVList(list, { rowVar: "--row-h", rows: [], key: (row) => row.key, create: createRow, render: renderRow });
-  document.addEventListener("pointerdown", (e) => {
-    if (ruleTip && !ruleTip.contains(e.target) && !ruleAnchor.contains(e.target)) closeRules();
-  });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeRules(); });
+  vl = createVList(list, { rowVar: "--row-h", measureRows: true, rows: [], key: (row) => row.key, create: createRow, render: renderRow });
   list.addEventListener("click", onClick);
-  for (const event of ["pointerover", "focusin"]) list.addEventListener(event, (e) => {
-    const btn = e.target.closest(".bo-rules");
-    if (btn) showRules(btn, btn.closest(".vl-row")._row.e);
-  });
-  list.addEventListener("focusout", (e) => { if (e.target.closest(".bo-rules")) closeRules(); });
-  list.addEventListener("pointerout", (e) => {
-    const btn = e.target.closest(".bo-rules");
-    if (btn && !btn.contains(e.relatedTarget) && document.activeElement !== btn && !(ruleTip && ruleTip.contains(e.relatedTarget))) ruleTimer = setTimeout(closeRules, 150);
-  });
-  list.addEventListener("scroll", closeRules, true);
   list.addEventListener("keydown", (e) => {
     const node = e.target.closest && e.target.closest('.vl-row[data-t="member"]');
     if (node && e.target === node && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tab.editItem(node._row.e.id); }
@@ -524,6 +472,5 @@ export function patch({ event, payload }) {
 
 export function hide() {
   closeMenu();
-  closeRules();
   clearTimeout(searchTimer);
 }

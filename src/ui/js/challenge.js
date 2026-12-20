@@ -235,7 +235,9 @@ function run(info) {
     if (closed) return null;
     dlg.querySelector(".dlg-h h2").textContent = title;
     supervisorInput = null;
-    body.innerHTML = (bare ? "" : changesHtml(begun.info || info)) + html;
+    const requestHint = begun.info?.request_unavailable;
+    body.innerHTML = (bare ? "" : changesHtml(begun.info || info)) + html
+      + (!bare && requestHint ? `<p class="small muted">${esc(requestHint)}</p>` : "");
     let foot = dlg.querySelector(".dlg-f");
     if (!foot) { foot = document.createElement("div"); foot.className = "dlg-f"; dlg.append(foot); }
     fillFoot(foot, buttons);
@@ -507,10 +509,14 @@ function run(info) {
   function showRequest() {
     if (closed || inflight || composer) return;
     const data = begun.info;
+    if (!data.request_peer) {
+      showRequestSetup();
+      return;
+    }
     composer = openRequestComposer({
       changes: data.request_changes || data.changes,
       host: data.request_host,
-      peer: data.request_peer || ld.call("supervisor_requests_get").then((requests) => requests.paired),
+      peer: data.request_peer,
       submit: async (comment) => {
         inflight = true;
         try {
@@ -529,6 +535,23 @@ function run(info) {
         handle.close();
         requestSentToast(sent.id);
       }
+    });
+  }
+
+  function showRequestSetup() {
+    composer = openDialog({
+      key: "supervisor-request-setup", title: "Set up online approvals", stack: true,
+      body: "<p>Ask your supervisor to open <b>Notifications → Requests</b> and choose <b>Create invitation</b>.</p>"
+        + "<p>Use their invitation here, then reopen the change to send it. This setup is separate from supervisor codes.</p>",
+      buttons: [{ label: "Back" }, { label: "Use an invitation", kind: "primary", value: true }],
+    });
+    if (!composer) return;
+    composer.done.then(async (setup) => {
+      composer = null;
+      if (!setup || closed) return;
+      handle.close();
+      await promise;
+      ld.push([["show_page", { page: "notifications", tab: "requests", direction: "outgoing", setup: true }]]);
     });
   }
 

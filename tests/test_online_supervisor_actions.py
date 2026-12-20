@@ -137,3 +137,25 @@ def test_manual_limit_reset_marks_earlier_approval_too_late(desktops):
     result = outgoing.get()["outgoing"][0]
     assert result["status"] == "late" and "limit reset" in result["reason"]
     assert extra_time(f"item:{site}", now[0], requester.db.usage_lookup(now[0])) == 0
+
+
+def test_unpaired_challenge_offers_request_setup_without_granting_time(tmp_path):
+    now = [NOW]
+    ctx, _, api = open_desktop(tmp_path / "unpaired.db", now, Bus())
+    antibypass.save(ctx.db, {**antibypass.settings(ctx.db), "phrase": True})
+    site = ctx.db.add_site("YouTube", ["youtube.com"], rules=[LIMIT])
+    ticket = data(api.blocking_add_time(site, 15))["ticket"]
+    info = data(api.challenge_begin(ticket))
+    assert info["request"] and info["request_peer"] == "" and info["request_host"] == "youtube.com"
+    reply = api.supervisor_request_send(ticket, "")
+    assert not reply["ok"] and "supervisor" in reply["error"]
+    assert extra_time(f"item:{site}", now[0], ctx.db.usage_lookup(now[0])) == 0
+    assert data(api.challenge_begin(ticket))["request"]
+
+
+def test_unlock_to_edit_points_to_a_specific_edit_for_online_approval(tmp_path):
+    ctx, _, api = open_desktop(tmp_path / "unpaired.db", [NOW], Bus())
+    antibypass.save(ctx.db, {**antibypass.settings(ctx.db), "phrase": True})
+    ticket = data(api.antibypass_unlock_to_edit())["ticket"]
+    info = data(api.challenge_begin(ticket))
+    assert not info.get("request") and "specific edit" in info["request_unavailable"]

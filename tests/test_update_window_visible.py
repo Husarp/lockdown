@@ -52,8 +52,8 @@ class FakeWindow:
     def hide(self):
         self.calls.append("hide")
 
-    def restore(self):
-        self.calls.append("restore")
+    def maximize(self):
+        self.calls.append("maximize")
 
 
 @pytest.fixture
@@ -162,3 +162,21 @@ def test_a_check_that_breaks_says_why(flow, monkeypatch):
     flow.join()
     assert flow.outcome["kind"] == "unreachable" and "(RuntimeError: disk full)" in flow.outcome["text"]
     assert flow.checking is False and flow.seq == 1
+
+
+def test_taskbar_reopen_maximizes_but_manual_restore_works_while_open(win):
+    shown(win)
+    assert win.main.calls == ["show", "maximize"]
+    win.main.calls.clear()
+
+    win.main.events.restored.fire()   # the owner clicks Restore Down
+    assert win.publisher.visible and win.main.calls == []
+
+    win.main.events.minimized.fire()
+    assert not win.publisher.visible
+    win.main.events.restored.fire()   # Windows returns from the taskbar in Normal state
+    assert win.publisher.visible and win.main.calls == ["maximize"]
+
+    win.main.events.maximized.fire()
+    win.main.events.restored.fire()   # Restore Down still works after reopening
+    assert win.main.calls == ["maximize"]

@@ -1,4 +1,4 @@
-"""Enforce Minimize for the selected tab of each ordinary browser window."""
+"""Enforce Minimize for selected tabs and verified visible split panes."""
 from contextlib import ExitStack
 from datetime import timedelta
 from urllib.parse import urlsplit
@@ -40,7 +40,7 @@ class SiteMinimizeWorker(Worker):
         # Keep each reader and its UIA controls on the worker thread.
         with ExitStack() as resources:
             resources.enter_context(uiautomation.UIAutomationInitializerInThread())
-            self._reader = TabReader()
+            self._reader = TabReader(include_split=True)
             self._resources = resources.pop_all()
 
     def teardown(self):
@@ -99,40 +99,55 @@ class SiteMinimizeWorker(Worker):
 
     def _read(self, hwnd, pid, exe, role):
         observation = self._reader.read(hwnd, exe, role=role, refresh=True)
-        if (observation.actionable and observation.source == "uia"
-                and (observation.hwnd, observation.pid) == (hwnd, pid)):
+        if (observation.hwnd, observation.pid) == (hwnd, pid):
             return observation
-        return None  # TabReader records nonforeground read failures.
+        return None
+
+    def _matching_tab(self, observation, ways):
+        if observation is None:
+            return None
+        if observation.actionable and observation.source == "uia":
+            host = _observed_host(observation)
+            if host and self._may_minimize(block_method.matching_sites(host, ways), observation.role):
+                return host, observation.url, observation.tab_token, False
+        for url in observation.split_urls:
+            host = urlsplit(url).hostname
+            # A second pane has no keyboard focus. Only a configured window action can target it here.
+            if host and host != _observed_host(observation) and self._may_minimize(
+                block_method.matching_sites(host, ways), "nonforeground"
+            ):
+                return host, url, None, True
+        return None
 
     def _check_window(self, hwnd, pid, exe, ways):
         role = self._role(hwnd)
         before = self._read(hwnd, pid, exe, role)
-        if before is None or not before.host:
+        target = self._matching_tab(before, ways)
+        if target is None:
             return
-        host = _observed_host(before)
-        hosts = block_method.matching_sites(host, ways)
-        if not self._may_minimize(hosts, role):
-            return
+        host, _url, _token, split = target
         win = self.hub.win
         if self.stop_event.is_set() or win.site_window_pid(hwnd) != pid or role != self._role(hwnd):
             return
+        action_role = "nonforeground" if split else role
         hosts = block_method.matching_sites(host, self._site_ways())
-        if not self._may_minimize(hosts, role):
+        if not self._may_minimize(hosts, action_role):
             return
-        try:
-            self.before_action(before, frozenset(hosts), "minimize")
-        except Exception as error:
-            self.hub.report(self.label, error)
+        if not split:
+            try:
+                self.before_action(before, frozenset(hosts), "minimize")
+            except Exception as error:
+                self.hub.report(self.label, error)
 
         if self.stop_event.is_set() or win.site_window_pid(hwnd) != pid or win.session_locked():
             return
         role = self._role(hwnd)
         after = self._read(hwnd, pid, exe, role)
+        current_ways = self._site_ways()
         if (after is None or after.process_started_at != before.process_started_at
-                or (before.host, before.tab_token, before.url) != (after.host, after.tab_token, after.url)):
+                or target != self._matching_tab(after, current_ways)):
             return
-        current = block_method.matching_sites(host, self._site_ways())
-        if self.stop_event.is_set() or role != self._role(hwnd) or not self._may_minimize(current, role):
+        if self.stop_event.is_set() or role != self._role(hwnd):
             return
         if not win.minimize_window(hwnd, pid) and win.site_window_pid(hwnd) == pid:
             self.hub.report(self.label, RuntimeError("Windows did not minimize the browser window"))
