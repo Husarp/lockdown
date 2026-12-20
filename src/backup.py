@@ -54,7 +54,8 @@ def _without_unlock(key: str, value: str) -> str:
     if key != "antibypass":
         return value
     try:
-        return json.dumps({**json.loads(value), "unlocked_until": None, "unlocked_by_supervisor": False})
+        return json.dumps({**json.loads(value), "unlocked_from": None, "unlocked_until": None,
+                           "unlocked_by_supervisor": False})
     except ValueError:
         return value
 
@@ -92,7 +93,7 @@ def _norm(key: str, value):
             d = json.loads(value)
             if key == "antibypass" and isinstance(d, dict):
                 d = antibypass.with_defaults(d)    # (as it is read: an older backup's own phrase is in use, ...)
-            for drop in ("unlocked_until", "unlocked_by_supervisor", "info", "update_now"):
+            for drop in ("unlocked_from", "unlocked_until", "unlocked_by_supervisor", "info", "update_now"):
                 d.pop(drop, None)
             return json.dumps(d, sort_keys=True)
         except ValueError:
@@ -281,7 +282,7 @@ def _restore(db, data: dict):
         if key not in RUNTIME_KEYS:
             if key == "modes.list" and value:
                 value = _mapped_modes(value, new_ids, new_groups, drop_missing=True)
-            db.set_setting(key, value)
+            db.set_setting(key, _without_unlock(key, value))
     if "emergency.tiers" not in settings:   # a backup from before emergency kinds: its single setting applies
         db.set_setting("emergency.tiers", "")
         for key in ("emergency.uses", "emergency.per", "emergency.minutes"):   # (not in it: it had the default)

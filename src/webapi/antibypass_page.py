@@ -79,7 +79,7 @@ def describe(cfg: dict) -> str:
     if cfg["hours"]:
         parts.append(f"only {hours_text(cfg)}")
     if antibypass.challenge_only(cfg):
-        parts.append("supervisor codes cannot turn the challenge off")
+        parts.append("complete the current challenge to change it")
     return "Loosening a block needs: " + " · ".join(parts) if parts else "Off - loosening a block needs nothing."
 
 
@@ -304,6 +304,9 @@ def _apply(ctx, fields: dict, expected=None) -> dict:
         if expected is not None and _challenge_request_state(old) != expected:
             raise ApiError("Anti-Bypass changed. Start the change again.")
         new = {**old, **fields}
+        if antibypass.challenge_only(old) and antibypass.changes_challenge(old, new, challenge_secrets.ready(ctx.db)):
+            if expected is not None or not antibypass.challenge_edit_open(old, ctx.now()):
+                raise ApiError("Complete the current challenge to change its settings.")
         if antibypass.challenge_only(new) and not antibypass.challenge_only(old):
             new["unlocked_from"] = new["unlocked_until"] = None
             new["unlocked_by_supervisor"] = False
@@ -318,8 +321,12 @@ def _challenge_request_state(cfg):
 
 
 def _check_challenge_request(ctx, action):
-    if _challenge_request_state(antibypass.settings(ctx.db)) != action["expected"]:
+    old = antibypass.settings(ctx.db)
+    if _challenge_request_state(old) != action["expected"]:
         raise ApiError("Anti-Bypass changed. Start the change again.")
+    if antibypass.challenge_only(old) and antibypass.changes_challenge(
+            old, {**old, **action["fields"]}, challenge_secrets.ready(ctx.db)):
+        raise ApiError("Complete the current challenge to change its settings.")
     return action
 
 
@@ -353,7 +360,8 @@ def antibypass_save(ctx, cfg, confirmed=False):
         return _page(ctx)
     if "length" in fields and "steps" not in fields and old["steps"] == challenges.default_steps(old["length"]):
         fields["steps"] = challenges.default_steps(fields["length"])   # (a page that knows only a length)
-    missing = challenges.secret_kinds_in(fields.get("steps", [])) - challenge_secrets.ready(ctx.db)
+    ready = challenge_secrets.ready(ctx.db)
+    missing = challenges.secret_kinds_in(fields.get("steps", [])) - ready
     if missing:
         what = " and ".join(f"your {SECRET_WHAT[k]}" for k in sorted(missing))
         raise ApiError(f"Set up {what} first (Password & authenticator) - then the step can be saved.")
@@ -362,18 +370,21 @@ def antibypass_save(ctx, cfg, confirmed=False):
         if fields.get("use_own"):
             raise ApiError("Your own phrase: write it first.")
         fields["use_own"] = new["use_own"] = False          # (your own phrase emptied: a random one is asked again)
-    if antibypass.settings_looser(old, new):                # checked first, always: `confirmed` never skips it
-        disabling = fields.get("phrase") is False or fields.get("challenge_only") is False
+    protect = antibypass.changes_challenge(old, new, ready)
+    protected = protect and antibypass.challenge_only(old)
+    looser = antibypass.settings_looser(old, new)
+    if not looser and not confirmed and _asked(new) != _asked(old):
+        return {"needs_confirm": True, "line": describe(new)}
+    if looser or protected:                                # `confirmed` never skips the challenge
         online = None
-        if disabling and all(k in ("phrase", "challenge_only") and v is False for k, v in fields.items()):
+        if not protected and all(k in ("phrase", "challenge_only") and v is False for k, v in fields.items()):
             lines = [text for key, text in (("phrase", "Turn off the Anti-Bypass challenge"),
                                            ("challenge_only", "Turn off Protect the challenge")) if key in fields]
             online = supervisor_actions.operation("challenge", lines, fields=fields,
                                                   expected=_challenge_request_state(old))
-        return ctx.guard.request(["Weaken Anti-Bypass"], lambda: _apply(ctx, fields), protect_challenge=disabling,
+        return ctx.guard.request(["Change the protected challenge" if protected else "Weaken Anti-Bypass"],
+                                 lambda: _apply(ctx, fields), protect_challenge=protect,
                                  online=online)
-    if not confirmed and _asked(new) != _asked(old):        # (a setting not in use: nothing to be sure of)
-        return {"needs_confirm": True, "line": describe(new)}
     return _apply(ctx, fields)
 
 
@@ -445,6 +456,17 @@ def lockdown_switch_off(ctx):
 
 # ---------------------------------------------------------------- own password, authenticator, recovery code
 
+def _uses_secret(cfg, kind):
+    return cfg["phrase"] and kind in challenges.secret_kinds_in(antibypass.steps_of(cfg))
+
+
+def _check_secret_edit(ctx, kind):
+    cfg = antibypass.settings(ctx.db)
+    if antibypass.challenge_only(cfg) and (kind == "recovery" or _uses_secret(cfg, kind)):
+        if not antibypass.challenge_edit_open(cfg, ctx.now()):
+            raise ApiError("Complete the current challenge to change its credentials.")
+
+
 @core.loosen
 def antibypass_password_set(ctx, password, again):
     """Set your own password (free while none is set) or change it (the challenge: whoever knows the new one could then
@@ -459,10 +481,16 @@ def antibypass_password_set(ctx, password, again):
     had = challenge_secrets.status(ctx.db)["password"]["set"]
 
     def apply():
-        challenge_secrets.set_password(ctx.db, text, ctx.now())
+        with antibypass.settings_lock:
+            _check_secret_edit(ctx, "password")
+            challenge_secrets.set_password(ctx.db, text, ctx.now())
         applog.record("antibypass_change", f"Anti-Bypass: own password {'changed' if had else 'set'}", ctx.db)
         return _page(ctx)
-    return ctx.guard.request(["Change your Anti-Bypass password"], apply) if had else apply()
+    cfg = antibypass.settings(ctx.db)
+    used = _uses_secret(cfg, "password")
+    if had or (used and antibypass.challenge_only(cfg)):
+        return ctx.guard.request(["Change your Anti-Bypass password"], apply, protect_challenge=used)
+    return apply()
 
 
 @core.loosen
@@ -545,13 +573,19 @@ def antibypass_totp_confirm(ctx, token, code, kind="totp"):
                 except ValueError as exc:
                     raise ApiError(str(exc)) from None
             else:
-                challenge_secrets.set_totp(ctx.db, pending["secret"], step, ctx.now(), kind)
+                with antibypass.settings_lock:
+                    _check_secret_edit(ctx, kind)
+                    challenge_secrets.set_totp(ctx.db, pending["secret"], step, ctx.now(), kind)
             setattr(ctx, kind + "_pending", None)
         applog.record("antibypass_change", "Anti-Bypass: " + SECRET_WHAT[kind] + " " + (
             "set up again (the old one no longer works)" if had else "set up"), ctx.db)
         return _page(ctx)
-    return ctx.guard.request([f"Save your {SECRET_WHAT[kind]} (the old secret stops working)"], apply) \
-        if had or kind == "supervisor" else apply()
+    cfg = antibypass.settings(ctx.db)
+    used = _uses_secret(cfg, kind)
+    if had or kind == "supervisor" or (used and antibypass.challenge_only(cfg)):
+        label = f"Save your {SECRET_WHAT[kind]}" + (" (the old secret stops working)" if had else "")
+        return ctx.guard.request([label], apply, protect_challenge=used)
+    return apply()
 
 
 @core.loosen
@@ -561,12 +595,15 @@ def antibypass_recovery_new(ctx):
     had = challenge_secrets.status(ctx.db)["recovery"]["exists"]
 
     def apply():
-        code = challenge_secrets.make_recovery(ctx.db, ctx.now())
+        with antibypass.settings_lock:
+            _check_secret_edit(ctx, "recovery")
+            code = challenge_secrets.make_recovery(ctx.db, ctx.now())
         applog.record("antibypass_change", "Anti-Bypass: " + ("new recovery code made (the old one no longer works)"
                                                               if had else "recovery code made") + ", shown once", ctx.db)
         return {**_page(ctx), "recovery_code": code}
     return ctx.guard.request(["Make a new recovery code (the old one stops working)" if had
-                              else "Make a recovery code (it passes one whole challenge)"], apply)
+                              else "Make a recovery code (it passes one whole challenge)"], apply,
+                             protect_challenge=True)
 
 
 @core.tighten

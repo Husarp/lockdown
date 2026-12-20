@@ -3,7 +3,7 @@
 ```mermaid
 flowchart TD
     Standard["Standard Anti-Bypass"]
-    SelfOnly["Challenge protected from supervisor codes"]
+    SelfOnly["Challenge changes require the current challenge"]
     Pending["Challenge awaiting answers"]
     Restart["Dialog reloads the challenge"]
     Wait["Waiting for the edit window"]
@@ -26,10 +26,10 @@ flowchart TD
     Pending -->|"Complete the challenge or use a recovery code with a wait"| Wait
     Wait -->|"Wait ends"| Edit
     Pending -->|"Complete the challenge or use a recovery code without a wait"| Edit
-    Pending -->|"Paired supervisor approves the exact online request"| Applied
+    Pending -->|"Paired supervisor approves an ordinary change online"| Applied
     Edit -->|"Requested change succeeds with both settings on"| Edit
     Edit -->|"Switch off either setting after a personal challenge or recovery code"| Standard
-    Edit -->|"Try to switch off either setting with a supervisor edit window"| Pending
+    Edit -->|"Try to change or disable the challenge with a supervisor edit window"| Pending
     Edit -->|"Lock now or let the edit window expire"| SelfOnly
     Edit -->|"The requested change fails to save"| Failed
     Failed -->|"Retry within the edit window"| Edit
@@ -37,6 +37,7 @@ flowchart TD
 ```
 
 Enabling the option while the challenge is on closes any existing edit window.
-A supervisor code can still approve ordinary changes or open an edit window.
-Turning protection or the challenge off requires completing the challenge,
-using a recovery code, or getting approval of that specific online request.
+A supervisor code can still approve ordinary changes, including connecting to
+an online supervisor, or open an edit window. Turn off protection or change the
+challenge from a personal edit window opened by completing the current challenge
+or using a recovery code.

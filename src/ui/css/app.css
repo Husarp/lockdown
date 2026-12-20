@@ -20,6 +20,7 @@
 .nav button[aria-current="page"] .ic { color: var(--brand); }
 .nav button[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 3px; border-radius: 3px; background: var(--brand); }
 .nav .count { margin-left: auto; font-size: var(--fs-cap); color: var(--text-2); font-weight: var(--fw-semibold); }
+.nav .unread-dot { margin-left: auto; }
 .nav .sep { height: 1px; background: var(--line); margin: var(--sp-2) var(--sp-3); }
 .side-foot { margin-top: auto; padding: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-2); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--k, var(--ok)); flex: none; }
@@ -241,6 +242,7 @@
   .brand-name, .nav button span, .nav .count, .side-foot span:not(.dot), .nav .sep { display: none; }
   .brand { padding: var(--sp-2) 0 var(--sp-4); }
   .nav button { width: calc(40px * var(--s)); padding: 0; justify-content: center; }
+  .nav .unread-dot { position: absolute; top: 5px; right: 4px; }
   .side-foot { padding: var(--sp-3) 0; justify-content: center; }
   .dash { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS requests (
     changes TEXT NOT NULL, comment TEXT NOT NULL, received_at TEXT NOT NULL,
     expires_at TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL,
     host TEXT, operation TEXT, delivery TEXT, sent_at TEXT NOT NULL, expiry_reason TEXT,
-    packet TEXT, decided_at TEXT, decision_received_at TEXT,
+    packet TEXT, decided_at TEXT, decision_received_at TEXT, unread INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (direction, pair_id, id)
 );
 CREATE INDEX IF NOT EXISTS requests_delivery ON requests (delivery, sent_at);
@@ -118,6 +118,9 @@ class Inbox:
         self._thread = None
         with self._db() as db:
             db.executescript(_SCHEMA)
+        with self._db(write=True) as db:
+            if not any(row["name"] == "unread" for row in db.execute("PRAGMA table_info(requests)")):
+                db.execute("ALTER TABLE requests ADD COLUMN unread INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def _db(self, write=False):
@@ -164,13 +167,13 @@ class Inbox:
         if publish is not None:
             publish("supervisor_requests_changed", {})
 
-    def _notice(self, message, incoming):
+    def _notice(self, message, incoming, request_id):
         notice = getattr(self.ctx, "approval_notice", None)
         if notice is not None:
             with self._db() as db:
                 enabled = self._popup(db, "requests" if incoming else "results")
             if enabled:
-                notice(message, incoming)
+                notice(message, incoming, request_id)
 
     @staticmethod
     def _popup(db, name):
@@ -194,6 +197,7 @@ class Inbox:
             for row in db.execute("SELECT * FROM requests ORDER BY received_at DESC, rowid DESC"):
                 data = {k: row[k] for k in ("id", "peer", "comment", "received_at", "expires_at", "status", "reason")}
                 data["changes"] = json.loads(row["changes"])
+                data["unread"] = bool(row["unread"])
                 data.update({k: row[k] for k in ("host", "decided_at", "decision_received_at") if row[k]})
                 if row["status"] == "applying":
                     data.update(status="failed", reason=INTERRUPTED)
@@ -201,6 +205,20 @@ class Inbox:
             result["popup_requests"] = self._popup(db, "requests")
             result["popup_results"] = self._popup(db, "results")
         return result
+
+    def has_unread(self):
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM requests WHERE unread=1 LIMIT 1").fetchone() is not None
+
+    def mark_read(self, direction, request_id):
+        if direction not in ("incoming", "outgoing") or not isinstance(request_id, str):
+            raise ApiError("Unknown approval request.")
+        with self._db(write=True) as db:
+            row = self._find(db, direction, request_id)
+            changed = db.execute("""UPDATE requests SET unread=0 WHERE direction=? AND pair_id=? AND id=?
+                                    AND unread=1""", (direction, row["pair_id"], request_id)).rowcount
+        if changed:
+            self._changed()
 
     def paired_name(self):
         with self._db() as db:
@@ -292,7 +310,9 @@ class Inbox:
             packet = _relay_module().seal(json.loads(peer["profile"]), "request", payload)
         except ValueError:
             raise ApiError("This request is too large to send. Try a shorter comment or fewer changes.") from None
-        db.execute("""INSERT INTO requests VALUES (
+        db.execute("""INSERT INTO requests (id, direction, pair_id, peer, changes, comment, received_at,
+                      expires_at, status, reason, host, operation, delivery, sent_at, expiry_reason, packet,
+                      decided_at, decision_received_at) VALUES (
                       ?, 'outgoing', ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, 'request', ?, ?, ?, NULL, NULL)""",
                    (request_id, peer["id"], peer["name"], json.dumps(changes), comment,
                     now.isoformat(), expires.isoformat(), WAITING, host,
@@ -324,7 +344,7 @@ class Inbox:
             packet = _relay_module().seal(json.loads(pair["profile"]), "decision",
                                           {"v": 1, "id": request_id, "decision": decision,
                                            "decided_at": _as_utc(now).isoformat()})
-            db.execute("""UPDATE requests SET status=?, reason='', delivery='decision', packet=?, decided_at=?
+            db.execute("""UPDATE requests SET status=?, reason='', delivery='decision', packet=?, decided_at=?, unread=0
                           WHERE direction='incoming' AND id=? AND pair_id=?""",
                        (decision, packet, now.isoformat(), request_id, row["pair_id"]))
         self._changed()
@@ -423,14 +443,15 @@ class Inbox:
         with self._db(write=True) as db:
             if db.execute("SELECT count(*) FROM requests").fetchone()[0] >= MAX_ROWS:
                 return
-            inserted = db.execute("""INSERT OR IGNORE INTO requests VALUES
-                 (?, 'incoming', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL)""",
+            inserted = db.execute("""INSERT OR IGNORE INTO requests (id, direction, pair_id, peer, changes,
+                 comment, received_at, expires_at, status, reason, host, sent_at, unread) VALUES
+                 (?, 'incoming', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
                                   (request_id, pair_id, peer, json.dumps(changes), comment,
                                    now.isoformat(), _local_iso(expires), status, reason, host, sent_at.isoformat())).rowcount
         if inserted:
             self._changed()
             if not expired:
-                self._notice(f"{peer}: {changes[0][:180]}", True)
+                self._notice(f"{peer}: {changes[0][:180]}", True, request_id)
 
     def _decision(self, pair_id, request_id, decision, decided_at):
         with self._db(write=True) as db:
@@ -477,10 +498,10 @@ class Inbox:
             "late": f"{row['peer']} approved your request{target} after it expired.",
             "failed": f"Your approved change{target} could not be applied.",
         }
-        self._notice(message[status], False)
+        self._notice(message[status], False, request_id)
 
     @staticmethod
     def _finish(db, row, status, reason):
-        db.execute("""UPDATE requests SET status=?, reason=?, delivery=NULL, packet=NULL
+        db.execute("""UPDATE requests SET status=?, reason=?, delivery=NULL, packet=NULL, unread=1
                       WHERE direction='outgoing' AND pair_id=? AND id=?""",
                    (status, reason, row["pair_id"], row["id"]))

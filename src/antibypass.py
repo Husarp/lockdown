@@ -126,8 +126,34 @@ def active(cfg: dict) -> bool:
 
 
 def challenge_only(cfg: dict) -> bool:
-    """Whether a supervisor code is barred from turning off the active challenge."""
+    """Whether changes to the active challenge require passing it."""
     return bool(cfg["phrase"] and cfg.get("challenge_only"))
+
+
+def _challenge_definition(cfg: dict, ready: set) -> tuple:
+    if not cfg["phrase"]:
+        return ()
+    steps = steps_of(cfg)
+    asked = asked_steps(cfg, ready)
+    phrase = challenges.has_phrase(steps) or challenges.has_phrase(asked)
+    own = own_phrase(cfg) if phrase else ""
+
+    def requirements(rows):
+        return [(step["kind"], 0 if own and step["kind"] == "phrase" else step["level"], step["times"])
+                for step in rows]
+
+    return requirements(steps), requirements(asked), own, phrase and cfg["grid"], phrase and not own and cfg["complex"]
+
+
+def changes_challenge(old: dict, new: dict, ready: set) -> bool:
+    """Detect what a run asks and changes that turn off its protection."""
+    return ((challenge_only(old) and not challenge_only(new))
+            or _challenge_definition(old, ready) != _challenge_definition(new, ready))
+
+
+def challenge_edit_open(cfg: dict, now: datetime) -> bool:
+    """A recent personal challenge is the only edit window for protected challenge settings."""
+    return not cfg["unlocked_by_supervisor"] and bool(unlocked_until(cfg, now))
 
 
 def in_hours(cfg: dict, now: datetime) -> bool:

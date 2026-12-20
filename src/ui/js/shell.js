@@ -256,7 +256,24 @@ function syncHidden() {
   const hidden = !ld.isVisible();
   const was = document.documentElement.hasAttribute("data-hidden");
   document.documentElement.toggleAttribute("data-hidden", hidden);
-  if (was && !hidden) refreshStatus();            // back from hidden / sleep: one fresh status (and the clock)
+  if (was && !hidden) {
+    refreshStatus();
+    refreshRequestBadge();
+  }
+}
+
+let requestBadgeRevision = 0;
+
+async function refreshRequestBadge() {
+  const revision = ++requestBadgeRevision;
+  try {
+    const unread = await ld.call("supervisor_requests_has_unread");
+    if (revision !== requestBadgeRevision) return;
+    const button = $("nav").querySelector('[data-nav="notifications"]');
+    button.querySelector(".unread-dot").hidden = !unread;
+    button.title = unread ? "Notifications (unread supervisor requests)" : "Notifications";
+    button.setAttribute("aria-label", button.title);
+  } catch { /* The rest of the shell works if the inbox is unavailable. */ }
 }
 
 // ---------------------------------------------------------------- boot
@@ -269,6 +286,8 @@ async function boot() {
   $("tb-pause").addEventListener("click", () => router.go("antibypass", { focus: "pause" }));
   document.addEventListener("visibilitychange", syncHidden);
   ld.on("visible", syncHidden);
+  ld.on("supervisor_requests_changed", refreshRequestBadge);
+  refreshRequestBadge();
   // A click or a key while the page thinks its window is hidden: it is on screen (Python missed a "restored"). Wake the
   // page now and tell Python, or no push would come - Check now and the update progress would wait for nothing.
   const seen = () => {

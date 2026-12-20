@@ -38,7 +38,8 @@ test("late approval moves to history with the exact reason and may be sent again
 test("the Requests tab has setup for both peers and separate popup controls", () => {
   assert.match(requestPanel(), /Create invitation/);
   assert.match(requestPanel(), /Use an invitation/);
-  assert.match(requestPanel(), /My requests/);
+  assert.match(requestPanel(), /Online supervisor setup[\s\S]*Pending requests[\s\S]*Request history/);
+  assert.doesNotMatch(requestPanel(), /aria-label="Request (?:direction|status)"/);
   assert.match(requestSettings(), /data-sr="popup-requests"/);
   assert.match(requestSettings(), /data-sr="popup-results"/);
 });

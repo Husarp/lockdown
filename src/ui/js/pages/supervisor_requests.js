@@ -6,13 +6,24 @@ import { esc, field, ic, kic, sw, toast } from "../ui.js";
 
 const STYLE = `<style>
 .sr-panel { display: grid; gap: var(--sp-4); }
-.sr-tabs, .sr-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.sr-tabs .btn[aria-pressed="true"], .sr-rows .btn[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); }
-.sr-views { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-3); }
-.sr-inbox { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); border-top: 1px solid var(--line); }
-.sr-rows { display: grid; align-content: start; gap: var(--sp-2); padding: var(--sp-3); border-right: 1px solid var(--line); }
-.sr-rows .btn { display: grid; gap: var(--sp-1); height: auto; min-height: var(--control-h); text-align: left;
-  white-space: normal; overflow-wrap: anywhere; padding: var(--sp-2); }
+.sr-actions, .sr-setup { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.sr-setup { justify-content: space-between; }
+.sr-setup p { margin: 0; overflow-wrap: anywhere; }
+.sr-rows { padding: 0 var(--sp-3); }
+.sr-rows > p { margin: var(--sp-3) 0; }
+.sr-row + .sr-row { border-top: 1px solid var(--line); }
+.sr-row > button { display: flex; width: 100%; justify-content: space-between; gap: var(--sp-3);
+  height: auto; min-height: var(--control-h); text-align: left; white-space: normal; padding: var(--sp-3);
+  border-color: transparent; background: transparent; }
+.sr-row > button:hover, .sr-row > button[aria-expanded="true"] { background: var(--surface-2); }
+.sr-row-label { min-width: 0; display: grid; gap: var(--sp-1); overflow-wrap: anywhere; }
+.sr-row-title, .sr-status { display: flex; align-items: center; gap: var(--sp-2); }
+.sr-status { color: var(--text-2); flex: none; }
+.sr-row [data-status="approved"] { color: var(--ok); }
+.sr-row [data-status="declined"], .sr-row [data-status="late"], .sr-row [data-status="failed"] { color: var(--k-block); }
+@media (max-width: 520px) {
+  .sr-row > button { align-items: start; flex-direction: column; gap: var(--sp-1); }
+}
 .sr-detail { min-width: 0; display: grid; gap: var(--sp-3); align-content: start; padding: var(--sp-3); overflow-wrap: anywhere; }
 .sr-detail dl { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); }
 .sr-detail dd { margin: 0; }
@@ -20,14 +31,10 @@ const STYLE = `<style>
 .sr-detail .sr-comment { white-space: pre-wrap; }
 .sr-pair .textarea { width: 100%; }
 ${REQUEST_CHANGE_STYLE}
-.sr-detail [data-status="approved"] { color: var(--k-ok); }
+.sr-detail [data-status="approved"] { color: var(--ok); }
 .sr-detail [data-status="declined"], .sr-detail [data-status="late"], .sr-detail [data-status="failed"], .sr-error { color: var(--k-block); }
 .sr-error:empty { display: none; }
 .sr-pair label { display: grid; gap: var(--sp-1); margin: var(--sp-2) 0; }
-@media (max-width: 700px) {
-  .sr-inbox { grid-template-columns: 1fr; }
-  .sr-rows { border-right: 0; border-bottom: 1px solid var(--line); }
-}
 </style>`;
 
 const STATUS = {
@@ -78,27 +85,46 @@ export function requestSettings() {
     </div></section>`;
 }
 
+function requestSection(key, title, loading = "") {
+  return `<section class="card" aria-labelledby="sr-${key}-title">
+    <header class="card-h"><h3 id="sr-${key}-title">${title}</h3><i class="unread-dot" aria-hidden="true" hidden></i></header>
+    <div class="sr-rows" data-sr-list="${key}">${loading}</div>
+  </section>`;
+}
+
 export function requestPanel() {
   return `${STYLE}<div class="sr-panel" id="nt-requests" role="tabpanel" aria-labelledby="nt-requests-tab" data-k="requests" hidden>
     <section class="card">
-      <div class="sr-views"><div class="sr-tabs" role="group" aria-label="Request direction">
-        <button class="btn btn-sm" type="button" data-sr="incoming" aria-pressed="true">Inbox</button>
-        <button class="btn btn-sm" type="button" data-sr="outgoing" aria-pressed="false">My requests</button>
-      </div><div class="sr-tabs" role="group" aria-label="Request status">
-        <button class="btn btn-sm" type="button" data-sr="pending" aria-pressed="true">Pending <span data-sr-count></span></button>
-        <button class="btn btn-sm" type="button" data-sr="history" aria-pressed="false">History</button>
-      </div></div>
-      <div class="sr-inbox"><div class="sr-rows" data-sr-rows><p class="muted" role="status">Loading requests…</p></div>
-        <div class="sr-detail" data-sr-detail></div></div>
-    </section>
-    <section class="card" data-sr-pairing hidden>
       <header class="card-h">${kic("k-brand", "link")}<h3>Online supervisor setup</h3></header>
-      <div class="card-b">
-        <p data-sr-paired></p>
+      <div class="card-b sr-setup">
+        <p data-sr-paired>Use an invitation to connect to your supervisor.</p>
         <div class="sr-actions"><button class="btn" type="button" data-sr="invite">Create invitation</button>
         <button class="btn" type="button" data-sr="pair">Use an invitation</button></div>
       </div>
     </section>
+    ${requestSection("pending", "Pending requests", '<p class="muted" role="status">Loading requests…</p>')}
+    ${requestSection("history", "Request history")}
+  </div>`;
+}
+
+function rowKey({ direction, id }) {
+  return `${direction}-${id}`;
+}
+
+function renderRequest(row, expanded) {
+  const key = esc(rowKey(row));
+  const incoming = row.direction === "incoming";
+  return `<div class="sr-row" data-sr-key="${key}">
+    <button class="btn" type="button" data-sr="row" aria-expanded="${expanded}" aria-controls="sr-${key}"
+      ${row.unread ? 'aria-description="Unread request update"' : ""}>
+      <span class="sr-row-label"><b class="sr-row-title">
+        ${row.unread ? '<i class="unread-dot" aria-hidden="true"></i>' : ""}${esc(row.changes?.[0] || "Supervisor request")}</b>
+        <small class="muted">${incoming ? "From" : "To"} ${esc(row.peer)} · ${dateText(row.received_at)}</small></span>
+      <small class="sr-status" data-status="${esc(row.status)}">${esc(requestStatus(row.status, incoming))}</small>
+    </button>
+    <div class="sr-detail" id="sr-${key}" ${expanded ? "" : "hidden"}>
+      ${expanded ? requestDetail(row, incoming) : ""}
+    </div>
   </div>`;
 }
 
@@ -183,50 +209,53 @@ function showInvitation(invitation) {
 export function wireRequests(root) {
   const find = (selector) => root.querySelector(selector);
   const control = (key) => find(`[data-sr="${key}"]`);
-  let direction = "incoming", view = "pending", selected = "", state = null, wanted = "";
+  let selected = "", state = null, wanted = "";
   let serial = 0, deciding = false, settingsBusy = false;
   let rows = [];
 
-  function paint(fresh = false) {
+  function showUnread(element, label, unread) {
+    element.querySelector(".unread-dot").hidden = !unread;
+    (element.querySelector("h3") || element).setAttribute("aria-label", unread ? `${label} (unread)` : label);
+  }
+
+  function paint() {
     if (!state) return;
-    const incoming = direction === "incoming";
-    const source = state[direction];
-    if (wanted) {
-      const row = source.find(({ id }) => id === wanted);
-      if (row) {
-        view = row.status === "pending" ? "pending" : "history";
-        selected = row.id;
-      }
-      if (row && fresh) wanted = "";
-    }
-    rows = filterRequests(source, view);
-    const row = rows.find(({ id }) => id === selected) || rows[0];
-    selected = row?.id || "";
-    const list = find("[data-sr-rows]"), detail = find("[data-sr-detail]");
+    rows = ["incoming", "outgoing"].flatMap((direction) => state[direction].map((row) => ({ ...row, direction })));
     const focused = root.ownerDocument.activeElement;
-    const preserveRowFocus = focused?.matches('[data-sr="row"]');
-    const preserveDetailFocus = focused?.matches('[data-sr="approve"], [data-sr="decline"], [data-sr="resend"]');
-    for (const [value, keys] of [[direction, ["incoming", "outgoing"]], [view, ["pending", "history"]]]) {
-      for (const key of keys) control(key).setAttribute("aria-pressed", String(key === value));
+    const focusedKey = focused?.closest("[data-sr-key]")?.dataset.srKey;
+    showUnread(find("#nt-requests-tab"), "Requests", rows.some((row) => row.unread));
+
+    for (const [view, title, empty] of [["pending", "Pending requests", "No pending requests."],
+      ["history", "Request history", "No request history."]]) {
+      const list = find(`[data-sr-list="${view}"]`);
+      const group = filterRequests(rows, view);
+      const activity = (row) => row.decision_received_at || row.decided_at || row.received_at;
+      group.sort((a, b) => activity(b).localeCompare(activity(a)));
+      showUnread(list.previousElementSibling, title, group.some((row) => row.unread));
+      list.innerHTML = group.map((row) => renderRequest(row, rowKey(row) === selected)).join("")
+        || `<p class="muted">${empty}</p>`;
     }
-    find("[data-sr-count]").textContent = source.filter((entry) => entry.status === "pending").length;
-    list.innerHTML = rows.map((entry, index) => `<button class="btn" type="button" data-sr="row" data-index="${index}" aria-pressed="${entry === row}">
-      <b>${esc(entry.changes?.[0] || "Supervisor request")}</b>
-      <small class="muted">${esc(entry.peer)} ${dateText(entry.received_at)}</small>
-      ${view === "history" ? `<small>${esc(requestStatus(entry.status, incoming))}</small>` : ""}</button>`).join("")
-      || `<p class="muted">${view === "pending" ? "No pending requests." : "No request history."}</p>`;
-    detail.innerHTML = row ? requestDetail(row, incoming) : "";
-    if (preserveRowFocus || preserveDetailFocus) {
-      const sameControl = preserveDetailFocus && detail.querySelector(`[data-sr="${focused.dataset.sr}"]`);
-      (sameControl || list.querySelector('[aria-pressed="true"]') || control(view)).focus();
+    if (focusedKey) {
+      const row = Array.from(root.querySelectorAll("[data-sr-key]")).find((item) => item.dataset.srKey === focusedKey);
+      const button = row?.querySelector(`[data-sr="${focused.dataset.sr}"]`) || row?.querySelector('[data-sr="row"]');
+      (button || find("#nt-requests-tab")).focus({ preventScroll: true });
     }
-    find("[data-sr-pairing]").hidden = false;
-    find("[data-sr-paired]").textContent = state.paired ? `Supervisor: ${state.paired}` : "Use an invitation from your supervisor to send online requests.";
+    find("[data-sr-paired]").textContent = state.paired ? `Supervisor: ${state.paired}` : "Use an invitation to connect to your supervisor.";
     const toggleRequests = control("popup-requests"), toggleResults = control("popup-results");
     toggleRequests.checked = !!state.popup_requests;
     toggleResults.checked = !!state.popup_results;
     toggleRequests.disabled = toggleResults.disabled = settingsBusy;
-    if (deciding) detail.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+    if (deciding) root.querySelectorAll(".sr-detail button").forEach((button) => { button.disabled = true; });
+  }
+
+  async function markRead(row) {
+    if (!row.unread) return;
+    try {
+      await ld.call("supervisor_request_mark_read", row.direction, row.id);
+      refresh();
+    } catch (err) {
+      toast(err.message || "Couldn't mark this update as read.");
+    }
   }
 
   async function refresh() {
@@ -235,9 +264,19 @@ export function wireRequests(root) {
       const next = await ld.call("supervisor_requests_get");
       if (current !== serial) return;
       state = next;
-      paint(true);
+      const reveal = wanted && !find("#nt-requests").hidden;
+      if (reveal) selected = wanted;
+      paint();
+      if (reveal) {
+        const row = rows.find((entry) => rowKey(entry) === wanted);
+        wanted = "";
+        if (row) {
+          find(`[aria-controls="sr-${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
+          markRead(row);
+        }
+      }
     } catch {
-      if (current === serial && !state) find("[data-sr-rows]").innerHTML = '<p class="muted" role="status">Requests could not be loaded.</p><button class="btn" type="button" data-sr="retry">Try again</button>';
+      if (current === serial && !state) find('[data-sr-list="pending"]').innerHTML = '<p class="muted" role="status">Requests could not be loaded.</p><button class="btn" type="button" data-sr="retry">Try again</button>';
     }
   }
 
@@ -259,13 +298,20 @@ export function wireRequests(root) {
     const act = button.dataset.sr;
     switch (act) {
       case "retry": refresh(); return;
-      case "incoming": case "outgoing": direction = act; selected = wanted = ""; paint(); return;
-      case "pending": case "history": view = act; selected = wanted = ""; paint(); return;
-      case "row": selected = rows[Number(button.dataset.index)].id; paint(); return;
+      case "row": {
+        const key = button.closest("[data-sr-key]").dataset.srKey;
+        const row = rows.find((entry) => rowKey(entry) === key);
+        if (!row) return;
+        wanted = "";
+        selected = selected === key && !row.unread ? "" : key;
+        paint();
+        markRead(row);
+        return;
+      }
       case "invite": case "pair": openPairing(act === "invite", refresh); return;
       default:
     }
-    const row = rows.find(({ id }) => id === selected);
+    const row = rows.find((entry) => rowKey(entry) === selected);
     if (!row || deciding) return;
     if (act === "resend") {
       const composer = openRequestComposer({
@@ -274,8 +320,7 @@ export function wireRequests(root) {
       });
       const sent = await composer?.done;
       if (sent) {
-        view = "pending";
-        wanted = sent.id || "";
+        if (sent.id) wanted = `outgoing-${sent.id}`;
         requestSentToast(sent.id);
         refresh();
       }
@@ -283,10 +328,9 @@ export function wireRequests(root) {
     }
     if (act !== "approve" && act !== "decline") return;
     deciding = true;
-    find("[data-sr-detail]").querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    root.querySelectorAll(".sr-detail button").forEach((b) => { b.disabled = true; });
     try {
       await ld.call("supervisor_request_decide", row.id, act);
-      if (direction === "incoming" && selected === row.id) wanted = row.id;
       toast(act === "approve" ? "Request approved" : "Request declined");
     } catch (err) {
       toast(err.message || "Couldn't send your decision.");
@@ -300,13 +344,8 @@ export function wireRequests(root) {
   return {
     refresh,
     open(opts) {
-      if (opts?.direction === "incoming" || opts?.direction === "outgoing") {
-        direction = opts.direction;
-        view = opts.view === "history" ? "history" : "pending";
-        selected = wanted = "";
-      }
-      if (opts?.request_id) wanted = opts.request_id;
-      paint();
+      wanted = opts?.request_id && ["incoming", "outgoing"].includes(opts.direction)
+        ? `${opts.direction}-${opts.request_id}` : "";
       if (opts?.setup) openPairing(false, refresh);
     },
   };

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 import antibypass
+import challenge_secrets
 from rules import RESET_KEY, extra_time
 import supervisor_requests
 import webapi
@@ -87,8 +88,9 @@ def test_add_time_approval_after_restart_is_exactly_once_and_cannot_cross_the_re
         assert new_id != row["id"] and inbox.get()["outgoing"][0]["status"] == "pending"
 
 
-def test_online_approval_can_turn_off_the_protected_challenge(desktops):
+def test_online_approval_can_turn_off_the_challenge_when_it_is_unprotected(desktops):
     _, _, requester, outgoing, api, incoming = desktops
+    antibypass.save(requester.db, {**antibypass.settings(requester.db), "challenge_only": False})
     ticket = data(api.antibypass_save({"phrase": False}))["ticket"]
     row = send(requester, api, ticket, outgoing, incoming)
     assert row["changes"] == ["Turn off the Anti-Bypass challenge"]
@@ -97,6 +99,41 @@ def test_online_approval_can_turn_off_the_protected_challenge(desktops):
     incoming.tick()
     outgoing.tick()
     assert not antibypass.settings(requester.db)["phrase"]
+
+
+def test_existing_online_decision_cannot_turn_off_a_protected_challenge(desktops, monkeypatch):
+    _, _, requester, outgoing, api, incoming = desktops
+    ticket = data(api.antibypass_save({"phrase": False}))["ticket"]
+    assert not data(api.challenge_begin(ticket)).get("request")
+    assert not api.supervisor_request_send(ticket, "")["ok"]
+
+    # A previous release allowed a request to be sent with protection already on.
+    with monkeypatch.context() as legacy:
+        legacy.setattr(antibypass, "challenge_only", lambda cfg: False)
+        ticket = data(api.antibypass_save({"phrase": False}))["ticket"]
+        row = send(requester, api, ticket, outgoing, incoming)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert antibypass.challenge_only(antibypass.settings(requester.db))
+    result = outgoing.get()["outgoing"][0]
+    assert result["status"] == "failed" and "current challenge" in result["reason"]
+
+
+def test_online_pairing_accepts_an_existing_supervisor_code_with_protection_on(tmp_path, monkeypatch):
+    now, relay = [NOW], Bus()
+    requester, outgoing, api = open_desktop(tmp_path / "requester.db", now, relay)
+    _, incoming, _ = open_desktop(tmp_path / "supervisor.db", now, relay)
+    invitation = incoming.create_pair("Requester PC")["invitation"]
+    antibypass.save(requester.db, {**antibypass.settings(requester.db), "phrase": True, "challenge_only": True})
+    challenge_secrets.set_totp(requester.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
+    monkeypatch.setattr(requester.guard.secrets, "check_supervisor", lambda code: code == "123456")
+
+    ticket = data(api.supervisor_pairing_save("Supervisor PC", invitation))["ticket"]
+    assert data(api.challenge_begin(ticket))["supervisor"]
+    assert data(api.challenge_submit(ticket, {"supervisor": "123456"}))["passed"]
+    assert outgoing.paired_name() == "Supervisor PC"
+    assert antibypass.challenge_only(antibypass.settings(requester.db))
 
 
 def test_online_site_edit_is_saved_after_restart_and_does_not_open_an_edit_window(desktops):

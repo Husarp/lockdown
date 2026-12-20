@@ -34,7 +34,7 @@ class Desktop:
         self.events = []
         self.applied = []
         self.ctx = webapi.make_context(path, clock=lambda db: self.time)
-        self.ctx.approval_notice = lambda message, incoming: self.notices.append((message, incoming))
+        self.ctx.approval_notice = lambda *notice: self.notices.append(notice)
         self.ctx.publish = lambda event, data: self.events.append((event, data))
         self.relay = relay
         self.inbox = supervisor_requests.Inbox(self.ctx, relay)
@@ -95,9 +95,15 @@ def test_reconnect_restart_and_replay(desktops):
     assert supervisor.inbox.get()["incoming"] == [{
         "id": request_id, "changes": ["Add 15 minutes to YouTube"], "peer": "Adam", "comment": "Please",
         "received_at": NOW.isoformat(), "expires_at": (NOW + timedelta(minutes=30)).isoformat(),
-        "status": "pending", "reason": "", "host": "youtube.com",
+        "status": "pending", "reason": "", "host": "youtube.com", "unread": True,
     }]
-    assert supervisor.notices == [("Adam: Add 15 minutes to YouTube", True)]
+    assert supervisor.notices == [("Adam: Add 15 minutes to YouTube", True, request_id)]
+    assert supervisor.inbox.has_unread()
+    assert not requester.inbox.has_unread()
+    supervisor.inbox.mark_read("incoming", request_id)
+    supervisor.restart()
+    supervisor.inbox.tick()
+    assert not supervisor.inbox.has_unread()
     supervisor.inbox.decide(request_id, "approved")
     supervisor.restart()
     supervisor.inbox.tick()
@@ -108,7 +114,10 @@ def test_reconnect_restart_and_replay(desktops):
     result = requester.inbox.get()["outgoing"][0]
     assert result["status"] == "approved"
     assert result["decided_at"] == result["decision_received_at"] == NOW.isoformat()
-    assert requester.notices == [("Tess approved your change for youtube.com.", False)]
+    assert requester.notices == [("Tess approved your change for youtube.com.", False, request_id)]
+    assert result["unread"] and requester.inbox.has_unread()
+    requester.inbox.mark_read("outgoing", request_id)
+    assert not requester.inbox.has_unread()
 
 
 def test_late_approval_and_resend(desktops):
@@ -138,10 +147,22 @@ def test_decline_popups_and_expiry(desktops):
     supervisor.inbox.tick()
     requester.inbox.tick()
     assert requester.inbox.get()["outgoing"][0]["status"] == "declined"
+    assert requester.inbox.has_unread()
     assert not requester.notices and not supervisor.notices and not requester.applied
     supervisor.time += timedelta(days=8)
     supervisor.inbox.tick()
     assert supervisor.inbox.get()["incoming"] == []
+
+
+def test_existing_approval_history_upgrades_in_place(desktops):
+    _, requester, supervisor, _ = desktops
+    request_id = deliver_request(requester, supervisor)
+    with supervisor.inbox._db(write=True) as db:
+        db.execute("ALTER TABLE requests DROP COLUMN unread")
+    supervisor.restart()
+    row, = supervisor.inbox.get()["incoming"]
+    assert row["id"] == request_id
+    assert not row["unread"]
 
 
 def test_untrusted_or_unrelated_decisions_are_ignored(desktops):

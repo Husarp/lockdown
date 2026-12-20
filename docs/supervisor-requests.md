@@ -6,7 +6,7 @@ invitation between the two PCs. The existing supervisor codes can be used
 independently.
 
 The challenge can offer **Send request** for Add time, app and site rule edits,
-emergency unlock settings, and turning off the challenge or its protection.
+emergency unlock settings, and turning off an unprotected challenge.
 The action is fixed before the comment window opens. Online approval only
 authorizes that action and opens no general edit window.
 On an unpaired PC, **Send request** opens setup and links directly to the
@@ -47,6 +47,7 @@ The relay carries encrypted messages. The requester verifies the supervisor's
 signature and claims the local operation before applying it. If a crash interrupts
 application, history asks the owner to check the current rule before retrying.
 
-Requests and decisions are kept locally for seven days. The two optional Windows
-popup settings affect display only. The supervisor’s Lockdown looks up favicons
-through its normal local icon path.
+Requests and decisions are kept locally for seven days. Windows popups are on
+by default while Lockdown is open or in the tray. The popup's **View request**
+button opens the matching item. Unread dots stay visible until you open the
+item, even if Windows popups are turned off.

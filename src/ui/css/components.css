@@ -128,6 +128,7 @@ html:not([data-kbd]) :focus-visible { outline: none; }   /* (keyboard only - bri
 
 /* ---------- tabs ---------- */
 .tabs { display: flex; gap: var(--sp-1); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.unread-dot { display: inline-block; flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--k-block); }
 .tabs button {
   position: relative; height: calc(40px * var(--s)); padding: 0 var(--sp-3); border: 0; background: transparent;
   color: var(--text-2); font-weight: var(--fw-semibold); white-space: nowrap;

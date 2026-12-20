@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.3 - 2026-12-20
+
+- Pair with an online supervisor using their existing supervisor code, even when Protect the Challenge is on. Changing or switching off the protected challenge requires completing the current challenge.
+- Windows shows new supervisor requests and decisions while Lockdown is open or in the tray. View request opens the matching item.
+- Notifications and Requests show unread dots until you open the relevant item. Requests has setup at the top, then pending requests and history.
+
 ## 0.99.2 - 2026-12-20
 
 - Lockdown opens maximized when launched or reopened from the taskbar, tray, or a notification.

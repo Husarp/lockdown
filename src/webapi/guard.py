@@ -112,8 +112,8 @@ class GuardService:
         page shows if the challenge is cancelled or never passed. `dry`: always the challenge, and passing it only runs
         `action` - no unlock is opened and no wait is started (nothing is allowed by it).
 
-        `protect_challenge` marks a change that can turn protection off. While Protect the challenge is on, it
-        cannot run with a supervisor code or a supervisor-opened edit window.
+        `protect_challenge` marks a change to the challenge or its protection. While Protect the challenge is
+        on, it cannot run with a supervisor code, an online approval or a supervisor-opened edit window.
 
         The bedtime variant (`plain=True`, with `steps`, and `phrase_opts` = {"complex", "grid"}; there is no own phrase):
         it ALWAYS asks, with exactly these steps - Anti-Bypass being free, closed (hours) or waiting changes nothing; a
@@ -170,6 +170,8 @@ class GuardService:
         with self._lock:
             if self._open is not pending or pending.mode is None or not pending.online:
                 raise core.ApiError("This change cannot be sent for approval. Start the change again.")
+            if pending.protect_challenge and antibypass.challenge_only(antibypass.settings(self._db())):
+                raise core.ApiError("Complete the current challenge to change its settings.")
             if not self._online_peer():
                 raise core.ApiError("Pair with a supervisor in Notifications → Requests first.")
             request = describe_request(pending.online, self._now(self._db()))
@@ -253,6 +255,8 @@ class GuardService:
         supervisor_blocked = requirements is not None and requirements["supervisor_blocked"]
         data = {"changes": pending.changes[:SHOWN_CHANGES], "more": max(0, len(pending.changes) - SHOWN_CHANGES),
                 "unlock_min": antibypass.UNLOCK_MIN, "now": now.isoformat(timespec="seconds")}
+        if supervisor_blocked:
+            data["title"] = "Complete your current challenge"
         waiting, run = antibypass.waiting_until(cfg, now), None
         if not waiting and pending.uninstall:
             waiting = antibypass.uninstall_waiting(db, now)
@@ -279,7 +283,7 @@ class GuardService:
             mode = self._mode(run)
             data.update(self._shown(run))
         data["supervisor"] = not supervisor_blocked and challenge_secrets.status(db)["supervisor"]["set"]
-        if pending.online:
+        if pending.online and not supervisor_blocked:
             try:
                 request = describe_request(pending.online, now)
             except core.ApiError as error:
@@ -338,7 +342,7 @@ class GuardService:
                 return self._unavailable(ticket)
             cfg, now = antibypass.settings(db), self._now(db)
             if supervisor and pending.protect_challenge and antibypass.challenge_only(cfg):
-                return fail("A supervisor code cannot turn off this challenge.")
+                return fail("A supervisor code cannot turn off or change this challenge.")
             if pending.requirements is not None and pending.requirements != self._requirements(pending, cfg):
                 return fail("The challenge requirements changed. Start the change again.")
             if supervisor:

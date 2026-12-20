@@ -1,4 +1,5 @@
 """R02: GuardService - the Anti-Bypass challenge decided in Python (ticket, phrase, typing time, unlock, grace)."""
+import json
 import random
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -215,6 +216,67 @@ def test_protected_challenge_allows_direct_supervisor_grant_for_site_edit(env, m
     ticket, shown = open_challenge(env, Change())
     assert shown["supervisor"]
     assert env.guard.submit(ticket, {"supervisor": "123456"})["data"]["result"] == {"saved": 1}
+
+
+def test_protected_challenge_change_needs_a_personal_edit_window(env, monkeypatch):
+    ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
+    ab.unlock(env.db, NOW, wait=False)
+    monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
+
+    ticket = env.api.antibypass_save({"length": 60}, True)["data"]["ticket"]
+    shown = env.guard.begin(ticket)["data"]
+    assert not shown["supervisor"] and not env.guard.submit(ticket, {"supervisor": "123456"})["ok"]
+    assert ab.settings(env.db)["length"] == 30
+    typing_time(env, shown["phrase"])
+    assert env.guard.submit(ticket, shown["phrase"])["data"]["passed"]
+    assert ab.settings(env.db)["length"] == 60
+
+
+def test_restored_challenge_without_its_credential_protects_the_fallback_phrase(env):
+    ab.save(env.db, {**ab.settings(env.db), "challenge_only": True, "steps": [
+        {"id": "password", "kind": "password", "level": 0, "times": 1}]})
+    ticket = env.api.antibypass_save({"length": 60}, True)["data"]["ticket"]
+    shown = env.guard.begin(ticket)["data"]
+    assert shown["mode"] == "phrase" and shown["run"]["level"] == 30
+    typing_time(env, shown["phrase"])
+    assert env.guard.submit(ticket, shown["phrase"])["data"]["passed"]
+    assert ab.settings(env.db)["length"] == 60
+
+
+def test_challenge_protection_does_not_guard_wait_settings(env, monkeypatch):
+    import challenge_secrets
+
+    ab.save(env.db, {**ab.settings(env.db), "challenge_only": True, "wait_min": 5})
+    challenge_secrets.set_totp(env.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
+    monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
+    ticket = env.api.antibypass_save({"wait": "0"}, True)["data"]["ticket"]
+    assert env.guard.begin(ticket)["data"]["supervisor"]
+    assert env.guard.submit(ticket, {"supervisor": "123456"})["data"]["passed"]
+    assert ab.settings(env.db)["wait_min"] == 0
+
+
+@pytest.mark.parametrize("changes_challenge", [False, True])
+def test_backup_supervisor_code_only_works_if_the_protected_challenge_stays_the_same(
+        env, tmp_path, monkeypatch, changes_challenge):
+    import challenge_secrets
+    from webapi import settings
+
+    cfg = {**ab.settings(env.db), "challenge_only": True}
+    ab.save(env.db, cfg)
+    challenge_secrets.set_totp(env.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
+    monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
+    restored = {**cfg, "phrase": not changes_challenge, "unlocked_until": "2030-01-01 00:00:00"}
+    backup_file = tmp_path / "restore.json"
+    backup_file.write_text(json.dumps({"lockdown": 2, "items": [], "settings": {
+        ab.SETTINGS_KEY: json.dumps(restored)}}))
+    monkeypatch.setattr(settings, "_ask_open_path", lambda _: str(backup_file))
+
+    token = env.api.backup_import_pick()["data"]["token"]
+    ticket = env.api.backup_import_apply(token)["data"]["ticket"]
+    assert env.guard.begin(ticket)["data"]["supervisor"] is not changes_challenge
+    assert env.guard.submit(ticket, {"supervisor": "123456"})["ok"] is not changes_challenge
+    assert ab.challenge_only(ab.settings(env.db))
+    assert ab.unlocked_until(ab.settings(env.db), NOW) is None
 
 
 def test_force_without_an_unlock_asks_even_when_free(env):

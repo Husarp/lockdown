@@ -154,7 +154,7 @@ export function mount(host, p) {
     <div class="tabs" role="tablist" aria-label="Notifications">
       <button type="button" role="tab" id="nt-settings-tab" aria-controls="nt-settings" aria-selected="true" data-act="settings">Settings</button>
       <button type="button" role="tab" id="nt-history-tab" aria-controls="nt-history" aria-selected="false" tabindex="-1" data-act="history">History</button>
-      <button type="button" role="tab" id="nt-requests-tab" aria-controls="nt-requests" aria-selected="false" tabindex="-1" data-act="requests">Requests</button>
+      <button type="button" role="tab" id="nt-requests-tab" aria-controls="nt-requests" aria-selected="false" tabindex="-1" data-act="requests">Requests <i class="unread-dot" aria-hidden="true" hidden></i></button>
     </div>
     <div class="nt-settings" id="nt-settings" role="tabpanel" aria-labelledby="nt-settings-tab" data-k="settings">
       ${alertsCard()}
@@ -278,8 +278,8 @@ async function refreshHistory() {
 
 export function show(opts) {
   if (opts?.tab === "requests") {
-    requests.open(opts);
     selectTab("requests");
+    requests.open(opts);
   }
   if (data) page.reload();                      // (another page may have changed the draft meanwhile)
   refreshHistory();

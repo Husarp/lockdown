@@ -32,6 +32,7 @@ import time
 
 import antibypass
 import backup
+import challenge_secrets
 import supervisor_actions
 import emergency
 import reminders
@@ -489,14 +490,34 @@ def backup_import_apply(ctx, token):
         raise ApiError("Choose the backup file again.")
     ctx.import_pending = None                         # one use
     path, sha = pending["path"], pending["sha"]
-    _load_checked(path, sha)                          # (refused here if it changed since the preview)
+    reviewed, _ = _load_checked(path, sha)            # (refused here if it changed since the preview)
     name = path.replace("\\", "/").rsplit("/", 1)[-1]
+
+    saved_challenge = reviewed.get("settings", {}).get(antibypass.SETTINGS_KEY)
+    new_challenge = None
+    if saved_challenge is not None:
+        try:
+            cfg = json.loads(saved_challenge)
+        except ValueError:
+            cfg = {}
+        if not isinstance(cfg, dict):
+            raise ApiError("The backup's Anti-Bypass settings are damaged.")
+        new_challenge = antibypass.with_defaults(cfg)
+    changes_challenge = (new_challenge is not None
+                         and antibypass.changes_challenge(antibypass.settings(ctx.db), new_challenge,
+                                                         challenge_secrets.ready(ctx.db)))
 
     def restore():
         again, _ = _load_checked(path, sha)           # (the challenge can take minutes: look again right before)
         again["settings"] = {k: v for k, v in again.get("settings", {}).items() if k != antibypass.OFF_KEY}
         again["settings"].setdefault(MINIMIZE_INTERVAL_KEY, str(MINIMIZE_INTERVAL_DEFAULT))
         with _minimize_interval_lock, antibypass.settings_lock:
+            if new_challenge is not None:
+                old = antibypass.settings(ctx.db)
+                if antibypass.challenge_only(old) and antibypass.changes_challenge(
+                        old, new_challenge, challenge_secrets.ready(ctx.db)):
+                    if not antibypass.challenge_edit_open(old, ctx.now()):
+                        raise ApiError("Complete the current challenge before importing these challenge settings.")
             warnings = backup.restore(ctx.db, again)
         d = drafts.draft_of(ctx)
         with drafts.lock:
@@ -508,4 +529,4 @@ def backup_import_apply(ctx, token):
                 **({"warnings": warnings} if warnings else {})}
 
     return ctx.guard.request([f"Import settings from {name} (replaces your blocks and settings)"], restore,
-                             protect_challenge=True)
+                             protect_challenge=changes_challenge)

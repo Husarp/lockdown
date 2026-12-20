@@ -338,12 +338,10 @@ def _run(argv: list[str], events, state: dict) -> int:
     # R07: the corner window (reminder popups + notices), the tray's handlers, hub.notify.show and hub.open_page
     ui, tray_actions, toaster, corner_publisher = reminder_ui.attach(win, hub, ctx, lambda: windows.show_main(win), _log)
 
-    def approval_notice(message, incoming):
-        if ctx.window_visible():
-            return
+    def approval_notice(message, incoming, request_id):
         direction = "incoming" if incoming else "outgoing"
         def open_requests():
-            tray_actions.open_page("notifications", tab="requests", direction=direction)
+            tray_actions.open_page("notifications", tab="requests", direction=direction, request_id=request_id)
         toaster.send(message, title="Supervisor request" if incoming else "Supervisor decision",
                      actions=[("View request", open_requests)])
         ctx.notices.record(message)
