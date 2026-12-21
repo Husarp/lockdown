@@ -210,7 +210,8 @@ def _check_reset_request(ctx, action, now=None):
     if _iso(db.limit_clock().day(now)[0]) != action["day"]:
         raise supervisor_actions.ApprovalExpired("The original daily limit reset before the approval arrived.")
     saved = db.get_setting(RESET_KEY)
-    if saved != action["expected"] or not reset_is_looser(saved, action["time"], now):
+    if (saved != action["expected"] or db.setting_revision(RESET_KEY) != action["revision"]
+            or not reset_is_looser(saved, action["time"], now)):
         raise ApiError("The limit reset setting changed. Start the request again.")
     return action
 
@@ -221,7 +222,9 @@ def _approve_reset(ctx, action):
         db.conn.execute("BEGIN IMMEDIATE")
         now = ctx.now()
         _check_reset_request(ctx, action, now)
-        db.set_setting(RESET_KEY, apply_reset_now(action["expected"], action["time"], now))
+        value = apply_reset_now(action["expected"], action["time"], now)
+        if not db.set_versioned_setting(RESET_KEY, value, expected_revision=action["revision"]):
+            raise ApiError("The limit reset setting changed. Start the request again.")
     _poke(ctx)
     _dirty(ctx, "dashboard", "blocking", "screentime")
     return {"reset": _reset_info(db, ctx.now())}
@@ -249,7 +252,8 @@ def reset_change_apply(ctx, at, start_now=False):
         start, end = db.limit_clock().day(now)
         changes = [f"Restart today's limits when approved and reset them at {text} from then on"]
         online = supervisor_actions.operation("reset_day", changes, until=end, day=_iso(start),
-                                              time=text, expected=db.get_setting(RESET_KEY))
+                                              time=text, expected=db.get_setting(RESET_KEY),
+                                              revision=db.setting_revision(RESET_KEY))
         return ctx.guard.request([f"Start a fresh limit day now ({text} reset)"],
                                  lambda: save(lambda saved, now: apply_reset_now(saved, text, now)), online=online)
     return core.ok(save(lambda saved, now: change_reset(saved, text, now)))

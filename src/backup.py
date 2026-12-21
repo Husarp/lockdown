@@ -21,7 +21,7 @@ RUNTIME_KEYS = {"service_heartbeat", "clock_offset", "clock_last_trusted", "cloc
                 "retention.last_day",   # (retention.LAST_KEY: when it last ran - machine state, not a choice)
                 "usage.counted_until", "firewall_quic", "firewall_video", "apps.members",
                 "pause.blocks", "pause.blocks.revision",  # an import neither carries a pause in nor ends one
-                "app.off", "app.off.revision", "site_minimize.interval_sec.revision",
+                "app.off", "app.off.revision", "site_minimize.interval_sec.revision", "limits.reset.revision",
                 "antibypass.supervised",  # other people's authenticator keys stay on this PC too
                 "antibypass.secrets",   # (your password's hash, the authenticator's secret, the recovery code's hash:
 #                                         never in a file you may share; a restore keeps the ones this PC has)

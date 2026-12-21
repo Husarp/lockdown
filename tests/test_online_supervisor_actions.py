@@ -91,20 +91,24 @@ def test_online_start_respects_original_active_mode_and_absolute_end(desktops, f
     assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "failed")
 
 
-@pytest.mark.parametrize("fresh", [True, False])
-def test_online_daily_reset_uses_the_reviewed_schedule(desktops, fresh):
+@pytest.mark.parametrize("change", ["unchanged", "changed", "restored"])
+def test_online_daily_reset_uses_the_reviewed_schedule(desktops, change):
     _, _, requester, outgoing, api, incoming = desktops
     requester.db.set_setting(RESET_KEY, '{"time":"04:00"}')
     ticket = data(api.reset_change_apply("02:00", True))["ticket"]
     row = send(requester, api, ticket, outgoing, incoming)
     assert "02:00" in row["changes"][0]
-    if not fresh:
+    if change != "unchanged":
         requester.db.set_setting(RESET_KEY, '{"time":"05:00"}')
+    if change == "restored":
+        requester.db.set_setting(RESET_KEY, '{"time":"04:00"}')
     incoming.decide(row["id"], "approve")
     incoming.tick()
     outgoing.tick()
-    assert requester.db.limit_clock().time.hour == (2 if fresh else 5)
-    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "late")
+    assert requester.db.limit_clock().time.hour == {"unchanged": 2, "changed": 5, "restored": 4}[change]
+    assert outgoing.get()["outgoing"][0]["status"] == {
+        "unchanged": "approved", "changed": "late", "restored": "failed",
+    }[change]
 
 
 @pytest.mark.parametrize("fresh", [True, False])

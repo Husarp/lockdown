@@ -334,7 +334,7 @@ WRITE_RETRY_SEC = 10     # a structural write from the window is retried this lo
 # is free): only how the window looks / what it last showed. Everything else is written at once (see set_setting).
 DEFERRABLE_PREFIXES = ("ui.", "dash.", "screentime.", "stats.goal_hours", "notify.last_alert", "updates.",
                        "digest.last")
-VERSIONED_SETTINGS = {"app.off", "site_minimize.interval_sec"}
+VERSIONED_SETTINGS = {"app.off", "site_minimize.interval_sec", RESET_KEY}
 
 
 def deferrable(key: str) -> bool:
