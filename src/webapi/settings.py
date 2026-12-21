@@ -284,7 +284,7 @@ def set_site_minimize_interval(ctx, seconds):
             changes = [f"Check minimized-site rules every {seconds} seconds instead of every {before} seconds"]
             online = supervisor_actions.operation("minimize_interval", changes, seconds=seconds, before=before,
                                                   revision=ctx.db.setting_revision(MINIMIZE_INTERVAL_KEY))
-            return ctx.guard.request(changes, lambda: _approve_minimize_interval(ctx, online), online=online)
+            return ctx.guard.request(changes, save, online=online)
         return core.ok(save())
 
 
