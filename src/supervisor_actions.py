@@ -35,22 +35,28 @@ def describe_request(action, now) -> dict:
     if action["until"]:
         reset = datetime.fromisoformat(action["until"])
         if reset <= deadline:
-            deadline, reason = reset, "The original daily limit reset."
+            deadline, reason = reset, action.get("cutoff_reason", "The original daily limit reset.")
     if deadline <= now:
-        raise ApiError("The daily limit has reset. Start the change again.")
+        raise ApiError(action.get("cutoff_reason", "The daily limit has reset. Start the change again."))
     return {"changes": action["changes"], "operation": action,
             "expires_at": deadline.isoformat(timespec="seconds"), "host": action["host"],
-            "expiry_reason": reason}
+            "app": action.get("app"), "expiry_reason": reason}
 
 
 def apply(ctx, action):
-    from webapi import antibypass_page, blocking, draft, settings
+    from webapi import antibypass_page, blocking, categories, draft, modes, protection, reminders, settings
     from webapi.core import ApiError
 
     if action["until"] and ctx.now() >= datetime.fromisoformat(action["until"]):
-        raise ApprovalExpired("The original daily limit reset before the approval arrived.")
+        raise ApprovalExpired(action.get("cutoff_reason", "The original daily limit reset before the approval arrived."))
     handlers = {"add_time": blocking._approve_add_time, "challenge": antibypass_page._approve_challenge,
-                "draft": draft._approve_draft, "emergency": settings._approve_emergency}
+                "draft": draft._approve_draft, "emergency": settings._approve_emergency,
+                "pause": antibypass_page._approve_pause, "mode_stop": modes._approve_mode_stop,
+                "reminder": reminders._approve_reminder, "mode_edit": modes._approve_mode_edit,
+                "switch_off": antibypass_page._approve_switch_off, "minimize_interval": settings._approve_minimize_interval,
+                "mode_start": modes._approve_mode_start, "reset_day": settings._approve_reset,
+                "categories": categories._approve_category, "site_protection": protection._approve_protection,
+                "words": protection._approve_words}
     handler = handlers.get(action["kind"])
     if handler is None:
         raise ApiError("This request is from an unsupported version. Start the change again.")
@@ -58,12 +64,22 @@ def apply(ctx, action):
 
 
 def renew(ctx, action) -> dict:
-    from webapi import antibypass_page, blocking, draft, settings
+    from webapi import antibypass_page, blocking, categories, draft, modes, protection, reminders, settings
     from webapi.core import ApiError
 
     handlers = {"add_time": blocking._renew_add_time, "challenge": antibypass_page._check_challenge_request,
-                "draft": draft._check_draft_request, "emergency": settings._check_emergency_request}
+                "draft": draft._check_draft_request, "emergency": settings._check_emergency_request,
+                "pause": antibypass_page._check_pause_request, "mode_stop": modes._check_mode_stop,
+                "reminder": reminders._check_reminder_request, "mode_edit": modes._check_mode_edit,
+                "switch_off": antibypass_page._check_switch_off_request,
+                "minimize_interval": settings._check_minimize_interval_request,
+                "mode_start": modes._check_mode_start, "reset_day": settings._check_reset_request,
+                "categories": categories._check_category_request, "site_protection": protection._check_protection_request,
+                "words": protection._check_words_request}
     handler = handlers.get(action["kind"])
     if handler is None:
         raise ApiError("This request is from an unsupported version. Start the change again.")
-    return describe_request(handler(ctx, action), ctx.now())
+    try:
+        return describe_request(handler(ctx, action), ctx.now())
+    except ApprovalExpired as error:
+        raise ApiError(str(error)) from None

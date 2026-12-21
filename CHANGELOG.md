@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.100.0 - 2026-12-21
+
+- Online approvals use Cloudflare for new supervisor pairings. Use a fresh invitation on both updated computers to move an existing pairing.
+- Requests has its own page, with incoming decisions at the top, clear unread markers, readable rule changes, and optional reply notes for Cloudflare pairs.
+- Supervisor approval covers pausing blocks, editing the challenge, modes, reminders, categories, protection rules, blocked words, and immediate daily resets.
+- Fullscreen block warnings expire automatically. Blocking Overview stacks rules and shows bonus time in the relevant limit. Escape and mouse Back follow app history.
+- Optional error reports show useful status and diagnostic codes, retry offline, and drop unsent reports after seven days.
+
 ## 0.99.3 - 2026-12-20
 
 - Pair with an online supervisor using their existing supervisor code, even when Protect the Challenge is on. Changing or switching off the protected challenge requires completing the current challenge.

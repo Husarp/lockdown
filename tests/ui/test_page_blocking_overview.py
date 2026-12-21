@@ -744,7 +744,7 @@ def test_no_console_errors_in_any_theme_and_a_narrow_window(shell, page, harness
     assert page.locator(".bo-row").count() > 3
 
 
-def test_rules_fit_the_card_and_wrap_when_the_window_shrinks(shell, page):
+def test_rules_stack_and_fit_the_card_when_the_window_shrinks(shell, page):
     short = [
         {"t": "Blocked now", "k": "danger", "r": "permanent"},
         {"t": "5 minutes allowed", "k": "allowance", "r": "allowance"},
@@ -770,8 +770,8 @@ def test_rules_fit_the_card_and_wrap_when_the_window_shrinks(shell, page):
     four = row(page, "Discord").locator(".bo-chips")
     member = row(page, "Twitch").locator(".bo-chips")
     assert two.locator(".bchip span").all_inner_texts() == [c["t"] for c in short]
-    assert four.bounding_box()["width"] > two.bounding_box()["width"]
-    assert two.evaluate("e => new Set([...e.children].map(c => c.getBoundingClientRect().top)).size") == 1
+    assert four.bounding_box()["height"] > two.bounding_box()["height"]
+    assert two.evaluate("e => new Set([...e.children].map(c => c.getBoundingClientRect().top)).size") == 2
 
     # Resize the same list. Long wording and the following card must remain visible and separate.
     for width in (1280, 800, 640):

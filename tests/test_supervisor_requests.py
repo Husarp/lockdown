@@ -1,5 +1,6 @@
 """Desktop approval persistence and authentication using a cached in-memory relay."""
 from datetime import datetime, timedelta, timezone
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -77,6 +78,56 @@ def deliver_request(requester, supervisor):
     requester.inbox.tick()
     supervisor.inbox.tick()
     return request_id
+
+
+def test_fresh_cloudflare_invitation_can_keep_an_existing_requester_name(desktops):
+    _, requester, supervisor, old_invitation = desktops
+    ident = deliver_request(requester, supervisor)
+    supervisor.inbox._cloud = SimpleNamespace(enroll=lambda *_: None)
+    invitation = supervisor.inbox.create_pair("Adam")["invitation"]
+    assert invitation.startswith("lockdown-approval-v2.") and invitation != old_invitation
+    assert supervisor.inbox.get()["incoming"][0]["id"] == ident
+    with pytest.raises(ApiError, match="already in use"):
+        supervisor.inbox.create_pair("adam")
+
+
+def test_decision_note_is_optional_and_round_trips_for_cloudflare_pairs(desktops):
+    _, requester, supervisor, _ = desktops
+    ident = deliver_request(requester, supervisor)
+    with pytest.raises(ApiError, match="Cloudflare"):
+        supervisor.inbox.decide(ident, "decline", "Later.")
+    assert supervisor.inbox.get()["incoming"][0]["status"] == "pending"
+
+    def scoped(desk, role):
+        with desk.inbox._db(write=True) as db:
+            row = db.execute("SELECT id, profile FROM pairs WHERE role=?", (role,)).fetchone()
+            profile = json.loads(row["profile"])
+            profile["relay_access"] = role
+            db.execute("UPDATE pairs SET profile=? WHERE id=? AND role=?", (json.dumps(profile), row["id"], role))
+        return profile
+
+    scoped(supervisor, "supervisor")
+    profile = scoped(requester, "requester")
+    assert supervisor.inbox.get()["incoming"][0]["can_reply"]
+    supervisor.inbox.decide(ident, "decline", "  Try again tomorrow.  ")
+    with supervisor.inbox._db() as db:
+        packet = db.execute("SELECT packet FROM requests WHERE id=?", (ident,)).fetchone()["packet"]
+    requester.inbox._receive(("decision", profile["id"], "Tess", profile), packet)
+    requester.restart()
+    result = requester.inbox.get()["outgoing"][0]
+    assert result["status"] == "declined" and result["decision_note"] == "Try again tomorrow."
+    assert result["comment"] == "Please" and result["unread"]
+
+
+def test_invalid_config_fails_at_worker_start(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCKDOWN_APPROVAL_RELAY_URL", "https://worker.example")
+    monkeypatch.delenv("LOCKDOWN_APPROVAL_RELAY_TOKEN", raising=False)
+    inbox = supervisor_requests.Inbox(webapi.make_context(tmp_path / "requester.db"))
+
+    with pytest.raises(ValueError, match="LOCKDOWN_APPROVAL_RELAY_TOKEN"):
+        inbox.start()
+
+    assert inbox._thread is None
 
 
 def test_reconnect_restart_and_replay(desktops):

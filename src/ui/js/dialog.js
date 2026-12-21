@@ -49,6 +49,7 @@ export function isOpen(key) {
  *   key         `once` identity - the same key twice opens it once (the open handle is returned again)
  *   title, body (string of HTML, or a Node), buttons [{label, kind: "primary"|"danger"|"text", value, onClick, disabled}]
  *   wide        720 px instead of 520
+ *   side        slide in from the right without changing the page beneath it
  *   dismissable false: no X, Esc does nothing (or a function, asked each time, for "not right now")
  *   stack       true: when a dialog is open already, open on top of it in a layer of its own instead of swapping it;
  *               the one underneath is not touched and gets its focus back when this one closes
@@ -56,7 +57,7 @@ export function isOpen(key) {
  * A button closes the dialog with its `value` unless its onClick returns false. Returns {body, close(result), done, el}.
  * While an undismissable dialog (or a stacked one) is open no other dialog may replace it (null is returned).
  */
-export function openDialog({ key, title = "", body = "", buttons = [], wide = false, dismissable = true, stack: stackIt = false, onClose } = {}) {
+export function openDialog({ key, title = "", body = "", buttons = [], wide = false, side = false, dismissable = true, stack: stackIt = false, onClose } = {}) {
   const below = top();
   let layer = false;
   if (below) {
@@ -73,7 +74,7 @@ export function openDialog({ key, title = "", body = "", buttons = [], wide = fa
   if (layer) document.body.append(d);
   wire(d);
   const opener = document.activeElement;
-  d.className = "dialog" + (wide ? " wide" : "");
+  d.className = "dialog" + (wide ? " wide" : "") + (side ? " side" : "");
   d.innerHTML = `<div class="dlg-h"><h2>${esc(title)}</h2>${dismissable ? `<button class="icon-btn" type="button" data-close aria-label="Close">${ic("x")}</button>` : ""}</div><div class="dlg-b"></div>${buttons.length ? '<div class="dlg-f"></div>' : ""}`;
   const bodyEl = d.querySelector(".dlg-b");
   if (typeof body === "string") bodyEl.innerHTML = body; else bodyEl.append(body);
@@ -112,6 +113,13 @@ export function openDialog({ key, title = "", body = "", buttons = [], wide = fa
 export function closeDialog(result) {
   const cur = top();
   if (cur) cur.handle.close(result);
+}
+
+export function dismissDialog() {
+  const cur = top();
+  if (!cur) return false;
+  if (canDismiss(cur)) cur.handle.close();
+  return true;
 }
 
 /** Yes / no question. Resolves true on the confirming button, false on anything else (Cancel, X, Esc). */

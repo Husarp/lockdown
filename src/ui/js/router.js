@@ -1,4 +1,4 @@
-// The router: ten pages, one container each, kept mounted. Switching = hide one container, show another (no re-render).
+// The router: one container per page, kept mounted. Switching = hide one container, show another (no re-render).
 //
 // Page module (see pages/index.js): { mount(el, page), load(), patch(delta), show(opts), hide(), freshMs, events }.
 //   - mount(el, page)  once, on the first visit (module imported then, not before). `page` offers
@@ -14,12 +14,13 @@
 import { ld } from "./bridge.js";
 import { pages as registry } from "./pages/index.js";
 import { makeStub } from "./pages/stub.js";
+import { dismissDialog, isOpen } from "./dialog.js";
 import { errorCard, el, skPage } from "./ui.js";
 
 export const SKELETON_MS = 300;
 export const DEFAULT_FRESH_MS = 10_000;
 
-/** The ten sidebar pages in order; null = the separator before Settings. index.html carries the same list statically. */
+/** The sidebar pages in order. index.html carries the same list statically. */
 export const NAV = [
   { id: "dashboard", title: "Dashboard", icon: "dashboard" },
   { id: "blocking", title: "Blocking", icon: "ban" },
@@ -29,6 +30,7 @@ export const NAV = [
   { id: "modes", title: "Modes", icon: "target" },
   { id: "reminders", title: "Reminders", icon: "alarm" },
   { id: "notifications", title: "Notifications", icon: "bell" },
+  { id: "requests", title: "Requests", icon: "message" },
   null,
   { id: "settings", title: "Settings", icon: "settings" },
   { id: "about", title: "About", icon: "info" },
@@ -38,12 +40,14 @@ const isPage = (id) => PAGE_IDS.includes(id) || id === "whatsnew";
 
 export function createRouter(env = {}) {
   const doc = env.document || globalThis.document;          // (only used once start() / go() run: importing never touches the DOM)
+  const win = env.window || globalThis.window;
   const registryOf = env.pages || registry;
   const now = env.now || (() => Date.now());
   const report = (where, err) => { try { ld.call("log_client_error", `${where}: ${err && err.stack ? err.stack : err}`.slice(0, 2000)).catch(() => {}); } catch (_) { /* never throws */ } };
 
   const states = new Map();      // id -> page state
   let current = null;
+  let historyIndex = 0;
 
   const view = () => doc.getElementById("view");
 
@@ -172,11 +176,29 @@ export function createRouter(env = {}) {
   }
 
   // ---------------------------------------------------------------- going somewhere
-  function go(id, opts) {
+  function remember(id, opts, replace) {
+    const history = win?.history;
+    if (!history) return;
+    const index = replace ? historyIndex : historyIndex + 1;
+    try {
+      history[replace ? "replaceState" : "pushState"]({ lockdown: { id, opts, index } }, "", "#" + id);
+      historyIndex = index;
+    } catch (_) { /* a sandbox without history access */ }
+  }
+
+  function go(id, opts, historyMode = "push") {
+    if (id === "notifications" && opts?.tab === "requests") {
+      id = "requests";
+      const { tab, ...requestOptions } = opts;
+      opts = requestOptions;
+    }
     if (!isPage(id)) return false;
     const p = stateOf(id);
+    if (historyMode !== "none" && (current !== p || JSON.stringify(p.showOptions) !== JSON.stringify(opts))) {
+      remember(id, opts, historyMode === "replace" || !current);
+    }
     if (current === p) {
-      if (opts !== undefined) p.showOptions = opts;
+      p.showOptions = opts;
       if (p.active && p.mod && p.mod.show) { try { p.mod.show(opts); } catch (err) { report(`${id}.show`, err); } }
       return true;
     }
@@ -184,7 +206,6 @@ export function createRouter(env = {}) {
     current = p;
     p.showOptions = opts;
     setNav(id);
-    try { history.replaceState(null, "", "#" + id); } catch (_) { /* a file:// or sandboxed page */ }
     if (p.status === "new") {
       p.host = doc.createElement("section");
       p.host.className = "page-host";
@@ -220,13 +241,36 @@ export function createRouter(env = {}) {
       const id = typeof payload === "string" ? payload : payload && payload.page;
       go(id, payload && typeof payload === "object" ? payload : undefined);
     });
-    const fromHash = () => { const id = (location.hash || "").slice(1); return isPage(id) ? id : null; };
-    window.addEventListener("hashchange", () => { const id = fromHash(); if (id) go(id); });
-    go(fromHash() || "dashboard");
+    const fromHash = () => { const id = (win.location.hash || "").slice(1); return isPage(id) ? id : null; };
+    win.addEventListener("popstate", (event) => {
+      const visit = event.state?.lockdown;
+      if (!visit || !isPage(visit.id)) return;
+      historyIndex = visit.index;
+      go(visit.id, visit.opts, "none");
+    });
+    win.addEventListener("hashchange", () => {
+      const id = fromHash();
+      if (id && id !== current?.id) go(id, undefined, "replace");
+    });
+    win.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.repeat || isOpen() || doc.querySelector("dialog[open]")) return;
+      if (back()) event.preventDefault();
+    });
+    win.addEventListener("auxclick", (event) => {
+      if (event.button !== 3 || event.defaultPrevented) return;
+      if (dismissDialog() || back()) event.preventDefault();
+    });
+    go(fromHash() || "dashboard", undefined, "replace");
+  }
+
+  function back() {
+    if (!win?.history || historyIndex === 0) return false;
+    win.history.back();
+    return true;
   }
 
   return {
-    NAV, go, dirty, start, reload: (id) => { const p = states.get(id); return p ? reload(p) : undefined; },
+    NAV, go, back, dirty, start, reload: (id) => { const p = states.get(id); return p ? reload(p) : undefined; },
     get current() { return current ? current.id : null; },
     state: (id) => states.get(id),
   };

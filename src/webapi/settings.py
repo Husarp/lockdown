@@ -204,6 +204,29 @@ def reset_change_preview(ctx, at):
     return {"time": text, "looser": looser, "end": _iso(end), "end_text": _short_when(end)}
 
 
+def _check_reset_request(ctx, action, now=None):
+    now = ctx.now() if now is None else now
+    db = ctx.db
+    if _iso(db.limit_clock().day(now)[0]) != action["day"]:
+        raise supervisor_actions.ApprovalExpired("The original daily limit reset before the approval arrived.")
+    saved = db.get_setting(RESET_KEY)
+    if saved != action["expected"] or not reset_is_looser(saved, action["time"], now):
+        raise ApiError("The limit reset setting changed. Start the request again.")
+    return action
+
+
+def _approve_reset(ctx, action):
+    db = ctx.db
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        now = ctx.now()
+        _check_reset_request(ctx, action, now)
+        db.set_setting(RESET_KEY, apply_reset_now(action["expected"], action["time"], now))
+    _poke(ctx)
+    _dirty(ctx, "dashboard", "blocking", "screentime")
+    return {"reset": _reset_info(db, ctx.now())}
+
+
 @core.loosen
 def reset_change_apply(ctx, at, start_now=False):
     """Change the reset time. A later time, or an earlier one that takes over when the running limit day ends, is free.
@@ -222,8 +245,13 @@ def reset_change_apply(ctx, at, start_now=False):
         return {"reset": _reset_info(db, ctx.now())}
 
     if looser and start_now:
+        db, now = ctx.db, ctx.now()
+        start, end = db.limit_clock().day(now)
+        changes = [f"Restart today's limits when approved and reset them at {text} from then on"]
+        online = supervisor_actions.operation("reset_day", changes, until=end, day=_iso(start),
+                                              time=text, expected=db.get_setting(RESET_KEY))
         return ctx.guard.request([f"Start a fresh limit day now ({text} reset)"],
-                                 lambda: save(lambda saved, now: apply_reset_now(saved, text, now)))
+                                 lambda: save(lambda saved, now: apply_reset_now(saved, text, now)), online=online)
     return core.ok(save(lambda saved, now: change_reset(saved, text, now)))
 
 
@@ -247,9 +275,29 @@ def set_site_minimize_interval(ctx, seconds):
             return {"site_minimize_interval": seconds}
 
     with _minimize_interval_lock:
-        if seconds > minimize_interval(ctx.db):
-            return ctx.guard.request([f"Check minimized-site rules less often (every {seconds} seconds)"], save)
+        before = minimize_interval(ctx.db)
+        if seconds > before:
+            changes = [f"Check minimized-site rules every {seconds} seconds instead of every {before} seconds"]
+            online = supervisor_actions.operation("minimize_interval", changes, seconds=seconds, before=before,
+                                                  revision=ctx.db.setting_revision(MINIMIZE_INTERVAL_KEY))
+            return ctx.guard.request(changes, lambda: _approve_minimize_interval(ctx, online), online=online)
         return core.ok(save())
+
+
+def _check_minimize_interval_request(ctx, action):
+    if (ctx.db.setting_revision(MINIMIZE_INTERVAL_KEY) != action["revision"]
+            or minimize_interval(ctx.db) != action["before"]):
+        raise ApiError("The site minimize interval changed. Start the request again.")
+    return action
+
+
+def _approve_minimize_interval(ctx, action):
+    with _minimize_interval_lock:
+        _check_minimize_interval_request(ctx, action)
+        if not ctx.db.set_versioned_setting(MINIMIZE_INTERVAL_KEY, str(action["seconds"]),
+                                            expected_revision=action["revision"]):
+            raise ApiError("The site minimize interval changed. Start the request again.")
+    return {"site_minimize_interval": action["seconds"]}
 
 
 def _emergency_config(ctx, cfg) -> dict:

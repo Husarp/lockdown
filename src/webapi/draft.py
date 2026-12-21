@@ -133,7 +133,8 @@ def _online_draft(d):
     sites = [item for item in changed if item["item_type"] == "site"]
     lines.extend(f'{item["display_name"]} addresses: {item["target"]}' for item in sites)
     host = sites[0]["target"].split()[0] if len(changed) == len(sites) == 1 else None
-    return supervisor_actions.operation("draft", lines, host=host, requested=_draft_state_for_approval(d),
+    app = changed[0]["target"] if len(changed) == 1 and changed[0]["item_type"] == "app" else None
+    return supervisor_actions.operation("draft", lines, host=host, app=app, requested=_draft_state_for_approval(d),
                                         expected=supervisor_actions.fingerprint(_draft_state_for_approval(d, saved=True)))
 
 

@@ -12,13 +12,12 @@
 // reasons are built on the first load and reused; a box you are typing in is never overwritten by a reload. A Discard
 // (the `draft` push says "discarded") reloads the page so the boxes show the saved values again.
 import { ld } from "../bridge.js";
-import { requestPanel, requestSettings, wireRequests } from "./supervisor_requests.js";
 import { applyState, draftSetSetting, flushSettings } from "../draft.js";
 import { csec, csecNote, el, esc, field, helpBtn, helpText, ic, kic, seg, stepper, sw, toast, toggleHelp } from "../ui.js";
 
 export const freshMs = 10_000;
-export const events = ["draft", "notification_history", "supervisor_requests_changed", "visible"];
-const TABS = ["settings", "history", "requests"];
+export const events = ["draft", "notification_history", "visible"];
+const TABS = ["settings", "history"];
 
 export const PLACEHOLDERS = "{site}  {reason}  {until}";
 export const WARN_MIN = 1, WARN_MAX = 60;
@@ -137,7 +136,7 @@ function digestCard() {
 
 // ---------------------------------------------------------------- the page
 
-let root = null, page = null, requests = null;
+let root = null, page = null;
 let data = null, built = false, pending = false;     // pending: the draft has unsaved edits
 let historyRequest = 0;
 const historyDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -154,22 +153,18 @@ export function mount(host, p) {
     <div class="tabs" role="tablist" aria-label="Notifications">
       <button type="button" role="tab" id="nt-settings-tab" aria-controls="nt-settings" aria-selected="true" data-act="settings">Settings</button>
       <button type="button" role="tab" id="nt-history-tab" aria-controls="nt-history" aria-selected="false" tabindex="-1" data-act="history">History</button>
-      <button type="button" role="tab" id="nt-requests-tab" aria-controls="nt-requests" aria-selected="false" tabindex="-1" data-act="requests">Requests <i class="unread-dot" aria-hidden="true" hidden></i></button>
     </div>
     <div class="nt-settings" id="nt-settings" role="tabpanel" aria-labelledby="nt-settings-tab" data-k="settings">
       ${alertsCard()}
       <div class="grid-2">${warnCard()}${digestCard()}</div>
       ${frontCard()}
-      ${requestSettings()}
     </div>
     <section class="card" id="nt-history" role="tabpanel" aria-labelledby="nt-history-tab" data-k="history" tabindex="0" hidden>
       <p class="nt-history-state muted" data-k="history-state" role="status">Loading history…</p>
       <ol class="nt-history-list" aria-label="Recent notifications on this device" data-k="history-list"></ol>
     </section>
-    ${requestPanel()}
   </div>`;
   root = host;
-  requests = wireRequests(root);
   root.addEventListener("change", onChange);
   root.addEventListener("input", onInput);
   root.addEventListener("focusout", onFocusOut);
@@ -181,7 +176,7 @@ export function mount(host, p) {
       const index = TABS.indexOf(e.target.dataset.act);
       const step = e.key === "ArrowRight" ? 1 : -1;
       const tab = e.key === "Home" ? TABS[0] : e.key === "End" ? TABS.at(-1) : TABS[(index + step + TABS.length) % TABS.length];
-      selectTab(tab);
+      page.go("notifications", { tab });
       root.querySelector(`#nt-${tab}-tab`).focus();
     }
   });
@@ -241,7 +236,7 @@ function fill(d) {
 }
 
 export async function load() {
-  await Promise.all([ld.call("notifications_get").then(fill), requests.refresh()]);
+  fill(await ld.call("notifications_get"));
 }
 
 function selectTab(selected) {
@@ -253,7 +248,6 @@ function selectTab(selected) {
     q(tab).hidden = !active;
   }
   if (selected === "history") refreshHistory();
-  if (selected === "requests") requests.refresh();
 }
 
 async function refreshHistory() {
@@ -277,12 +271,8 @@ async function refreshHistory() {
 }
 
 export function show(opts) {
-  if (opts?.tab === "requests") {
-    selectTab("requests");
-    requests.open(opts);
-  }
+  selectTab(opts?.tab === "history" ? "history" : "settings");
   if (data) page.reload();                      // (another page may have changed the draft meanwhile)
-  refreshHistory();
 }
 
 export function hide() {
@@ -291,7 +281,6 @@ export function hide() {
 
 export function patch(delta) {
   const p = delta.payload;
-  if (delta.event === "supervisor_requests_changed" || (delta.event === "visible" && p?.visible)) requests.refresh();
   if (delta.event === "notification_history" || (delta.event === "visible" && p?.visible)) {
     refreshHistory();
     return;
@@ -382,7 +371,7 @@ async function onClick(e) {
   const b = e.target.closest("[data-act]");
   if (!b || b.dataset.act === "seg" || b.dataset.act === "step" || b.dataset.act === "toggle-press") return;
   switch (b.dataset.act) {
-    case "settings": case "history": case "requests": selectTab(b.dataset.act); break;
+    case "settings": case "history": page.go("notifications", { tab: b.dataset.act }); break;
     case "messages": {
       const open = b.getAttribute("aria-expanded") !== "true";
       b.setAttribute("aria-expanded", String(open));

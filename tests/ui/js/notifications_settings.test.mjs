@@ -116,12 +116,10 @@ test("History shows an empty state and updates with escaped text when a notice a
   const nodes = {
     '[data-k="settings"]': settings,
     '[data-k="history"]': history,
-    '[data-k="requests"]': { hidden: true },
     '[data-k="history-state"]': state,
     '[data-k="history-list"]': list,
     "#nt-settings-tab": settingsTab,
     "#nt-history-tab": historyTab,
-    "#nt-requests-tab": { setAttribute() {} },
   };
   const page = {
     addEventListener(name, handler) { this[name] = handler; },
@@ -134,7 +132,7 @@ test("History shows an empty state and updates with escaped text when a notice a
     return entries;
   };
   try {
-    nt.mount(page, {});
+    nt.mount(page, { go: (_id, opts) => nt.show(opts) });
     await page.click({ target: { closest() { return { dataset: { act: "history" } }; } } });
     assert.equal(settings.hidden, true);
     assert.equal(history.hidden, false);

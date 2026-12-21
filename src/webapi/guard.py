@@ -54,10 +54,11 @@ class _Pending:
     """One request waiting for its challenge."""
 
     def __init__(self, changes, action, cancel, force, dry=False, plain=None, uninstall=False, unlock_only=False,
-                 protect_challenge=False, online=None):
+                 protect_challenge=False, online=None, supervisor_action=None):
         self.changes, self.action, self.cancel, self.force = changes, action, cancel, force
         self.protect_challenge = protect_challenge
         self.online = online
+        self.supervisor_action = supervisor_action
         self.unlock_only = unlock_only  # explicit "Unlock to edit", rather than an individual change
         self.uninstall = uninstall  # the uninstaller's challenge: no password / authenticator steps, opens no unlock
         self.dry = dry              # a dry run ("Try the challenge"): a pass opens no unlock and starts no wait
@@ -66,6 +67,10 @@ class _Pending:
         self.mode = None            # set by begin(): phrase | grid | math | memory | sort | password | totp | waiting | closed
         self.run = None             # the challenges.Run (steps, puzzle, progress) while a puzzle is up
         self.requirements = None    # Anti-Bypass requirements used at begin()
+
+    def supervisor_blocked(self, cfg):
+        return (self.protect_challenge and self.supervisor_action is None
+                and antibypass.challenge_only(cfg))
 
     @property
     def phrase(self):
@@ -106,14 +111,16 @@ class GuardService:
     def request(self, changes: list[str], action, cancel=None, force: bool = False, dry: bool = False, steps=None,
                 phrase_opts=None, plain: bool = False, title: str | None = None, note: str | None = None,
                 uninstall: bool = False, unlock_only: bool = False, protect_challenge: bool = False,
-                online=None) -> Envelope:
+                online=None, supervisor_action=None) -> Envelope:
         """Run `action` now if Anti-Bypass allows it (status "free"; with force - a locked mode - only while a passed
         challenge is still unlocked), else keep it under a ticket for the challenge. `cancel` undoes whatever the
         page shows if the challenge is cancelled or never passed. `dry`: always the challenge, and passing it only runs
         `action` - no unlock is opened and no wait is started (nothing is allowed by it).
 
         `protect_challenge` marks a change to the challenge or its protection. While Protect the challenge is
-        on, it cannot run with a supervisor code, an online approval or a supervisor-opened edit window.
+        on, it needs a personal edit window or a separately supplied `supervisor_action`. That callback
+        runs only for this ticket and does not open a personal edit window. An online action must likewise
+        have an explicit record for the exact change.
 
         The bedtime variant (`plain=True`, with `steps`, and `phrase_opts` = {"complex", "grid"}; there is no own phrase):
         it ALWAYS asks, with exactly these steps - Anti-Bypass being free, closed (hours) or waiting changes nothing; a
@@ -144,7 +151,8 @@ class GuardService:
         pending = _Pending(changes, action, cancel, force, dry, variant, uninstall=uninstall and not plain,
                            unlock_only=unlock_only and not (plain or dry or uninstall),
                            protect_challenge=protect_challenge,
-                           online=online if not (plain or dry or uninstall or unlock_only) else None)
+                           online=online if not (plain or dry or uninstall or unlock_only) else None,
+                           supervisor_action=supervisor_action)
         ticket = secrets.token_urlsafe(18)
         with self._lock:
             previous = self._end_locked("was replaced by a new challenge")
@@ -170,10 +178,10 @@ class GuardService:
         with self._lock:
             if self._open is not pending or pending.mode is None or not pending.online:
                 raise core.ApiError("This change cannot be sent for approval. Start the change again.")
-            if pending.protect_challenge and antibypass.challenge_only(antibypass.settings(self._db())):
+            if pending.supervisor_blocked(antibypass.settings(self._db())):
                 raise core.ApiError("Complete the current challenge to change its settings.")
             if not self._online_peer():
-                raise core.ApiError("Pair with a supervisor in Notifications → Requests first.")
+                raise core.ApiError("Pair with a supervisor in Requests first.")
             request = describe_request(pending.online, self._now(self._db()))
             result = queue(request) if queue is not None else request
             self._end_locked("was sent for supervisor approval")
@@ -232,7 +240,7 @@ class GuardService:
                  else antibypass.asked_steps(cfg, self.secrets.ready()))
         return {"steps": steps, "grid": bool(cfg["grid"]), "complex": bool(cfg.get("complex")),
                 "own": antibypass.own_phrase(cfg), "enabled": bool(cfg["phrase"]),
-                "supervisor_blocked": pending.protect_challenge and antibypass.challenge_only(cfg),
+                "supervisor_blocked": pending.supervisor_blocked(cfg),
                 "wait": cfg["wait_min"] or 0,
                 "hours": cfg["windows"] if cfg["hours"] else None}
 
@@ -290,7 +298,7 @@ class GuardService:
                 data["request_unavailable"] = str(error)
             else:
                 data.update(request=True, request_peer=self._online_peer(), request_changes=request["changes"],
-                            request_host=request.get("host"))
+                            request_host=request.get("host"), request_app=request.get("app"))
         elif pending.unlock_only:
             data["request_unavailable"] = "To send a request, open the specific edit first, such as Add time. Unlock to edit has no specific change to approve."
         elif not (pending.dry or pending.plain or pending.uninstall) and (data["supervisor"] or self._online_peer()):
@@ -341,7 +349,7 @@ class GuardService:
             if self._open is not pending:
                 return self._unavailable(ticket)
             cfg, now = antibypass.settings(db), self._now(db)
-            if supervisor and pending.protect_challenge and antibypass.challenge_only(cfg):
+            if supervisor and pending.supervisor_blocked(cfg):
                 return fail("A supervisor code cannot turn off or change this challenge.")
             if pending.requirements is not None and pending.requirements != self._requirements(pending, cfg):
                 return fail("The challenge requirements changed. Start the change again.")
@@ -377,7 +385,7 @@ class GuardService:
                 shown = None if result == challenges.PASSED else self._shown(run)
         if supervisor:
             applog.record("challenge_passed", "Supervisor code accepted (" + self._for(pending) + ")", db)
-            return ok({"passed": True, "result": pending.action()})
+            return ok({"passed": True, "result": (pending.supervisor_action or pending.action)()})
         if result == challenges.MISMATCH:
             applog.record("challenge_failed", self._failed(pending, "what was typed didn't match"), db)
             return fail("That doesn't match - try again.")

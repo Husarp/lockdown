@@ -1,12 +1,15 @@
 # Online supervisor approvals
 
-On the supervisor's Windows PC, open **Notifications → Requests → Create invitation**.
+On the supervisor's Windows PC, open **Requests → Create invitation**.
 On the requester’s PC, choose **Use an invitation** in the same place. Keep the
 invitation between the two PCs. The existing supervisor codes can be used
 independently.
 
 The challenge can offer **Send request** for Add time, app and site rule edits,
-emergency unlock settings, and turning off an unprotected challenge.
+emergency unlock settings, Pause my blocks, stopping a locked mode, and
+changing or switching off the challenge. A supervisor can approve those exact changes even when Protect the
+challenge is on. A pause of a fixed duration starts when approval arrives. A
+rest-of-day pause ends at the original reset time.
 The action is fixed before the comment window opens. Online approval only
 authorizes that action and opens no general edit window.
 On an unpaired PC, **Send request** opens setup and links directly to the
@@ -51,3 +54,27 @@ Requests and decisions are kept locally for seven days. Windows popups are on
 by default while Lockdown is open or in the tray. The popup's **View request**
 button opens the matching item. Unread dots stay visible until you open the
 item, even if Windows popups are turned off.
+
+## Relay errors and reports
+
+Open **Requests** to see incoming requests at the top. Cloudflare pairings can
+attach a reply note when approving or declining. Received decisions stay in
+compact history rows, with any reply note inside the details.
+
+Lockdown shows the latest relay error under **Requests** and
+displays the HTTP status when the server returned one. On the Cloudflare pilot,
+**Send error report** queues the displayed error. The **Send error reports
+automatically** switch is off by default. Turning it off cancels unsent automatic
+reports. Reports you chose to send stay queued.
+
+Reports contain the status or error category, operation, first occurrence time,
+repeat count, a random report ID, and the Lockdown version. The relay can add
+the request's country. Report contents exclude approval messages, invitations,
+credentials, and device identifiers. Lockdown drops unsent reports after seven
+days. The pilot stores received reports separately for 14 days. The operator
+can inspect them in Cloudflare Durable Objects Data Studio.
+
+Automatic reporting also queues allowlisted window startup, page, and worker
+diagnostic codes on the same seven-day limit. Those reports are quiet and
+available before a supervisor is paired. The operator can open the separate
+`lockdown-app` object in **DiagnosticReports → Data Studio**.

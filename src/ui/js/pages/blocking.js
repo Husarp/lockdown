@@ -231,12 +231,12 @@ export function mount(h, p) {
   lockEl = q("lock");
   host.querySelector(".tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");
-    if (b) select(b.dataset.tab);
+    if (b && b.dataset.tab !== current) router.go("blocking", { tab: b.dataset.tab });
   });
   host.querySelector(".tabs").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     const i = TABS.findIndex((t) => t[0] === current), n = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length][0];
-    select(n);
+    router.go("blocking", { tab: n });
     host.querySelector(`[data-tab="${n}"]`).focus();
   });
   lockEl.querySelector("button").addEventListener("click", unlockToEdit);

@@ -189,7 +189,10 @@ def test_challenge_protection_keeps_quick_undo_for_other_settings(env):
 
 
 def test_supervisor_unlock_allows_ordinary_edits_only_when_challenge_is_protected(env, monkeypatch):
+    import challenge_secrets
+
     ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
+    challenge_secrets.set_totp(env.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
     monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
     unlock = env.api.antibypass_unlock_to_edit()["data"]["ticket"]
     assert env.guard.begin(unlock)["ok"]
@@ -199,11 +202,9 @@ def test_supervisor_unlock_allows_ordinary_edits_only_when_challenge_is_protecte
     disabling = env.api.antibypass_save({"phrase": False}, True)
     ticket = disabling["data"]["ticket"]
     shown = env.guard.begin(ticket)["data"]
-    assert not shown["supervisor"]
-    assert not env.guard.submit(ticket, {"supervisor": "123456"})["ok"]
+    assert shown["supervisor"]
     assert ab.challenge_only(ab.settings(env.db))
-    typing_time(env, shown["phrase"])
-    assert env.guard.submit(ticket, shown["phrase"])["data"]["passed"]
+    assert env.guard.submit(ticket, {"supervisor": "123456"})["data"]["passed"]
     assert not ab.settings(env.db)["phrase"]
 
 
@@ -218,14 +219,12 @@ def test_protected_challenge_allows_direct_supervisor_grant_for_site_edit(env, m
     assert env.guard.submit(ticket, {"supervisor": "123456"})["data"]["result"] == {"saved": 1}
 
 
-def test_protected_challenge_change_needs_a_personal_edit_window(env, monkeypatch):
+def test_protected_challenge_can_still_be_changed_by_completing_it(env):
     ab.save(env.db, {**ab.settings(env.db), "challenge_only": True})
     ab.unlock(env.db, NOW, wait=False)
-    monkeypatch.setattr(env.guard.secrets, "check_supervisor", lambda code: True)
-
     ticket = env.api.antibypass_save({"length": 60}, True)["data"]["ticket"]
     shown = env.guard.begin(ticket)["data"]
-    assert not shown["supervisor"] and not env.guard.submit(ticket, {"supervisor": "123456"})["ok"]
+    assert shown["mode"] == "phrase"
     assert ab.settings(env.db)["length"] == 30
     typing_time(env, shown["phrase"])
     assert env.guard.submit(ticket, shown["phrase"])["data"]["passed"]

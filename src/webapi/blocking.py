@@ -452,11 +452,12 @@ def _add_time_request(ctx, owner_id, minutes, group, options, day):
     if owner is None:
         raise ApiError("That limit is no longer available. Start Add time again.")
     host = owner["target"].split()[0] if not group and owner["item_type"] == "site" else None
+    app = owner["target"] if not group and owner["item_type"] == "app" else None
     scope = f"group {options['name']}" if group else options["name"]
     lines = [f"{scope}: add {minutes} min to today's daily time limit"]
     if options["note"]:
         lines.append(options["note"])
-    return supervisor_actions.operation("add_time", lines, host=host, until=datetime.fromisoformat(options["until"]),
+    return supervisor_actions.operation("add_time", lines, host=host, app=app, until=datetime.fromisoformat(options["until"]),
                                         owner_id=owner_id, minutes=minutes, group=group, day=day,
                                         target=supervisor_actions.fingerprint(owner))
 

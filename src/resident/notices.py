@@ -268,19 +268,30 @@ class Notices:
             if replace_key == "warnings" and self._warning_toast is not None:
                 # A configured repeat should request a new alert even inside the toast replacement window.
                 self.toaster.remove(self._warning_toast)
+            passive_warning = replace_key == "warnings" and not buttons and not sticky
             self.last_toast = self.toaster.send(
                 message, buttons, scenario="reminder" if sticky and not full else None,
-                expire_min=toasts.HELD_EXPIRE_MIN if full     # (missed over a game: still there afterwards)
+                expire_min=toasts.PASSING_EXPIRE_MIN if passive_warning
+                else toasts.HELD_EXPIRE_MIN if full
                 else toasts.EXPIRE_MIN if buttons or sticky or replace_key else toasts.PASSING_EXPIRE_MIN,
                 **({"replace_key": replace_key} if replace_key else {}))
         if replace_key == "blocks":
             self._block_toast = self.last_toast
         elif replace_key == "warnings":
             self._warning_toast = self.last_toast
+            if self._warning_toast is not None and not buttons and not sticky:
+                toast = self._warning_toast
+                self._timer(toasts.PASSING_EXPIRE_MIN * 60, lambda: self._expire_warning_toast(toast))
         if card:
             self.corner.notice(message, buttons, sticky=sticky,
                                **({"key": "notice:" + replace_key} if replace_key else {}))
         self.record(message)
+
+    def _expire_warning_toast(self, toast):
+        with self._batch_lock:
+            if self._warning_toast is toast:
+                self._warning_toast = None
+                self.toaster.remove(toast)
 
     def clear(self, toast):
         """Take a Windows notification down (on screen and in the notification centre), off the calling thread."""

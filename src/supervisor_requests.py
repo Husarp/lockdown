@@ -17,7 +17,8 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from resident.icons import clean_host
+from approval_reports import RelayError, Reports, SCHEMA as REPORT_SCHEMA
+from resident.icons import clean_exe, clean_host
 from supervisor_actions import ApprovalExpired
 from webapi.core import ApiError
 
@@ -50,7 +51,8 @@ CREATE TABLE IF NOT EXISTS requests (
     changes TEXT NOT NULL, comment TEXT NOT NULL, received_at TEXT NOT NULL,
     expires_at TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL,
     host TEXT, operation TEXT, delivery TEXT, sent_at TEXT NOT NULL, expiry_reason TEXT,
-    packet TEXT, decided_at TEXT, decision_received_at TEXT, unread INTEGER NOT NULL DEFAULT 0,
+    packet TEXT, decided_at TEXT, decision_received_at TEXT, unread INTEGER NOT NULL DEFAULT 0, app TEXT,
+    decision_note TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (direction, pair_id, id)
 );
 CREATE INDEX IF NOT EXISTS requests_delivery ON requests (delivery, sent_at);
@@ -80,6 +82,12 @@ def _changes(value):
     return value
 
 
+def _app_icon(value):
+    if isinstance(value, str) and value.lower().endswith(".exe"):
+        return clean_exe(value)
+    return None
+
+
 def _parse_utc(value):
     stamp = datetime.fromisoformat(value)
     if stamp.tzinfo is None or stamp.utcoffset() != timedelta():
@@ -107,20 +115,36 @@ def for_context(ctx):
         return ctx._supervisor_inbox
 
 
+def record_app_fault(ctx, code):
+    """Best-effort and consent-gated. The caller supplies an allowlisted code, never the error text."""
+    try:
+        for_context(ctx)._reports.record(code, "application", None, True)
+    except (OSError, sqlite3.Error):
+        _LOG.debug("Could not save an application diagnostic.")
+
+
 class Inbox:
     def __init__(self, ctx, transport=None):
         self.ctx = ctx
         db_path = ctx.db.path
         self.path = db_path.with_name(db_path.name + ".approvals")
         self._transport = transport
+        self._cloud = None
         self._stop = threading.Event()
         self._worker_lock = threading.Lock()
         self._thread = None
         with self._db() as db:
             db.executescript(_SCHEMA)
+            db.executescript(REPORT_SCHEMA)
         with self._db(write=True) as db:
-            if not any(row["name"] == "unread" for row in db.execute("PRAGMA table_info(requests)")):
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(requests)")}
+            if "unread" not in columns:
                 db.execute("ALTER TABLE requests ADD COLUMN unread INTEGER NOT NULL DEFAULT 0")
+            if "app" not in columns:
+                db.execute("ALTER TABLE requests ADD COLUMN app TEXT")
+            if "decision_note" not in columns:
+                db.execute("ALTER TABLE requests ADD COLUMN decision_note TEXT NOT NULL DEFAULT ''")
+        self._reports = Reports(self._db)
 
     @contextmanager
     def _db(self, write=False):
@@ -138,6 +162,10 @@ class Inbox:
         with self._worker_lock:
             if self._thread is not None and self._thread.is_alive():
                 return
+            if self._transport is None:
+                module = _relay_module()
+                self._transport = module.Relay()
+                self._cloud = module.CloudflareRelay()
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name="lockdown-approvals", daemon=True)
             self._thread.start()
@@ -155,12 +183,63 @@ class Inbox:
             try:
                 self.tick()
                 delay = POLL_SECONDS
+            except RelayError as exc:
+                delay = min(delay * 2, MAX_BACKOFF)
+                self._record_relay_error(exc)
             except Exception:
                 # The durable outbox retains anything whose publication failed.
                 # Exception text can contain relay URLs or request material.
                 _LOG.debug("Online approvals will retry.")
                 delay = min(delay * 2, MAX_BACKOFF)
+            if not self._stop.is_set():
+                try:
+                    with self._db() as db:
+                        send_report = self._report_target(db)
+                    send_application = self._cloud.report_application if self._cloud else None
+                    if (send_report or send_application) and self._reports.flush(send_report, send_application):
+                        self._changed()
+                except (OSError, sqlite3.Error):
+                    _LOG.debug("Relay error reports will retry.")
             self._stop.wait(delay)
+
+    def _report_target(self, db):
+        if getattr(self._transport, "can_report", False) is True:
+            return self._transport.send_report
+        if self._cloud:
+            row = db.execute("""SELECT profile FROM pairs WHERE json_extract(profile, '$.relay_access') IS NOT NULL
+                                ORDER BY role LIMIT 1""").fetchone()
+            if row:
+                profile = json.loads(row["profile"])
+                return lambda report: self._cloud.report_pair(profile, report)
+        return None
+
+    def _can_report(self):
+        with self._db() as db:
+            return self._report_target(db) is not None
+
+    def _record_relay_error(self, error):
+        try:
+            added = self._reports.record(error.operation, error.category, error.status, self._can_report())
+        except sqlite3.Error:
+            _LOG.debug("Could not save an approval relay error.")
+            return
+        if added:
+            self._changed()
+            publish = getattr(self.ctx, "publish", None)
+            if publish is not None:
+                publish("supervisor_relay_error", {"message": str(error)})
+
+    def set_report_uploads(self, automatic):
+        if not self._cloud and not self._can_report():
+            raise ApiError("Error reporting is unavailable on this relay.")
+        self._reports.settings(automatic)
+        self._changed()
+
+    def send_report(self, report_id):
+        if not self._can_report():
+            raise ApiError("Error reporting is unavailable on this relay.")
+        self._reports.queue(report_id)
+        self._changed()
 
     def _changed(self):
         publish = getattr(self.ctx, "publish", None)
@@ -194,16 +273,22 @@ class Inbox:
             paired = db.execute("SELECT name FROM pairs WHERE role='requester'").fetchone()
             if paired is not None:
                 result["paired"] = paired["name"]
+            cloud_supervising = {row["id"] for row in db.execute("""SELECT id FROM pairs WHERE role='supervisor'
+                                AND json_extract(profile, '$.relay_access') IS NOT NULL""")}
             for row in db.execute("SELECT * FROM requests ORDER BY received_at DESC, rowid DESC"):
                 data = {k: row[k] for k in ("id", "peer", "comment", "received_at", "expires_at", "status", "reason")}
                 data["changes"] = json.loads(row["changes"])
                 data["unread"] = bool(row["unread"])
-                data.update({k: row[k] for k in ("host", "decided_at", "decision_received_at") if row[k]})
+                data.update({k: row[k] for k in ("host", "app", "decided_at", "decision_received_at", "decision_note") if row[k]})
+                if row["direction"] == "incoming" and row["pair_id"] in cloud_supervising:
+                    data["can_reply"] = True
                 if row["status"] == "applying":
                     data.update(status="failed", reason=INTERRUPTED)
                 result[row["direction"]].append(data)
             result["popup_requests"] = self._popup(db, "requests")
             result["popup_results"] = self._popup(db, "results")
+            result["reports"] = self._reports.state(db, self._report_target(db) is not None)
+            result["reports"]["can_collect_app"] = self._cloud is not None
         return result
 
     def has_unread(self):
@@ -227,17 +312,32 @@ class Inbox:
 
     def create_pair(self, name):
         name = _text(name, "Requester name", 80, required=True)
+        use_cloudflare = self._cloud is not None and getattr(self._transport, "can_report", False) is not True
+        with self._db() as db:
+            self._check_supervisor_name(db, name, use_cloudflare)
+        module = _relay_module()
+        try:
+            if use_cloudflare:
+                profile, invitation = module.new_cloudflare_pair(self._cloud)
+            else:
+                profile, invitation = module.generate_pair()
+        except RelayError as exc:
+            raise ApiError(str(exc)) from None
         with self._db(write=True) as db:
-            names = [row["name"].casefold() for row in db.execute("SELECT name FROM pairs WHERE role='supervisor'")]
-            if name.casefold() in names:
-                raise ApiError("That requester name is already in use.")
-            if len(names) >= MAX_PAIRS:
-                raise ApiError("This desktop has reached the requester limit.")
-            profile, invitation = _relay_module().generate_pair()
+            self._check_supervisor_name(db, name, use_cloudflare)
             db.execute("INSERT INTO pairs VALUES (?, 'supervisor', ?, ?)",
                        (profile["id"], name, json.dumps(profile)))
         self._changed()
         return {"invitation": invitation}
+
+    @staticmethod
+    def _check_supervisor_name(db, name, use_cloudflare):
+        pairs = db.execute("""SELECT name, json_extract(profile, '$.relay_access') IS NOT NULL AS cloudflare
+                              FROM pairs WHERE role='supervisor'""").fetchall()
+        if any(row["name"].casefold() == name.casefold() and bool(row["cloudflare"]) == use_cloudflare for row in pairs):
+            raise ApiError("That requester name is already in use.")
+        if len(pairs) >= MAX_PAIRS:
+            raise ApiError("This desktop has reached the requester limit.")
 
     def prepare_pair(self, name, invitation):
         name = _text(name, "Supervisor name", 80, required=True)
@@ -306,17 +406,21 @@ class Inbox:
         host = request.get("host")
         if host and clean_host(host):
             payload["host"] = clean_host(host)
+        profile = json.loads(peer["profile"])
+        app = _app_icon(request.get("app"))
+        if app and "relay_access" in profile:
+            payload["app"] = app
         try:
-            packet = _relay_module().seal(json.loads(peer["profile"]), "request", payload)
+            packet = _relay_module().seal(profile, "request", payload)
         except ValueError:
             raise ApiError("This request is too large to send. Try a shorter comment or fewer changes.") from None
         db.execute("""INSERT INTO requests (id, direction, pair_id, peer, changes, comment, received_at,
                       expires_at, status, reason, host, operation, delivery, sent_at, expiry_reason, packet,
-                      decided_at, decision_received_at) VALUES (
-                      ?, 'outgoing', ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, 'request', ?, ?, ?, NULL, NULL)""",
+                      decided_at, decision_received_at, app) VALUES (
+                      ?, 'outgoing', ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, 'request', ?, ?, ?, NULL, NULL, ?)""",
                    (request_id, peer["id"], peer["name"], json.dumps(changes), comment,
                     now.isoformat(), expires.isoformat(), WAITING, host,
-                    json.dumps(request["operation"]), sent_at, request.get("expiry_reason"), packet))
+                    json.dumps(request["operation"]), sent_at, request.get("expiry_reason"), packet, app))
         return request_id
 
     @staticmethod
@@ -329,11 +433,12 @@ class Inbox:
             raise ApiError("Unknown approval request.")
         return rows[0]
 
-    def decide(self, request_id, decision):
+    def decide(self, request_id, decision, note=""):
         if decision in ("approve", "decline"):
             decision += "d"
         if decision not in ("approved", "declined"):
             raise ApiError("Choose Approve or Decline.")
+        note = _text(note, "Reply note", MAX_COMMENT)
         with self._db(write=True) as db:
             row = self._find(db, "incoming", request_id)
             now = self.ctx.now()
@@ -341,12 +446,19 @@ class Inbox:
                 raise ApiError("This request is no longer pending.")
             pair = db.execute("SELECT profile FROM pairs WHERE id=? AND role='supervisor'",
                               (row["pair_id"],)).fetchone()
-            packet = _relay_module().seal(json.loads(pair["profile"]), "decision",
-                                          {"v": 1, "id": request_id, "decision": decision,
-                                           "decided_at": _as_utc(now).isoformat()})
-            db.execute("""UPDATE requests SET status=?, reason='', delivery='decision', packet=?, decided_at=?, unread=0
+            if pair is None:
+                raise ApiError("This supervisor pairing is no longer available.")
+            profile = json.loads(pair["profile"])
+            payload = {"v": 1, "id": request_id, "decision": decision, "decided_at": _as_utc(now).isoformat()}
+            if note:
+                if "relay_access" not in profile:
+                    raise ApiError("Create a Cloudflare pairing to send reply notes.")
+                payload["note"] = note
+            packet = _relay_module().seal(profile, "decision", payload)
+            db.execute("""UPDATE requests SET status=?, reason='', delivery='decision', packet=?, decided_at=?,
+                          unread=0, decision_note=?
                           WHERE direction='incoming' AND id=? AND pair_id=?""",
-                       (decision, packet, now.isoformat(), request_id, row["pair_id"]))
+                       (decision, packet, now.isoformat(), note, request_id, row["pair_id"]))
         self._changed()
 
     def _maintain(self):
@@ -373,28 +485,62 @@ class Inbox:
         transport = _relay_module()
         if self._transport is None:
             self._transport = transport.Relay()
-        topics = {}
+        topics, cloud_pairs = {}, {}
         for (pair_id, role), (name, profile) in profiles.items():
             kind = "request" if role == "supervisor" else "decision"
-            topics[transport.topic(profile, kind)] = (kind, pair_id, name, profile)
-        for channel, message in self._transport.poll(list(topics)):
-            if self._stop.is_set():
-                return
-            if channel in topics:
-                self._receive(topics[channel], message)
+            entry = (kind, pair_id, name, profile)
+            if "relay_access" in profile:
+                cloud_pairs[pair_id] = entry
+            else:
+                topics[transport.topic(profile, kind)] = entry
+        failure = None
+        unreachable = set()
+        for entries, fetch in ((cloud_pairs, self._poll_cloudflare), (topics, self._poll_legacy)):
+            if not entries:
+                continue
+            try:
+                messages, unavailable = fetch(entries)
+                unreachable.update(unavailable)
+                if unavailable:
+                    failure = failure or RelayError("poll", "response")
+                for channel, message in messages:
+                    if self._stop.is_set():
+                        return
+                    if channel in entries:
+                        self._receive(entries[channel], message)
+            except RelayError as error:
+                failure = failure or error
+                unreachable.update(entry[1] for entry in entries.values())
         for row in pending:
             if self._stop.is_set():
                 return
             role = "requester" if row["direction"] == "outgoing" else "supervisor"
             profile = profiles.get((row["pair_id"], role))
-            if profile:
-                self._deliver(row, profile[1], transport)
+            if profile and row["pair_id"] not in unreachable:
+                try:
+                    self._deliver(row, profile[1], transport)
+                except RelayError as error:
+                    failure = failure or error
+                    unreachable.add(row["pair_id"])
+        if failure is not None:
+            raise failure
+
+    def _poll_cloudflare(self, entries):
+        if not self._cloud:
+            self._cloud = _relay_module().CloudflareRelay()
+        return self._cloud.poll_pairs([entry[3] for entry in entries.values()])
+
+    def _poll_legacy(self, entries):
+        return self._transport.poll(list(entries)), []
 
     def _deliver(self, row, profile, transport):
         kind = row["delivery"]
         if kind == "request" and datetime.fromisoformat(row["expires_at"]) <= self.ctx.now():
             return
-        self._transport.publish(transport.topic(profile, kind), row["packet"])
+        if "relay_access" in profile:
+            self._cloud.publish_pair(profile, row["packet"])
+        else:
+            self._transport.publish(transport.topic(profile, kind), row["packet"])
         with self._db(write=True) as db:
             db.execute("UPDATE requests SET delivery=NULL, packet=NULL WHERE direction=? AND pair_id=? AND id=?",
                        (row["direction"], row["pair_id"], row["id"]))
@@ -409,7 +555,7 @@ class Inbox:
             if not _valid_id(request_id):
                 return
             if kind == "request":
-                if packet.keys() - {"host"} != {"v", "id", "changes", "comment", "sent_at", "expires_at"}:
+                if packet.keys() - {"host", "app"} != {"v", "id", "changes", "comment", "sent_at", "expires_at"}:
                     return
                 changes = _changes(packet["changes"])
                 comment = _text(packet["comment"], "Comment", MAX_COMMENT)
@@ -418,13 +564,17 @@ class Inbox:
                 host = packet.get("host")
                 if host is not None and (not isinstance(host, str) or clean_host(host) != host):
                     return
+                app = _app_icon(packet.get("app"))
                 now = _as_utc(self.ctx.now())
                 if (not now - MAX_REQUEST_AGE <= sent_at <= now + FUTURE_TOLERANCE
                         or not sent_at < expires_at <= sent_at + APPROVAL_WINDOW):
                     return
             else:
-                if packet.keys() != {"v", "id", "decision", "decided_at"} or packet["decision"] not in ("approved", "declined"):
+                allowed = {"note"} if "relay_access" in profile else set()
+                if (packet.keys() - allowed != {"v", "id", "decision", "decided_at"}
+                        or packet["decision"] not in ("approved", "declined")):
                     return
+                note = _text(packet.get("note", ""), "Reply note", MAX_COMMENT)
                 decided_at = _parse_utc(packet["decided_at"])
                 now = _as_utc(self.ctx.now())
                 if not now - timedelta(days=HISTORY_DAYS) <= decided_at <= now + FUTURE_TOLERANCE:
@@ -432,11 +582,11 @@ class Inbox:
         except (ApiError, ValueError, TypeError, OverflowError):
             return
         if kind == "request":
-            self._incoming(pair_id, peer, request_id, changes, comment, sent_at, expires_at, host)
+            self._incoming(pair_id, peer, request_id, changes, comment, sent_at, expires_at, host, app)
         else:
-            self._decision(pair_id, request_id, packet["decision"], decided_at)
+            self._decision(pair_id, request_id, packet["decision"], decided_at, note)
 
-    def _incoming(self, pair_id, peer, request_id, changes, comment, sent_at, expires, host):
+    def _incoming(self, pair_id, peer, request_id, changes, comment, sent_at, expires, host, app=None):
         now = self.ctx.now()
         expired = expires <= _as_utc(now)
         status, reason = ("expired", EXPIRED) if expired else ("pending", "")
@@ -444,16 +594,16 @@ class Inbox:
             if db.execute("SELECT count(*) FROM requests").fetchone()[0] >= MAX_ROWS:
                 return
             inserted = db.execute("""INSERT OR IGNORE INTO requests (id, direction, pair_id, peer, changes,
-                 comment, received_at, expires_at, status, reason, host, sent_at, unread) VALUES
-                 (?, 'incoming', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+                 comment, received_at, expires_at, status, reason, host, sent_at, unread, app) VALUES
+                 (?, 'incoming', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
                                   (request_id, pair_id, peer, json.dumps(changes), comment,
-                                   now.isoformat(), _local_iso(expires), status, reason, host, sent_at.isoformat())).rowcount
+                                   now.isoformat(), _local_iso(expires), status, reason, host, sent_at.isoformat(), app)).rowcount
         if inserted:
             self._changed()
             if not expired:
                 self._notice(f"{peer}: {changes[0][:180]}", True, request_id)
 
-    def _decision(self, pair_id, request_id, decision, decided_at):
+    def _decision(self, pair_id, request_id, decision, decided_at, note=""):
         with self._db(write=True) as db:
             row = db.execute("""SELECT requests.* FROM requests JOIN pairs ON pairs.id=requests.pair_id
                                 WHERE requests.direction='outgoing' AND requests.pair_id=? AND requests.id=?
@@ -467,9 +617,9 @@ class Inbox:
                     status, reason = "late", row["expiry_reason"] or LATE
                 else:
                     status = "applying"
-            db.execute("""UPDATE requests SET decided_at=?, decision_received_at=?
+            db.execute("""UPDATE requests SET decided_at=?, decision_received_at=?, decision_note=?
                           WHERE direction='outgoing' AND pair_id=? AND id=?""",
-                       (_local_iso(decided_at), now.isoformat(), pair_id, request_id))
+                       (_local_iso(decided_at), now.isoformat(), note, pair_id, request_id))
             self._finish(db, row, status, reason)
         # The committed claim survives a crash after the protected action starts.
         if status == "applying":

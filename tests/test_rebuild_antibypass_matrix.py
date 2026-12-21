@@ -73,9 +73,10 @@ open_url overlay_ready
 page_ready protection_preview protection_set_updates protection_update_now reveal_in_explorer screentime_export_csv
 set_accent set_appearance set_goal set_icons_download set_scale suggest_clear_history ui_ready ui_setting update_check
 supervisor_pairing_create supervisor_request_send supervisor_request_decide supervisor_request_mark_read supervisor_request_resend supervisor_requests_set_popups
+supervisor_request_report_send supervisor_requests_auto_reports_set
 update_download update_install update_opened update_set_prefs whats_new_claim window_seen"""
 CLASSES = {kind: text.split() for kind, text in (("read", READ), ("tighten", TIGHTEN), ("loosen", LOOSEN), ("ui", UI))}
-COUNTS = {"read": 54, "tighten": 11, "loosen": 50, "ui": 54}
+COUNTS = {"read": 54, "tighten": 11, "loosen": 50, "ui": 56}
 # Loosen methods that are NOT a challenge: the emergency unlock's quota is their limit (BLUEPRINT 4: "not a challenge").
 QUOTA = ("emergency_unlock", "overlay_emergency")
 
@@ -84,7 +85,7 @@ def test_every_api_method_is_classified_here_and_the_count_is_known():
     table = {name: kind for kind, names in CLASSES.items() for name in names}
     assert sum(len(n) for n in CLASSES.values()) == len(table)              # (no name twice)
     assert dict(webapi.api_methods()) == table
-    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 169
+    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 171
 
 
 def test_every_public_function_of_a_webapi_module_is_an_api_method_or_marked_internal():
@@ -672,6 +673,7 @@ UI_ARGS = {
     "supervisor_pairing_create": ["Requester"],
     "supervisor_request_send": ["missing", ""], "supervisor_request_decide": ["missing", "approve"],
     "supervisor_request_mark_read": ["incoming", "missing"],
+    "supervisor_request_report_send": ["missing"], "supervisor_requests_auto_reports_set": [False],
     "supervisor_request_resend": ["missing", ""], "supervisor_requests_set_popups": [True, True],
     "applog_save": [],                                  # (no Save dialog in a test: it answers an error and changes nothing)
 }

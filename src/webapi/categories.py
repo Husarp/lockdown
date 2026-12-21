@@ -19,6 +19,7 @@ import sys
 import applog
 import antibypass
 import modes
+import supervisor_actions
 from blocker import hosts
 from blocker.apps import PROTECTED, exe_name, make_block_type
 
@@ -86,13 +87,17 @@ def _set_color(db, key: str, color: str):
     db.set_setting(KEY, json.dumps(cfg))
 
 
-def _remove(db, key: str):
+def _remove(db, key: str, *, pending=False):
     """Delete an own category; its apps and sites go back to their default category."""
     cfg = _config(db)
     cfg["custom"] = [c for c in cfg.get("custom", []) if c["key"] != key]
     cfg.get("colors", {}).pop(key, None)
-    db.set_setting(KEY, json.dumps(cfg))
-    db.write("DELETE FROM categories WHERE category = ?", (key,))
+    if pending:
+        db.conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (KEY, json.dumps(cfg)))
+        db.conn.execute("DELETE FROM categories WHERE category = ?", (key,))
+    else:
+        db.set_setting(KEY, json.dumps(cfg))
+        db.write("DELETE FROM categories WHERE category = ?", (key,))
 
 
 # ---------------------------------------------------------------- checking what the page sends
@@ -200,7 +205,56 @@ def _free_assignment(db, kind, name, key) -> bool:
     return True
 
 
-def _assign_request(ctx, kind, name, key, changes, action):
+def _category_request_state(db):
+    memberships = sorted((kind, name, key) for (kind, name), key in db.categories().items())
+    return supervisor_actions.fingerprint([_config(db), memberships, db.list_items(), db.list_groups(), modes.load(db)])
+
+
+def _category_operation(ctx, changes, edit, **fields):
+    kind, name = fields.get("target_kind"), fields.get("name")
+    if kind == "site":
+        try:
+            if hosts.normalize_host(name) != name:
+                return None
+        except ValueError:
+            return None
+    return supervisor_actions.operation("categories", changes, edit=edit, host=name if kind == "site" else None,
+                                          app=name if kind == "app" else None,
+                                          expected=_category_request_state(ctx.db), **fields)
+
+
+def _check_category_request(ctx, action):
+    if _category_request_state(ctx.db) != action["expected"]:
+        raise ApiError("The categories, assignments or block targets changed. Start the request again.")
+    return action
+
+
+def _approve_category(ctx, action):
+    db = ctx.db
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        _check_category_request(ctx, action)
+        edit = action["edit"]
+        if edit in ("add", "add_move"):
+            _free_name(db, action["category_name"])
+            key = _add(db, action["category_name"], action["color"], pending=True)
+        else:
+            key = action["category"]
+            category = _find(db, key)
+        if edit == "delete":
+            if category["builtin"]:
+                raise ApiError("The built-in categories can't be deleted.")
+            _remove(db, key, pending=True)
+        elif edit in ("move", "add_move"):
+            db.conn.execute("INSERT INTO categories (kind, name, category) VALUES (?, ?, ?) "
+                            "ON CONFLICT(kind, name) DO UPDATE SET category = excluded.category",
+                            (action["target_kind"], action["name"], key))
+        elif edit != "add":
+            raise ApiError("This category edit isn't supported.")
+    applog.record("change", action["changes"][0], db)
+
+
+def _assign_request(ctx, kind, name, key, changes, action, online):
     # Serialize the source-category/protection check with the write: concurrent bridge calls must not
     # reuse a first move after another call has assigned the item or added a category rule.
     db = ctx.db
@@ -215,7 +269,7 @@ def _assign_request(ctx, kind, name, key, changes, action):
     except BaseException:
         db.conn.rollback()
         raise
-    return ctx.guard.request(changes, action)
+    return ctx.guard.request(changes, action, online=online)
 
 
 @core.ui
@@ -234,7 +288,8 @@ def category_add(ctx, name, color):
     def action():
         _free_name(ctx.db, name)
         return {"key": _add(ctx.db, name, color), "name": name, "color": color}
-    return ctx.guard.request([f"Add the {name} category"], action)
+    changes = [f"Add the {name} category"]
+    return ctx.guard.request(changes, action, online=_category_operation(ctx, changes, "add", category_name=name, color=color))
 
 
 @core.loosen
@@ -248,7 +303,8 @@ def category_remove(ctx, key):
         _find(ctx.db, key)
         _remove(ctx.db, key)
         return {"key": key}
-    return ctx.guard.request([f"Delete the {found['name']} category (its apps and sites go back to their default)"], action)
+    changes = [f"Delete the {found['name']} category (its apps and sites go back to their default)"]
+    return ctx.guard.request(changes, action, online=_category_operation(ctx, changes, "delete", category=key))
 
 
 @core.loosen
@@ -266,7 +322,9 @@ def category_assign(ctx, kind, name, key):
             ctx.db.set_category(kind, name, key)
             applog.record("change", f"Category: {name} moved to {found['name']}", ctx.db)
         return {"kind": kind, "name": name, "category": key}
-    return _assign_request(ctx, kind, name, key, [f"Move {name} to the {found['name']} category"], action)
+    changes = [f"Move {name} to the {found['name']} category"]
+    online = _category_operation(ctx, changes, "move", target_kind=kind, name=name, category=key)
+    return _assign_request(ctx, kind, name, key, changes, action, online)
 
 
 @core.loosen
@@ -287,7 +345,9 @@ def category_add_and_assign(ctx, kind, name, cat_name, color):
             applog.record("change", f"Category: {name} moved to the new category {cat_name}", ctx.db)
         return {"kind": kind, "name": name, "category": key, "color": color, "category_name": cat_name}
     # None represents a fresh category for the protection check (it cannot preserve any existing coverage).
-    return _assign_request(ctx, kind, name, None, [f"Add the {cat_name} category and move {name} into it"], action)
+    changes = [f"Add the {cat_name} category and move {name} into it"]
+    online = _category_operation(ctx, changes, "add_move", target_kind=kind, name=name, category_name=cat_name, color=color)
+    return _assign_request(ctx, kind, name, None, changes, action, online)
 
 
 # ---------------------------------------------------------------- Add to group (the draft) and Show in Explorer

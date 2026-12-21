@@ -1,18 +1,69 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NAV, PAGE_IDS } from "../../../src/ui/js/router.js";
+import { createRouter, NAV, PAGE_IDS } from "../../../src/ui/js/router.js";
 import { PATHS, symbol } from "../../../src/ui/js/icons.js";
 import { clockText, hhmm, parseNaive } from "../../../src/ui/js/shell.js";
 import { DAYN, esc, fmt, status, tag } from "../../../src/ui/js/ui.js";
 
 const html = readFileSync(new URL("../../../src/ui/index.html", import.meta.url), "utf8");
 
-test("the sidebar has the ten pages in the mock's order, a separator before Settings", () => {
-  assert.deepEqual(PAGE_IDS, ["dashboard", "blocking", "antibypass", "screentime", "netlog", "modes", "reminders", "notifications", "settings", "about"]);
-  assert.equal(NAV.length, 11);
-  assert.equal(NAV[8], null);
-  assert.equal(NAV[9].id, "settings");
+test("the sidebar has a dedicated Requests page and a separator before Settings", () => {
+  assert.deepEqual(PAGE_IDS, ["dashboard", "blocking", "antibypass", "screentime", "netlog", "modes", "reminders", "notifications", "requests", "settings", "about"]);
+  assert.equal(NAV.length, 12);
+  assert.equal(NAV[9], null);
+  assert.equal(NAV[10].id, "settings");
+});
+
+test("Escape and mouse Back return to the last page or Blocking tab without adding a visit", async () => {
+  const win = new EventTarget();
+  win.location = { hash: "" };
+  const entries = [];
+  let at = -1;
+  win.history = {
+    replaceState(state, _title, hash) {
+      if (at === -1) at = 0;
+      entries[at] = [state, hash];
+      win.location.hash = hash;
+    },
+    pushState(state, _title, hash) {
+      entries.splice(++at);
+      entries[at] = [state, hash];
+      win.location.hash = hash;
+    },
+    back() {
+      if (!at) return;
+      const [state, hash] = entries[--at];
+      win.location.hash = hash;
+      win.dispatchEvent(Object.assign(new Event("popstate"), { state }));
+    },
+  };
+  const view = { append() {}, scrollTop: 0 };
+  const nav = new EventTarget();
+  const doc = {
+    createElement() { return { dataset: {}, style: {} }; },
+    getElementById(id) { return id === "view" ? view : id === "nav" ? nav : null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+  let shown;
+  const stub = () => ({ mount() {}, load() {}, show(opts) { shown = opts; } });
+  const router = createRouter({ window: win, document: doc, pages: { dashboard: stub, blocking: stub, requests: stub } });
+  router.start();
+  router.go("blocking", { tab: "groups" });
+  router.go("blocking", { tab: "add", edit: 4 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(shown, { tab: "add", edit: 4 });
+  const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" });
+  win.dispatchEvent(esc);
+  assert.equal(esc.defaultPrevented, true);
+  assert.deepEqual(shown, { tab: "groups" });
+  const backClick = Object.assign(new Event("auxclick", { cancelable: true }), { button: 3 });
+  win.dispatchEvent(backClick);
+  assert.equal(backClick.defaultPrevented, true);
+  assert.equal(router.current, "dashboard");
+  assert.equal(router.back(), false);
+  assert.equal(entries.length, 3);
 });
 
 test("index.html carries the same navigation as router.js (so the first paint needs no JS)", () => {

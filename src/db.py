@@ -334,6 +334,7 @@ WRITE_RETRY_SEC = 10     # a structural write from the window is retried this lo
 # is free): only how the window looks / what it last showed. Everything else is written at once (see set_setting).
 DEFERRABLE_PREFIXES = ("ui.", "dash.", "screentime.", "stats.goal_hours", "notify.last_alert", "updates.",
                        "digest.last")
+VERSIONED_SETTINGS = {"app.off", "site_minimize.interval_sec"}
 
 
 def deferrable(key: str) -> bool:
@@ -808,10 +809,13 @@ class Database:
         return at.isoformat(" ", timespec="microseconds")
 
     @_write
-    def change_pause(self, now: datetime, value: str):
+    def change_pause(self, now: datetime, value: str, *, expected_revision=None):
         """Close the previous interval and publish its replacement together."""
         with self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
+            revision = self.get_setting(pause.REVISION_KEY, "0")
+            if expected_revision is not None and revision != expected_revision:
+                return False
             old = self.get_setting(pause.KEY) or ""
             previous = pause._load(old)
             current = pause._load(value)
@@ -825,10 +829,14 @@ class Database:
             self.conn.execute("DELETE FROM quota_pauses WHERE until <= started OR until < ?",
                               (self._quota_stamp(now - timedelta(days=2)),))
             self.conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (pause.KEY, value))
+            self.conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, '0')", (pause.REVISION_KEY,))
+            self.conn.execute("UPDATE settings SET value = CAST(value AS INTEGER) + 1 WHERE key = ?",
+                              (pause.REVISION_KEY,))
         if old != value and not applog.is_quiet():
             display = json.dumps({**current, "started": current["started"].strftime(TIME_FMT),
                                   "until": current["until"].strftime(TIME_FMT)}) if current else ""
             applog_changes.setting_changed(self, pause.KEY, old, display)
+        return True
 
     def quota_pauses(self, start: datetime, end: datetime):
         rows = self.conn.execute("SELECT started, until FROM quota_pauses WHERE until > ? AND started <= ?",
@@ -1164,11 +1172,37 @@ class Database:
     def set_setting(self, key: str, value: str):
         """Save a setting. A setting that is a choice of yours (applog_changes.watched) also leaves a line in the App log
         saying what changed, in words - this is the one place every such change passes, whichever page or process made it."""
+        if key in VERSIONED_SETTINGS:
+            self.set_versioned_setting(key, value)
+            return
         watch = applog_changes.watched(key) and not applog.is_quiet()
         old = self.get_setting(key) if watch else None
         self._set_setting(key, value)
         if watch and old != value:
             applog_changes.setting_changed(self, key, old, value)
+
+    def setting_revision(self, key: str) -> str:
+        return self.get_setting(f"{key}.revision", "0")
+
+    @_write
+    def set_versioned_setting(self, key: str, value: str, *, expected_revision=None) -> bool:
+        """Store an approval-sensitive setting and its revision together, optionally rejecting a stale edit."""
+        if key not in VERSIONED_SETTINGS:
+            raise ValueError("This setting has no revision.")
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            if expected_revision is not None and self.setting_revision(key) != expected_revision:
+                return False
+            old = self.get_setting(key)
+            if old == value:
+                return True
+            self.conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+            self.conn.execute("INSERT INTO settings (key, value) VALUES (?, '1') "
+                              "ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1", (f"{key}.revision",))
+        if applog_changes.watched(key) and not applog.is_quiet():
+            applog_changes.setting_changed(self, key, old, value)
+        return True
 
     @_write
     def add_app_event(self, source: str, kind: str, text: str):

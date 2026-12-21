@@ -90,11 +90,22 @@ test("the search text is made once and is not part of the data", () => {
   assert.equal(JSON.stringify(e).includes("_hay"), false);
 });
 
-test("chips are escaped and coloured by state", () => {
-  const html = ov.chipsHtml([{ t: "Limit: <b>x</b>", k: "danger", r: "time_limit" }, { t: "+ 10 min", k: "allowance", r: "allowance" }, { t: "→ G · disabled", k: "neutral", r: "group" }]);
+test("standalone chips are escaped and coloured by state", () => {
+  const html = ov.chipsHtml([{ t: "Blocked: <b>x</b>", k: "danger", r: "permanent" }, { t: "+ 10 min", k: "allowance", r: "allowance" }, { t: "→ G · disabled", k: "neutral", r: "group" }]);
   assert.ok(html.includes("k-block") && html.includes("k-mode") && html.includes("k-grey"));
   assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;") && !html.includes("<b>x</b>"));
   assert.equal(ov.chipsHtml([]), "");
+});
+
+test("an allowance and a temporary grant are shown on their matching rule line", () => {
+  const html = ov.chipsHtml([
+    { t: "Blocked: Mon 08:00–15:00", k: "danger", r: "scheduled" },
+    { t: "+ 5 min allowed during blocked hours", k: "allowance", r: "allowance" },
+    { t: "Limit: 15m / 1h 00m + 5m extra today", k: "warn", r: "time_limit" },
+  ]);
+  assert.match(html, /Blocked: Mon 08:00–15:00 \(\+5 min during blocked hours\)/);
+  assert.match(html, /Limit: 15m \/ 1h 00m today \(\+5m\)/);
+  assert.equal((html.match(/class="bchip /g) || []).length, 2);
 });
 
 // ---------------------------------------------------------------- the page shell

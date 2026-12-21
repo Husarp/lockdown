@@ -169,7 +169,7 @@ function challengeCard() {
   return `<section class="card card-x" data-card="challenges"><header class="card-h">${kic("k-brand", "keyboard")}<h3>Challenges</h3></header>
     <div class="card-b">
       ${field("Ask a challenge", "Before anything that loosens a block - the steps below, one after another.", sw(false, 'data-k="phrase" aria-label="Ask a challenge"'), "lead")}
-      ${field("Protect the challenge", "Complete your current challenge to change it or turn off protection. Supervisor codes and online approvals still work for ordinary changes.", sw(false, 'data-k="challenge_only" aria-label="Protect the challenge"'))}
+      ${field("Protect the challenge", "Changing the challenge requires completing it or getting supervisor approval for that specific change.", sw(false, 'data-k="challenge_only" aria-label="Protect the challenge"'))}
       ${csec(k, "layers", "Steps - done top to bottom", `
         <div class="ab-steps" data-k="steps"></div>
         <div class="ab-savebar"><p class="ab-why" data-k="steps-why" role="status"></p>
@@ -207,7 +207,7 @@ function pauseCard() {
         <label class="check"><input type="checkbox" data-k="p-silent"><span>Silence all notifications (warnings, reminders, bedtime and break alerts, pop-ups)</span></label></div>
       <div class="hstack"><button class="btn btn-primary" type="button" data-act="pause" data-k="p-start">${ic("pause")}Pause my blocks</button>
         <button class="btn btn-primary" type="button" data-act="resume" data-k="p-resume" hidden>${ic("play")}Resume blocking</button></div>
-      <p class="small muted">Unblocks every site and app on your list for a while - hours, time limits, opening limits, modes, temporary and permanent blocks. The protection lists, blocked words and SafeSearch keep working. Your time, allowances and openings stay available while paused. The pause ends by itself. Starting it needs the challenge, and resuming early is free. No emergency unlock is used.</p>
+      <p class="small muted">Unblocks every site and app on your list for a while - hours, time limits, opening limits, modes, temporary and permanent blocks. The protection lists, blocked words and SafeSearch keep working. Your time, allowances and openings stay available while paused. The pause ends by itself. When Anti-Bypass is locked, you can pass the challenge, use a supervisor code, or request approval. Resuming early is free. No emergency unlock is used.</p>
     </div></section>`;
 }
 

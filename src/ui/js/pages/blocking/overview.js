@@ -104,7 +104,20 @@ const CHIP_ICON = { permanent: "ban", scheduled: "clock", temporary: "hourglass"
 
 /** The markup of a row's chips (a string; set only when the chips changed). */
 export function chipsHtml(chips) {
-  return chips.map((c) => `<span class="bchip ${CHIP_CLASS[c.k] || "k-grey"}">${ic(CHIP_ICON[c.r] || "clock")}<span>${esc(c.t)}</span></span>`).join("");
+  const rows = [];
+  for (const chip of chips) {
+    const previous = rows.at(-1);
+    if (chip.r === "allowance" && (previous?.r === "scheduled" || previous?.r === "time_limit")) {
+      previous.t += ` (${chip.t.replace(/^\+\s+/, "+").replace(" allowed during blocked hours", " during blocked hours")})`;
+    } else {
+      const t = chip.r === "time_limit" ? chip.t.replace(
+        / \+ ([\dhm ]+) extra today(?: \(([^)]+)\))?/,
+        (_, extra, period = "today") => ` ${period} (+${extra})`,
+      ) : chip.t;
+      rows.push({ ...chip, t });
+    }
+  }
+  return rows.map((c) => `<span class="bchip ${CHIP_CLASS[c.k] || "k-grey"}">${ic(CHIP_ICON[c.r] || "clock")}<span>${esc(c.t)}</span></span>`).join("");
 }
 
 // ---------------------------------------------------------------- state
@@ -128,7 +141,6 @@ const STYLE = `<style>
 .bo-h h3 { flex: none; }
 .bo-grid { --bo-name: minmax(calc(140px * var(--s)), 1.1fr); --bo-rules: minmax(0, 2fr); --bo-status: calc(190px * var(--s));
   grid-template-columns: var(--app-icon) var(--bo-name) var(--bo-rules) var(--bo-status) calc(40px * var(--s)); }
-.bo-grid[data-many-rules] { --bo-name: minmax(calc(120px * var(--s)), .75fr); --bo-rules: minmax(0, 3fr); }
 .bo-head { display: grid; align-items: center; gap: var(--sp-3); height: calc(34px * var(--s)); padding: 0 var(--sp-4); background: var(--surface-2); border-bottom: 1px solid var(--line); }
 .bo-row { height: auto; min-height: var(--row-h); padding-block: var(--sp-1); padding-right: var(--sp-3); }
 .bo-row .name { gap: 1px; }
@@ -136,7 +148,7 @@ const STYLE = `<style>
 .bo-nl b { min-width: 0; }
 .bo-type { flex: none; font-style: normal; font-weight: var(--fw-regular); }
 .bo-type[hidden] { display: none; }
-.bo-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.bo-chips { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
 .bchip { display: inline-flex; align-items: center; gap: 4px; min-height: calc(20px * var(--s)); max-width: 100%; padding: 2px var(--sp-2); border-radius: var(--r-pill);
   background: var(--k-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.3; }
 .bchip .ic { flex: none; color: var(--k); width: calc(12px * var(--s)); height: calc(12px * var(--s)); }
@@ -226,7 +238,6 @@ function setChips(node, chips) {
   if (node._chipSig !== sig) {
     node._chipSig = sig;
     r.chips.innerHTML = chipsHtml(chips);
-    node.toggleAttribute("data-many-rules", chips.length >= 3);
   }
 }
 

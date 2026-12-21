@@ -19,6 +19,7 @@ import json
 from datetime import datetime, timedelta
 
 KEY = "pause.blocks"   # JSON {"started", "until" (trusted local time), "silent": bool}; "" = not paused
+REVISION_KEY = "pause.blocks.revision"
 REST_OF_DAY = "Rest of the day"
 DURATIONS = {"30 min": 30, "1 h": 60, "2 h": 120, "4 h": 240, REST_OF_DAY: None}   # label -> minutes (None: the day)
 MAX_SPAN = timedelta(days=1)   # the longest a pause can run ("Rest of the day" ends at the next reset time)
@@ -64,11 +65,14 @@ def end_for(db, minutes: int | None, now: datetime) -> datetime:
     return now + timedelta(minutes=minutes)
 
 
-def start(db, now: datetime, minutes: int | None, silent: bool) -> datetime:
+def start(db, now: datetime, minutes: int | None, silent: bool, *, expected_revision=None, approved_end=None) -> datetime:
     """Pause the blocks (the caller has had the challenge passed). Replaces a pause already running."""
-    end = end_for(db, minutes, now)
-    db.change_pause(now, json.dumps({"started": now.isoformat(" "), "until": end.isoformat(" "),
-                                     "silent": bool(silent)}))
+    end = approved_end if approved_end is not None else end_for(db, minutes, now)
+    value = json.dumps({"started": now.isoformat(" "), "until": end.isoformat(" "), "silent": bool(silent)})
+    if expected_revision is None:
+        db.change_pause(now, value)
+    elif not db.change_pause(now, value, expected_revision=expected_revision):
+        raise ValueError("The pause changed. Start the request again.")
     return end
 
 

@@ -225,11 +225,13 @@ class Hub:
     """What the workers share: the newest snapshot, the listeners told about each new one, the notice callback, the
     clocks, the Win32 module, and the error log. One per agent."""
 
-    def __init__(self, db_path=None, clock: Clock | None = None, win=None, usage=None, log_sink=None):
+    def __init__(self, db_path=None, clock: Clock | None = None, win=None, usage=None, log_sink=None,
+                 report_fault=None):
         self.db_path = db_path
         self.clock = clock or Clock()
         self._win, self._usage = win, usage
         self.log_sink = log_sink or (lambda text: log.error(text))
+        self.report_fault = report_fault
         self.snapshot: "snapshot.StatusSnapshot | None" = None   # the newest; replaced whole, read from any thread
         self.listeners: list = []                  # fn(old, new): called on the StatusWorker after every snapshot
         self.notify = Notifier(self)
@@ -279,6 +281,8 @@ class Hub:
                 self._errors.clear()
             self._errors[key] = now
         self.log_sink(f"ERROR Lockdown {who}: {text}")
+        if self.report_fault is not None:
+            self.report_fault(who)
 
 
 # ---------------------------------------------------------------- the base

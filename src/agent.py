@@ -25,6 +25,17 @@ HAND_OVER_SEC = 10      # after a failure this process is gone within this, even
 MB_OK, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST = 0x0, 0x30, 0x10000, 0x40000
 _failed_lock = threading.Lock()
 _failed: list = []
+_WORKER_REPORTS = {
+    "status": "worker_status", "block-events": "worker_blocks", "watcher": "worker_watcher",
+    "minimize": "worker_minimize", "grey": "worker_display", "reminders": "worker_reminders",
+    "updates": "worker_updates", "netlog": "worker_network",
+}
+
+
+def _record_fault(ctx, code):
+    from supervisor_requests import record_app_fault
+
+    record_app_fault(ctx, code)
 
 
 def _log(message: str):
@@ -264,8 +275,12 @@ def _run(argv: list[str], events, state: dict) -> int:
     applog.install_error_log()
     applog.process_started(ctx.db, VERSION, extra=applog.args_text(argv[1:]))
     from resident import overlay
-    win = windows.create(base_url, overlay.saved_background(), js_api=webapi.build_api(ctx),   # (the page's own --bg)
-                         overlay_background=overlay.saved_background())
+    try:
+        win = windows.create(base_url, overlay.saved_background(), js_api=webapi.build_api(ctx),
+                             overlay_background=overlay.saved_background())
+    except Exception:
+        _record_fault(ctx, "window_start")
+        raise
     state["win"] = win
     started = time.monotonic()
 
@@ -284,6 +299,7 @@ def _run(argv: list[str], events, state: dict) -> int:
                 return
             state["reason"] = reason
         diag.note(f"the new window could not be used: {reason}", important=True)
+        _record_fault(ctx, "window_start")
 
         def leave():
             diag.note("the window loop did not end - leaving now", important=True)
@@ -328,7 +344,8 @@ def _run(argv: list[str], events, state: dict) -> int:
     site_icons = icon_prefetch.attach(ctx, icon_service)   # UP15: real icons for your sites (starts in start_up; after ctx.publish)
 
     from resident import reminder_ui, workers
-    hub = workers.Hub(log_sink=_log)
+    hub = workers.Hub(log_sink=_log, report_fault=lambda source: _record_fault(
+        ctx, _WORKER_REPORTS.get(source, "worker_other")))
     from resident import grayscale     # the screen's colour: "Grey it" and bedtime grayscale (its thread; colour back on exit / crash)
     hub.grey = grayscale.GreyScreen(log=lambda text: _log(f"WARNING {text}"))
     grayscale.install_exit_hooks(hub.grey)
@@ -408,6 +425,7 @@ def _run(argv: list[str], events, state: dict) -> int:
     except Exception as error:      # (pywebview could not start at all: no .NET / pythonnet, a broken bundle ...)
         import traceback
         diag.note(f"the window loop failed: {traceback.format_exc()}", important=True)
+        _record_fault(ctx, "window_start")
         state["reason"] = state["reason"] or f"the window loop failed ({error!r})"
     if approval_worker is not None:
         approval_worker.stop()

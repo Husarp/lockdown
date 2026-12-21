@@ -269,9 +269,9 @@ async function refreshRequestBadge() {
   try {
     const unread = await ld.call("supervisor_requests_has_unread");
     if (revision !== requestBadgeRevision) return;
-    const button = $("nav").querySelector('[data-nav="notifications"]');
+    const button = $("nav").querySelector('[data-nav="requests"]');
     button.querySelector(".unread-dot").hidden = !unread;
-    button.title = unread ? "Notifications (unread supervisor requests)" : "Notifications";
+    button.title = unread ? "Requests (unread supervisor requests)" : "Requests";
     button.setAttribute("aria-label", button.title);
   } catch { /* The rest of the shell works if the inbox is unavailable. */ }
 }
@@ -287,6 +287,9 @@ async function boot() {
   document.addEventListener("visibilitychange", syncHidden);
   ld.on("visible", syncHidden);
   ld.on("supervisor_requests_changed", refreshRequestBadge);
+  ld.on("supervisor_relay_error", (error) => {
+    if (error?.message) toast(error.message, ["View requests", () => router.go("requests")]);
+  });
   refreshRequestBadge();
   // A click or a key while the page thinks its window is hidden: it is on screen (Python missed a "restored"). Wake the
   // page now and tell Python, or no push would come - Check now and the update progress would wait for nothing.

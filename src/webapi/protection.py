@@ -30,6 +30,7 @@ from urllib.parse import urlsplit
 
 import antibypass
 import keywords
+import supervisor_actions
 from blocker import protection
 from blocker.hosts import normalize_host
 
@@ -47,6 +48,7 @@ MAX_ENTRIES = 100_000         # sites in one hand-made list
 MAX_MANUAL, MAX_CUSTOM, MAX_ALLOWED = 100, 50, 2000
 MAX_URL = 2000
 MAX_WORDS, MAX_WORD = 5000, 80
+MAX_ONLINE_LIST_EDIT_BYTES = 64 * 1024
 PREVIEW_TTL_SEC = 600         # a good preview can be connected for this long
 MAX_PREVIEWS = 2              # downloads running at once
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -201,6 +203,69 @@ def _save(db, cfg: dict):
     protection.save_settings(db, cfg)
 
 
+def _protection_request_state(cfg):
+    return supervisor_actions.fingerprint([cfg[key] for key in ("enabled", "allowed", "allowed_words", "custom", "manual")])
+
+
+def _protection_operation(old, new, what):
+    """Keep only the reviewed edits. Existing URL sources, which can contain credentials, are never stored here."""
+    old_custom = {entry["key"]: entry for entry in old["custom"]}
+    if any(old_custom.get(entry["key"]) != entry for entry in new["custom"]):
+        return None
+    old_manual, new_manual = protection.manual_lists(old), protection.manual_lists(new)
+    if new_manual.keys() - old_manual.keys():
+        return None
+    changes = {key: new[key] for key in ("enabled", "allowed", "allowed_words") if old[key] != new[key]}
+    manual = {key: new_manual.get(key) for key in old_manual.keys() | new_manual.keys()
+              if old_manual.get(key) != new_manual.get(key)}
+    stored_hosts = [*changes.get("allowed", []), *changes.get("allowed_words", [])]
+    stored_hosts.extend(e["host"] for entry in manual.values() if entry for e in entry["entries"])
+    try:
+        if any(normalize_host(host) != host for host in stored_hosts):
+            return None
+    except ValueError:
+        return None
+    removed = sorted(old_custom.keys() - {entry["key"] for entry in new["custom"]})
+    patch = {"lists": changes, "manual": manual, "remove_custom": removed}
+    if len(json.dumps(patch, ensure_ascii=False).encode()) > MAX_ONLINE_LIST_EDIT_BYTES:
+        return None
+    lines = [what]
+    new_hosts = set(new["allowed"]) - set(old["allowed"])
+    if len(new_hosts) > 1:
+        lines.extend(f"Allow {host} and its subdomains" for host in sorted(new_hosts))
+    for key, entry in manual.items():
+        if entry and key in old_manual:
+            kept = {item["host"] for item in entry["entries"]}
+            sites = sorted({item["host"] for item in old_manual[key]["entries"]} - kept)
+            lines.extend(f"Remove {host} from this list" for host in sites)
+    return supervisor_actions.operation("site_protection", lines, patch=patch, expected=_protection_request_state(old))
+
+
+def _check_protection_request(ctx, action):
+    if _protection_request_state(protection.settings(ctx.db)) != action["expected"]:
+        raise ApiError("The protection lists or allowed sites changed. Start the request again.")
+    return action
+
+
+def _approve_protection(ctx, action):
+    db = ctx.db
+    with _lock, db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        _check_protection_request(ctx, action)
+        patch, cfg = action["patch"], protection.settings(db)
+        for key in ("enabled", "allowed", "allowed_words"):
+            if key in patch["lists"]:
+                cfg[key] = patch["lists"][key]
+        removed = set(patch["remove_custom"])
+        cfg["custom"] = [c for c in cfg["custom"] if c["key"] not in removed]
+        for key in removed:
+            cfg["info"].pop(key, None)
+        manual = patch["manual"]
+        cfg["manual"] = [manual.get(item["key"], item) for item in cfg["manual"]
+                         if item["key"] not in manual or manual[item["key"]] is not None]
+        _save(db, cfg)
+
+
 def _apply(ctx, edit, what: str):
     """Change the protection setting. `edit(cfg)` changes a fresh copy in place, refuses a bad request with ApiError and
     returns what the Api method answers. If the result loosens (antibypass.protection_looser) it waits for the challenge
@@ -220,6 +285,7 @@ def _apply(ctx, edit, what: str):
         if ctx.guard.grace_ok(GRACE_PROTECTION, _digest(new)):
             _save(db, new)
             return result
+        online = _protection_operation(old, new, what)
 
     def action():
         with _lock:
@@ -227,7 +293,7 @@ def _apply(ctx, edit, what: str):
             answer = edit(latest)
             _save(ctx.db, latest)
             return answer
-    return ctx.guard.request([what], action)
+    return ctx.guard.request([what], action, online=online)
 
 
 def _community(cfg: dict) -> dict:
@@ -786,6 +852,20 @@ def _merged(cfg: dict, patch: dict) -> dict:
     return out
 
 
+def _check_words_request(ctx, action):
+    if supervisor_actions.fingerprint(keywords.settings(ctx.db)) != action["expected"]:
+        raise ApiError("Blocked-word protection changed. Start the request again.")
+    return action
+
+
+def _approve_words(ctx, action):
+    db = ctx.db
+    with _words_lock, db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        _check_words_request(ctx, action)
+        keywords.save(db, _merged(keywords.settings(db), action["patch"]))
+
+
 @core.loosen
 def words_update(ctx, partial):
     """Change some of the word settings: {enabled, safesearch, youtube, action, lists: {adult_en: bool ...}, off: [...],
@@ -804,9 +884,14 @@ def words_update(ctx, partial):
         if ctx.guard.grace_ok(GRACE_WORDS, _words_digest(new)):
             keywords.save(ctx.db, new)
             return {"changed": True}
+        online = None
+        if len(json.dumps(patch, ensure_ascii=False).encode()) <= MAX_ONLINE_LIST_EDIT_BYTES:
+            online = supervisor_actions.operation(
+                "words", changes, patch=patch, expected=supervisor_actions.fingerprint(old),
+            )
 
     def action():
         with _words_lock:
             keywords.save(ctx.db, _merged(keywords.settings(ctx.db), patch))
         return {"changed": True}
-    return ctx.guard.request(changes, action)
+    return ctx.guard.request(changes, action, online=online)

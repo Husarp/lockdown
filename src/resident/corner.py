@@ -52,10 +52,11 @@ class Corner:
     spawn(fn): runs a notice's button callback off the calling thread.
     page_ready: is the page known to work? The agent passes False: the window is then only shown after `page_loaded()`."""
 
-    def __init__(self, publisher=None, host=None, spawn=None, log=None, page_ready=True):
+    def __init__(self, publisher=None, host=None, spawn=None, log=None, page_ready=True, schedule=None):
         self.publisher, self.host = publisher, host
         self._page_ok = bool(page_ready)
         self.spawn = spawn or _spawn
+        self._schedule = schedule or self._timer
         self.log = log or (lambda text: None)
         self._lock = threading.RLock()
         self._host_lock = threading.Lock()
@@ -91,8 +92,22 @@ class Corner:
             self._drop(key)
             self._cards.append(card)
             self._meta[key] = {"callbacks": [fn for _label, fn in actions]}
+        if warning and not sticky and not actions:
+            self._schedule(NOTICE_MS / 1000, lambda: self._expire_notice(key, card["id"]))
         self._changed(warning=warning)
         return key
+
+    @staticmethod
+    def _timer(seconds, callback):
+        timer = threading.Timer(seconds, callback)
+        timer.daemon = True
+        timer.start()
+
+    def _expire_notice(self, key, card_id):
+        with self._lock:
+            found = any(c["key"] == key and c["id"] == card_id for c in self._cards) and self._drop(key)
+        if found:
+            self._changed()
 
     def warning(self, message: str) -> bool:
         if not self._page_ok or self.host is None:

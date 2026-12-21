@@ -26,8 +26,8 @@ def supervisor_request_send(ctx, ticket, comment):
 
 
 @ui
-def supervisor_request_decide(ctx, request_id, decision):
-    return inbox.for_context(ctx).decide(request_id, decision)
+def supervisor_request_decide(ctx, request_id, decision, note=""):
+    return inbox.for_context(ctx).decide(request_id, decision, note)
 
 
 @ui
@@ -48,3 +48,13 @@ def supervisor_requests_has_unread(ctx):
 @ui
 def supervisor_request_mark_read(ctx, direction, request_id):
     return inbox.for_context(ctx).mark_read(direction, request_id)
+
+
+@ui
+def supervisor_request_report_send(ctx, report_id):
+    return inbox.for_context(ctx).send_report(report_id)
+
+
+@ui
+def supervisor_requests_auto_reports_set(ctx, automatic):
+    return inbox.for_context(ctx).set_report_uploads(automatic)

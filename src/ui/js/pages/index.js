@@ -23,5 +23,6 @@ pages.modes = () => import("./modes.js");
 pages.netlog = () => import("./netlog.js");
 pages.screentime = () => import("./screentime.js");
 pages.notifications = () => import("./notifications.js");
+pages.requests = () => import("./supervisor_requests.js");
 pages.settings = () => import("./settings.js");
 pages.whatsnew = () => import("./whatsnew.js");

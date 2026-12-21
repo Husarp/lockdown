@@ -199,7 +199,7 @@ test("Send request on an unpaired PC explains setup and opens Use an invitation"
   await new Promise(setImmediate);
   assert.deepEqual(run.calls, [["challenge_cancel", "ticket"]]);
   assert.deepEqual(JSON.parse(JSON.stringify(run.pushes)), [[["show_page",
-    { page: "notifications", tab: "requests", direction: "outgoing", setup: true }]]]);
+    { page: "requests", direction: "outgoing", setup: true }]]]);
 });
 
 test("an edit without online approval explains the missing button", async () => {

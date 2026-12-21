@@ -25,8 +25,11 @@ import json
 from datetime import datetime, timedelta
 
 import antibypass
+import applog
+import applog_changes
 import block_method
 import modes
+import supervisor_actions
 from blocker import hosts
 from blocker.apps import PROTECTED, block_flags, exe_name, in_folder, is_hosted, make_block_type, typed_path
 from blocker.site_block import CHOOSE_WAY, FLAGS as WAYS_SITE, make_site_block_type, site_flags
@@ -270,6 +273,47 @@ def _end_for(mode: dict, spec, now: datetime) -> datetime | None:
     return end if end > now else end + timedelta(days=1)       # a time already gone today means tomorrow
 
 
+def _activate_mode(ctx, mode, now, end, locked):
+    modes.start(ctx.db, mode["id"], now, end, locked)
+    state = modes.active(ctx.db, now)
+    shown = state["until"] if state else end
+    _poke(ctx)
+    page = _page(ctx)
+    page["message"] = (f"{mode['name']} mode on" + (f" until {shown:%H:%M}" if shown else "")
+                       + (" (locked)" if locked and end else ""))
+    return page
+
+
+def _mode_start_state(db, mode, now):
+    current = locked_by_hand(db, now)
+    running = next((m for m in modes.load(db) if _window_running(m, now)), None)
+    return supervisor_actions.fingerprint([
+        _mode_change_fingerprint(db, item, None) if item else None
+        for item in (mode, current["mode"] if current else None, running)
+    ])
+
+
+def _check_mode_start(ctx, action, now=None):
+    now = ctx.now() if now is None else now
+    if action["until"] and now >= datetime.fromisoformat(action["until"]):
+        raise supervisor_actions.ApprovalExpired(action["cutoff_reason"])
+    mode = _find(ctx.db, action["mode_id"])
+    if _mode_start_state(ctx.db, mode, now) != action["expected"]:
+        raise ApiError("The mode, its targets or the active schedule changed. Start the request again.")
+    return action
+
+
+def _approve_mode_start(ctx, action):
+    with ctx.db.conn:
+        ctx.db.conn.execute("BEGIN IMMEDIATE")
+        now = ctx.now()
+        _check_mode_start(ctx, action, now)
+        mode = _find(ctx.db, action["mode_id"])
+        spec = ("minutes", action["minutes"]) if action["minutes"] is not None else None
+        end = datetime.fromisoformat(action["end"]) if action["end"] else _end_for(mode, spec, now)
+        return _activate_mode(ctx, mode, now, end, action["locked"])
+
+
 @core.loosen
 def mode_start(ctx, mode_id, until=None, locked=False):
     """Start a mode now. `until`: minutes (30 / 60 / 120 ...), "17:00" (today, or tomorrow when it has passed - on the
@@ -281,16 +325,8 @@ def mode_start(ctx, mode_id, until=None, locked=False):
     spec = _until_spec(until)
 
     def start():
-        d, now = ctx.db, ctx.now()
-        end = _end_for(mode, spec, now)
-        modes.start(d, mode["id"], now, end, locked)
-        state = modes.active(d, now)
-        shown = state["until"] if state else end
-        _poke(ctx)
-        page = _page(ctx)
-        page["message"] = (f"{mode['name']} mode on" + (f" until {shown:%H:%M}" if shown else "")
-                           + (" (locked)" if locked and end else ""))
-        return page
+        now = ctx.now()
+        return _activate_mode(ctx, mode, now, _end_for(mode, spec, now), locked)
 
     now = ctx.now()
     current = locked_by_hand(db, now)
@@ -304,7 +340,45 @@ def mode_start(ctx, mode_id, until=None, locked=False):
         why.append(f"Start {mode['name']} while {running['name']} is on by its schedule (its blocks would stop)")
     if not why:
         return start()
-    return ctx.guard.request(why, start, force=current is not None)
+    end = _end_for(mode, spec, now)
+    absolute_end = end if spec and spec[0] == "at" and not mode.get("pomodoro") else None
+    minutes = spec[1] if spec and spec[0] == "minutes" else None
+    stop_at = current["until"] if current else None
+    schedule_ends = schedule_until(running["schedule"], now) if running else None
+    cutoff = min((value for value in (absolute_end, stop_at, schedule_ends) if value), default=None)
+    if absolute_end:
+        detail = f"Run until {absolute_end:%d %b, %H:%M}"
+    elif end:
+        detail = f"Run for {int((end - now).total_seconds() // 60)} min from approval"
+    else:
+        detail = "Run until stopped"
+    online = supervisor_actions.operation(
+        "mode_start", [*why, detail + (" (locked)" if locked and end else "")],
+        until=cutoff, mode_id=mode["id"], minutes=minutes, end=_iso(absolute_end), locked=locked,
+        expected=_mode_start_state(db, mode, now), cutoff_reason="The reviewed mode or schedule ended before approval.",
+    )
+    return ctx.guard.request(why, start, force=current is not None, online=online)
+
+
+def _check_mode_stop(ctx, action):
+    db, now = ctx.db, ctx.now()
+    state = locked_by_hand(db, now)
+    if (state is None or db.get_setting(modes.ACTIVE_KEY, "") != action["active"]
+            or supervisor_actions.fingerprint(state["mode"]) != action["target"]):
+        raise ApiError("The locked mode changed. Start the request again.")
+    return action
+
+
+def _approve_mode_stop(ctx, action):
+    db = ctx.db
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        _check_mode_stop(ctx, action)
+        modes.stop(db, ctx.now(), force=True)
+    _poke(ctx)
+    page = _page(ctx)
+    page["message"] = f"{action['name']} mode off"
+    return page
 
 
 @core.loosen
@@ -332,8 +406,13 @@ def mode_stop(ctx):
         return page
 
     if state["locked"]:
-        return ctx.guard.request([f"Stop the locked {state['mode']['name']} mode (locked until {state['until']:%H:%M})"],
-                                 lambda: stop(True), force=True)
+        name, end = state["mode"]["name"], state["until"]
+        changes = [f"Stop the locked {name} mode (locked until {end:%H:%M})"]
+        online = supervisor_actions.operation("mode_stop", changes, until=end, name=name,
+                                              active=db.get_setting(modes.ACTIVE_KEY, ""),
+                                              target=supervisor_actions.fingerprint(state["mode"]),
+                                              cutoff_reason="The original locked mode ended before approval.")
+        return ctx.guard.request(changes, lambda: _approve_mode_stop(ctx, online), force=True, online=online)
     return stop(False)
 
 
@@ -555,6 +634,62 @@ def _mode_from_page(ctx, sent: dict, old: dict | None, known_cats: set) -> dict:
             "pomodoro": _pomodoro(sent.get("pomodoro")), "schedule": _schedule(sent.get("windows"))}
 
 
+def _mode_change_fingerprint(db, previous, replacement):
+    """Include the effective targets so an ID reused for another app can't change the approved edit."""
+    items = [item for item in db.list_items() if not item["disabled"]]
+    groups, category_map = db.list_groups(), db.categories()
+    targets = [modes.targets(mode, items, groups, category_map) for mode in (previous, replacement) if mode]
+    return supervisor_actions.fingerprint([previous, targets, db.get_setting(modes.ACTIVE_KEY, "")])
+
+
+def _check_mode_edit(ctx, action):
+    db = ctx.db
+    old = _find(db, action["mode_id"])
+    if _mode_change_fingerprint(db, old, action["replacement"]) != action["expected"]:
+        raise ApiError("The mode or its block targets changed. Start the request again.")
+    if action["until"] and ctx.now() >= datetime.fromisoformat(action["until"]):
+        raise supervisor_actions.ApprovalExpired(action["cutoff_reason"])
+    return action
+
+
+def _approve_mode_edit(ctx, action):
+    db = ctx.db
+    removed_active = None
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        _check_mode_edit(ctx, action)
+        mode_id, replacement = action["mode_id"], action["replacement"]
+        deleting = replacement is None
+        if deleting:
+            active_text = db.get_setting(modes.ACTIVE_KEY, "")
+            try:
+                running = json.loads(active_text or "null")
+            except ValueError:
+                running = None
+            if isinstance(running, dict) and running.get("id") == mode_id:
+                # Save the two settings together so another thread can't start a new mode with the old ID.
+                removed_active = active_text
+                db.conn.execute("UPDATE settings SET value = '' WHERE key = ?", (modes.ACTIVE_KEY,))
+        modes.save(db, [replacement if m["id"] == mode_id else m for m in modes.load(db)
+                        if m["id"] != mode_id or not deleting])
+    if removed_active is not None and not applog.is_quiet():
+        applog_changes.setting_changed(db, modes.ACTIVE_KEY, removed_active, "")
+    _poke(ctx)
+    _changed(ctx)
+    page = _page(ctx)
+    if not deleting:
+        page["saved_id"] = mode_id
+    return page
+
+
+def _request_mode_edit(ctx, changes, old, new, locked):
+    online = supervisor_actions.operation(
+        "mode_edit", changes, until=locked["until"] if locked else None, mode_id=old["id"], replacement=new,
+        expected=_mode_change_fingerprint(ctx.db, old, new), cutoff_reason="The original locked mode ended before approval.",
+    )
+    return ctx.guard.request(changes, lambda: _approve_mode_edit(ctx, online), force=locked is not None, online=online)
+
+
 @core.loosen
 def mode_save(ctx, mode):
     """Add (mode.id empty) or change a mode: {id, name, categories, items, groups, extra, mute, pomodoro, windows}.
@@ -599,7 +734,8 @@ def mode_save(ctx, mode):
     if not why:
         return save()
     by_hand = bool(state and state["mode"]["id"] == old["id"] and state["locked"] and not state["scheduled"])
-    return ctx.guard.request([f"{old['name']} mode: {reason}" for reason in why], save, force=by_hand)
+    return _request_mode_edit(ctx, [f"{old['name']} mode: {reason}" for reason in why], old, new,
+                              state if by_hand else None)
 
 
 @core.loosen
@@ -634,4 +770,4 @@ def mode_delete(ctx, mode_id):
     what = (f"Delete the locked {old['name']} mode" if by_hand else
             f"Delete the {old['name']} mode (its schedule is running)" if held else
             f"Delete the {old['name']} mode, which turns on by a schedule")
-    return ctx.guard.request([what], delete, force=by_hand)
+    return _request_mode_edit(ctx, [what], old, None, state if by_hand else None)

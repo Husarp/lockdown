@@ -170,6 +170,10 @@ def log_client_error(ctx, msg):
         st["count"] += 1
         st["total"] += 1
     core.log_error(f"page error: {text}")
+    from supervisor_requests import record_app_fault
+
+    code = "ui_boot" if text.startswith("boot:") else "ui_asset" if "could not load " in text else "ui_runtime"
+    record_app_fault(ctx, code)
 
 
 # ---------------------------------------------------------------- free actions (they only make blocking stricter)

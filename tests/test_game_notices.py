@@ -250,6 +250,36 @@ def test_switch_off_routes_both_general_and_in_use_steps_plainly_over_a_game(war
     assert all(t.scenario == "Default" for t in p.toaster._toaster.shown)
 
 
+def test_passive_game_card_expires_in_python_without_dismissing_its_replacement():
+    from resident.corner import Corner
+
+    scheduled = []
+    corner = Corner(host=types.SimpleNamespace(show=lambda: None, hide=lambda: None),
+                    schedule=lambda delay, fn: scheduled.append((delay, fn)))
+    assert corner.warning("Five minutes left")
+    assert corner.warning("One minute left")
+    assert [delay for delay, _ in scheduled] == [8, 8]
+    scheduled[0][1]()
+    assert [card["text"] for card in corner.cards()] == ["One minute left"]
+    scheduled[1][1]()
+    assert not corner.cards()
+
+
+def test_passive_fullscreen_toast_has_a_short_deadline_even_without_user_interaction(warning_pipeline):
+    p = warning_pipeline
+    pending = []
+    p.sink._timer = lambda delay, fn: pending.append((delay, fn))
+    p.env.db.set_setting(alerts.FULLSCREEN_WARNINGS, "0")
+    p.tick(0)
+    p.tick(300, using=True)
+    oldest, newest = p.toaster._toaster.shown
+    assert [delay for delay, _ in pending] == [toast.PASSING_EXPIRE_MIN * 60] * 2
+    pending[0][1]()
+    assert p.toaster._toaster.removed == [oldest]
+    pending[1][1]()
+    assert p.toaster._toaster.removed == [oldest, newest]
+
+
 def test_block_started_and_visit_notifications_keep_the_plain_route(warning_pipeline):
     from notification_batch import BlockingMessage
 

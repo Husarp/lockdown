@@ -251,7 +251,7 @@ def test_a_shorter_phrase_while_locked_gets_a_ticket_even_with_confirmed_true(ap
     for confirmed in (False, True):
         d = data(api.antibypass_save({"length": 30}, confirmed))
         assert d["needs_challenge"] and d["ticket"], d
-        assert d["changes"] == ["Weaken Anti-Bypass"]
+        assert d["changes"] == ["Phrase length: 60 → 30 characters"]
     assert stored(ctx)["length"] == 60                                        # nothing written before the challenge
 
 

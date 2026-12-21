@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterRequests, requestDetail, requestPanel, requestSettings } from "../../../src/ui/js/pages/supervisor_requests.js";
+import { filterRequests, renderRequest, renderReview, requestDetail, requestPanel, requestSettings } from "../../../src/ui/js/pages/supervisor_requests.js";
 
 const pending = {
   status: "pending", peer: "Home PC <1>", comment: "Finish <tutorial>", host: "YouTube.com",
@@ -16,9 +16,23 @@ test("the pending inbox shows every exact change and only the incoming request p
   assert.match(incoming, /Finish &lt;tutorial&gt;/);
   assert.match(incoming, /src="\/icon\/site\/youtube\.com\.png"/);
   assert.match(incoming, /datetime="2026-12-19T19:42:00.000Z"/);
-  assert.match(incoming, /data-sr="approve"/);
-  assert.match(incoming, /data-sr="decline"/);
+  const row = { ...pending, id: "request-1", direction: "incoming", can_reply: true };
+  const card = renderReview(row);
+  assert.match(card, /Finish &lt;tutorial&gt;/);
+  assert.match(card, /data-sr="approve"/);
+  assert.match(card, /data-sr="decline"/);
+  assert.match(card, /data-sr="decision-note"/);
+  assert.doesNotMatch(renderReview({ ...row, can_reply: false }), /data-sr="decision-note"/);
+  assert.deepEqual(filterRequests([row], "review"), [row]);
+  assert.deepEqual(filterRequests([row], "pending"), []);
   assert.doesNotMatch(requestDetail(pending, false), /data-sr="(?:approve|decline|resend)"/);
+});
+
+test("the reply note stays in the detail view rather than expanding history", () => {
+  const row = { ...pending, id: "request-1", direction: "outgoing", status: "declined",
+    decision_note: "Try again <tomorrow>" };
+  assert.doesNotMatch(renderRequest(row), /Try again|textarea|data-sr="decline"/);
+  assert.match(requestDetail(row, false), /Reply note[\s\S]*Try again &lt;tomorrow&gt;/);
 });
 
 test("late approval moves to history with the exact reason and may be sent again", () => {
@@ -35,7 +49,7 @@ test("late approval moves to history with the exact reason and may be sent again
   assert.doesNotMatch(requestDetail(late, true), /data-sr="(?:approve|decline|resend)"/);
 });
 
-test("the Requests tab has setup for both peers and separate popup controls", () => {
+test("the Requests page has setup for both peers and separate popup controls", () => {
   assert.match(requestPanel(), /Create invitation/);
   assert.match(requestPanel(), /Use an invitation/);
   assert.match(requestPanel(), /Online supervisor setup[\s\S]*Pending requests[\s\S]*Request history/);
@@ -44,7 +58,24 @@ test("the Requests tab has setup for both peers and separate popup controls", ()
   assert.match(requestSettings(), /data-sr="popup-results"/);
 });
 
-test("a request toast can select the inbox while Notifications is loading", async () => {
+test("the Requests page has a status and separate manual and automatic report controls", () => {
+  const panel = requestPanel();
+  assert.match(panel, /data-sr-error[^>]*role="status"/);
+  assert.match(panel, /data-sr="report-send">Send error report/);
+  assert.match(panel, /data-sr="report-auto"/);
+});
+
+test("unread rows identify the individual update and rule details show both exact values", () => {
+  const row = { ...pending, id: "request-1", direction: "outgoing", app: "game.exe", host: undefined, unread: true,
+    changes: ["Rule changed: My game - time limit 30m per day → 45m per day"] };
+  assert.match(renderRequest(row), /data-unread[\s\S]*Change time limit[\s\S]*New[\s\S]*My game/);
+  assert.match(renderRequest(row), /src="\/icon\/app\/game\.exe\.png"/);
+  assert.match(renderRequest(row), /aria-haspopup="dialog"/);
+  assert.doesNotMatch(renderRequest({ ...row, unread: false }), /data-unread|>New</);
+  assert.match(requestDetail(row, false), /Current<\/small>30m per day[\s\S]*Requested<\/small>45m per day/);
+});
+
+test("a legacy toast can select the inbox while Requests is loading", async () => {
   const { createRouter } = await import("../../../src/ui/js/router.js");
   let finishImport;
   const showOptions = [];
@@ -55,10 +86,10 @@ test("a request toast can select the inbox while Notifications is loading", asyn
     getElementById(id) { return id === "view" ? view : null; },
     querySelectorAll() { return []; },
   };
-  const router = createRouter({ document: doc, pages: { notifications: () => loading } });
-  router.go("notifications");
+  const router = createRouter({ document: doc, pages: { requests: () => loading } });
+  router.go("requests");
   router.go("notifications", { tab: "requests", direction: "incoming" });
   finishImport({ mount() {}, load() {}, show: (opts) => showOptions.push(opts) });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(showOptions, [{ tab: "requests", direction: "incoming" }]);
+  assert.deepEqual(showOptions, [{ direction: "incoming" }]);
 });

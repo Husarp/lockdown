@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 import challenges
 import modes
 import reminders
+import supervisor_actions
 from rules import TIME_FMT, parse_hhmm
 
 from . import core
@@ -296,11 +297,66 @@ def modes_brief(ctx):
 
 # ---------------------------------------------------------------- saving
 
+def _named_reminder(db, rid):
+    return _stored(db, NAMED[rid], reminders.DEFAULT_SLEEP if rid == "sleep" else reminders.DEFAULT_BREAK)
+
+
+def _reminder_at(db, rid):
+    if rid in NAMED:
+        return _named_reminder(db, rid)
+    return next((_merged(item) for item in _customs(db) if item["id"] == rid), None)
+
+
+def _reminder_mode(db, rid, replacement):
+    mode_id = replacement.get("mode") if rid == "sleep" and replacement else ""
+    return next((mode for mode in modes.load(db) if mode["id"] == mode_id), None) if mode_id else None
+
+
+def _check_reminder_request(ctx, action):
+    rid, new = action["rid"], action["replacement"]
+    current = _reminder_at(ctx.db, rid)
+    if (current is None or supervisor_actions.fingerprint(current) != action["expected"]
+            or supervisor_actions.fingerprint(_reminder_mode(ctx.db, rid, new)) != action["mode"]):
+        raise ApiError("The reminder or its mode changed. Start the request again.")
+    return action
+
+
+def _approve_reminder(ctx, action):
+    db = ctx.db
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        _check_reminder_request(ctx, action)
+        rid, replacement = action["rid"], action["replacement"]
+        if rid in NAMED:
+            reminders.save(db, NAMED[rid], replacement)
+        else:
+            reminders.save(db, reminders.CUSTOM_KEY, [
+                replacement if item["id"] == rid else item
+                for item in _customs(db) if item["id"] != rid or replacement is not None
+            ])
+    return {"saved": True, **({"id": rid} if action.get("return_id") else {})}
+
+
+def _request_reminder_change(ctx, changes, rid, old, new, *, return_id=False):
+    mode = _reminder_mode(ctx.db, rid, new)
+    if rid == "sleep" and new and new.get("mode") and mode is None:
+        raise ApiError("That mode doesn't exist any more.")
+    online = supervisor_actions.operation("reminder", changes, rid=rid, replacement=new,
+                                          expected=supervisor_actions.fingerprint(old),
+                                          mode=supervisor_actions.fingerprint(mode), return_id=return_id)
+    return ctx.guard.request(changes, lambda: _approve_reminder(ctx, online), online=online)
+
+
 def _save_or_ask(ctx, old, new, kind, name, apply):
     """Free change -> apply now. Weakening an important reminder -> keep it under a challenge ticket."""
     if not _loosens(old, new, kind):
         return apply()
-    return ctx.guard.request(_changes_text(name, old, new, kind), apply)
+    changes = _changes_text(name, old, new, kind)
+    if kind == "sleep" and (old["bedtime"], old["wake"]) != (new["bedtime"], new["wake"]):
+        changes.append(f"Bedtime {old['bedtime']} → {new['bedtime']}, wake {old['wake']} → {new['wake']}")
+    if kind == "break" and _secs(old) != _secs(new):
+        changes.append(f"Break interval: {reminders.seconds_text(_secs(old))} → {reminders.seconds_text(_secs(new))}")
+    return _request_reminder_change(ctx, changes, kind, old, new)
 
 
 def _steps(value, label) -> list:
@@ -433,22 +489,24 @@ def break_allow_add(ctx, exe):
         exe = reminders.break_allow_exe(exe)
     except ValueError as e:
         raise ApiError(str(e)) from None
-    apps = reminders.allowed_apps(_stored(ctx.db, reminders.BREAK_KEY, reminders.DEFAULT_BREAK))
+    old = _named_reminder(ctx.db, "break")
+    apps = reminders.allowed_apps(old)
     if exe in apps:
         return {"saved": True}
     if len(apps) >= reminders.BREAK_ALLOW_MAX:
         raise ApiError(f"At most {reminders.BREAK_ALLOW_MAX} apps - take one off first.")
-    return ctx.guard.request([f"Let {reminders.break_allow_name(exe)} stay open during a strict break"],
-                             lambda: _allow_save(ctx, lambda now: now if exe in now
-                                                 else [*now, exe][:reminders.BREAK_ALLOW_MAX]))
+    return _request_reminder_change(ctx, [f"Let {reminders.break_allow_name(exe)} stay open during a strict break"],
+                                     "break", old, {**old, "allow": [*apps, exe]})
 
 
 @core.loosen
 def break_allow_restore(ctx):
     """Lockdown and Windows Settings back on the list (the default). Like adding an app, it needs the challenge."""
-    return ctx.guard.request(["Let Lockdown and Windows Settings stay open during a strict break"],
-                             lambda: _allow_save(ctx, lambda now: [*now, *(d for d in reminders.BREAK_ALLOW_DEFAULT
-                                                                           if d not in now)][:reminders.BREAK_ALLOW_MAX]))
+    old = _named_reminder(ctx.db, "break")
+    apps = reminders.allowed_apps(old)
+    restored = [*apps, *(app for app in reminders.BREAK_ALLOW_DEFAULT if app not in apps)][:reminders.BREAK_ALLOW_MAX]
+    return _request_reminder_change(ctx, ["Let Lockdown and Windows Settings stay open during a strict break"],
+                                     "break", old, {**old, "allow": restored})
 
 
 @core.tighten
@@ -541,7 +599,11 @@ def reminder_save_custom(ctx, r):
         return {"saved": True, "id": new["id"]}
     if editing is None or not _loosens(editing, new, "custom"):
         return apply()
-    return ctx.guard.request(_changes_text(f'"{editing["text"]}"', editing, new, "custom"), apply)
+    changes = _changes_text(f'"{editing["text"]}"', editing, new, "custom")
+    before, after = reminders.schedule_text(editing), reminders.schedule_text(new)
+    if before != after:
+        changes.append(f"Schedule: {before} → {after}")
+    return _request_reminder_change(ctx, changes, rid, editing, new, return_id=True)
 
 
 @core.loosen
@@ -571,7 +633,7 @@ def reminder_set_on(ctx, rid, on):
         return {"saved": True}
     if not reminders.loosens_reminder(old, {**old, "on": on}):
         return apply()
-    return ctx.guard.request([f"Turn off the important {name}"], apply)
+    return _request_reminder_change(ctx, [f"Turn off the important {name}"], rid, old, {**old, "on": on})
 
 
 @core.loosen
@@ -588,4 +650,4 @@ def reminder_delete(ctx, rid):
         return {"saved": True}
     if not old.get("guarded"):
         return apply()
-    return ctx.guard.request([f'Delete the important reminder "{old["text"]}"'], apply)
+    return _request_reminder_change(ctx, [f'Delete the important reminder "{old["text"]}"'], rid, old, None)

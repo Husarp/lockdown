@@ -516,6 +516,7 @@ function run(info) {
     composer = openRequestComposer({
       changes: data.request_changes || data.changes,
       host: data.request_host,
+      app: data.request_app,
       peer: data.request_peer,
       submit: async (comment) => {
         inflight = true;
@@ -541,7 +542,7 @@ function run(info) {
   function showRequestSetup() {
     composer = openDialog({
       key: "supervisor-request-setup", title: "Set up online approvals", stack: true,
-      body: "<p>Ask your supervisor to open <b>Notifications → Requests</b> and choose <b>Create invitation</b>.</p>"
+      body: "<p>Ask your supervisor to open <b>Requests</b> and choose <b>Create invitation</b>.</p>"
         + "<p>Use their invitation here, then reopen the change to send it. This setup is separate from supervisor codes.</p>",
       buttons: [{ label: "Back" }, { label: "Use an invitation", kind: "primary", value: true }],
     });
@@ -551,7 +552,7 @@ function run(info) {
       if (!setup || closed) return;
       handle.close();
       await promise;
-      ld.push([["show_page", { page: "notifications", tab: "requests", direction: "outgoing", setup: true }]]);
+      ld.push([["show_page", { page: "requests", direction: "outgoing", setup: true }]]);
     });
   }
 

@@ -5,9 +5,15 @@ import pytest
 
 import antibypass
 import challenge_secrets
+import keywords
+import modes
+import pause
+import reminders
 from rules import RESET_KEY, extra_time
 import supervisor_requests
 import webapi
+from blocker import protection
+from blocker.site_block import MINIMIZE_INTERVAL_KEY, minimize_interval
 from webapi import core
 from webapi.core import ApiError
 
@@ -65,6 +71,92 @@ def send(ctx, api, ticket, outgoing, incoming):
     return row
 
 
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_start_respects_original_active_mode_and_absolute_end(desktops, fresh):
+    now, _, requester, outgoing, api, incoming = desktops
+    modes.start(requester.db, "work", NOW, NOW + timedelta(hours=1), locked=True)
+    ticket = data(api.mode_start("study", "23:55", True))["ticket"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    assert "23:55" in row["changes"][-1]
+    now[0] += timedelta(minutes=10)
+    if not fresh:
+        modes.start(requester.db, "work", now[0], now[0] + timedelta(hours=1), locked=True)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    current = modes.active(requester.db, now[0])
+    assert current["mode"]["id"] == ("study" if fresh else "work")
+    if fresh:
+        assert current["until"] == NOW.replace(minute=55)
+    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "failed")
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_daily_reset_uses_the_reviewed_schedule(desktops, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    requester.db.set_setting(RESET_KEY, '{"time":"04:00"}')
+    ticket = data(api.reset_change_apply("02:00", True))["ticket"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    assert "02:00" in row["changes"][0]
+    if not fresh:
+        requester.db.set_setting(RESET_KEY, '{"time":"05:00"}')
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert requester.db.limit_clock().time.hour == (2 if fresh else 5)
+    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "late")
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_category_creation_with_assignment_is_exact(desktops, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    ticket = data(api.category_add_and_assign("site", "example.org", "Projects", "#123456"))["ticket"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    assert "Projects" in row["changes"][0] and "example.org" in row["changes"][0]
+    if not fresh:
+        requester.db.set_category("site", "example.org", "games")
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert requester.db.categories()[("site", "example.org")] == ("projects" if fresh else "games")
+    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "failed")
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_protection_edit_preserves_service_metadata(desktops, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    ticket = data(api.protection_allow("example.org", False, False))["ticket"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    cfg = protection.settings(requester.db)
+    cfg["info"] = {"sample": {"updated": "new timestamp"}}
+    if not fresh:
+        cfg["allowed"] = ["elsewhere.org"]
+    protection.save_settings(requester.db, cfg)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    updated = protection.settings(requester.db)
+    assert updated["info"] == cfg["info"]
+    assert updated["allowed"] == (["example.org"] if fresh else ["elsewhere.org"])
+    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "failed")
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_word_protection_approval_requires_the_original_settings(desktops, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    cfg = {**keywords.settings(requester.db), "enabled": True, "safesearch": False}
+    keywords.save(requester.db, cfg)
+    ticket = data(api.words_update({"enabled": False}))["ticket"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    if not fresh:
+        keywords.save(requester.db, {**cfg, "safesearch": True})
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert keywords.settings(requester.db)["enabled"] == (not fresh)
+    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "failed")
+
+
 @pytest.mark.parametrize("late", [False, True])
 def test_add_time_approval_after_restart_is_exactly_once_and_cannot_cross_the_reset(desktops, late):
     now, relay, requester, outgoing, api, incoming = desktops
@@ -101,23 +193,217 @@ def test_online_approval_can_turn_off_the_challenge_when_it_is_unprotected(deskt
     assert not antibypass.settings(requester.db)["phrase"]
 
 
-def test_existing_online_decision_cannot_turn_off_a_protected_challenge(desktops, monkeypatch):
+def test_online_approval_can_turn_off_a_protected_challenge(desktops):
     _, _, requester, outgoing, api, incoming = desktops
     ticket = data(api.antibypass_save({"phrase": False}))["ticket"]
-    assert not data(api.challenge_begin(ticket)).get("request")
-    assert not api.supervisor_request_send(ticket, "")["ok"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    assert row["changes"] == ["Turn off the Anti-Bypass challenge"]
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert not antibypass.settings(requester.db)["phrase"]
+    assert antibypass.unlocked_until(antibypass.settings(requester.db), NOW) is None
 
-    # A previous release allowed a request to be sent with protection already on.
-    with monkeypatch.context() as legacy:
-        legacy.setattr(antibypass, "challenge_only", lambda cfg: False)
-        ticket = data(api.antibypass_save({"phrase": False}))["ticket"]
-        row = send(requester, api, ticket, outgoing, incoming)
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_stale_or_legacy_online_decision_keeps_the_challenge_protected(desktops, legacy):
+    _, _, requester, outgoing, api, incoming = desktops
+    ticket = data(api.antibypass_save({"phrase": False}))["ticket"]
+    if legacy:  # Older records did not grant explicit approval for protected edits.
+        del requester.guard._open.online["authorize_exact_change"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    if not legacy:
+        antibypass.save(requester.db, {**antibypass.settings(requester.db), "wait_min": 2})
     incoming.decide(row["id"], "approve")
     incoming.tick()
     outgoing.tick()
     assert antibypass.challenge_only(antibypass.settings(requester.db))
     result = outgoing.get()["outgoing"][0]
-    assert result["status"] == "failed" and "current challenge" in result["reason"]
+    assert result["status"] == "failed"
+    assert ("current challenge" if legacy else "changed") in result["reason"]
+
+
+@pytest.mark.parametrize("minutes", [None, 30])
+def test_online_pause_matches_the_approved_window_and_option(desktops, minutes):
+    now, _, requester, outgoing, api, incoming = desktops
+    ticket = data(api.pause_start(minutes, True))["ticket"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    assert row["changes"][-1] == "Silence all notifications"
+    assert pause.state(requester.db, NOW) is None
+    now[0] += timedelta(minutes=10)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    end = NOW.replace(hour=0, minute=0) + timedelta(days=1) if minutes is None else now[0] + timedelta(minutes=30)
+    assert pause.state(requester.db, now[0]) == {"started": now[0], "until": end, "silent": True}
+    assert antibypass.unlocked_until(antibypass.settings(requester.db), now[0]) is None
+
+
+def test_old_pause_request_does_not_restart_a_pause_after_resume(desktops):
+    _, _, requester, outgoing, api, incoming = desktops
+    ticket = data(api.pause_start(30))["ticket"]
+    row = send(requester, api, ticket, outgoing, incoming)
+    pause.start(requester.db, NOW, 30, False)
+    pause.resume(requester.db, NOW + timedelta(minutes=1))
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert not pause.state(requester.db, NOW)
+    result = outgoing.get()["outgoing"][0]
+    assert result["status"] == "failed" and "pause" in result["reason"]
+
+
+def test_rest_of_day_approval_does_not_cross_reset(desktops):
+    now, _, requester, outgoing, api, incoming = desktops
+    row = send(requester, api, data(api.pause_start(None))["ticket"], outgoing, incoming)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    now[0] += timedelta(minutes=31)
+    outgoing.tick()
+    assert not pause.state(requester.db, now[0])
+    assert outgoing.get()["outgoing"][0]["status"] == "late"
+
+
+def test_pause_accepts_a_supervisor_code_with_challenge_protection_on(desktops, monkeypatch):
+    _, _, requester, _, api, _ = desktops
+    challenge_secrets.set_totp(requester.db, challenge_secrets.new_totp_secret(), -1, NOW, "supervisor")
+    monkeypatch.setattr(requester.guard.secrets, "check_supervisor", lambda code: code == "123456")
+    ticket = data(api.pause_start(30, True))["ticket"]
+    assert data(api.challenge_begin(ticket))["supervisor"]
+    assert data(api.challenge_submit(ticket, {"supervisor": "123456"}))["passed"]
+    assert pause.silent_until(requester.db, NOW) == NOW + timedelta(minutes=30)
+    assert antibypass.unlocked_until(antibypass.settings(requester.db), NOW) is None
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_stop_only_applies_to_the_reviewed_locked_mode(desktops, fresh):
+    now, _, requester, outgoing, api, incoming = desktops
+    first, second = modes.load(requester.db)[:2]
+    modes.start(requester.db, first["id"], NOW, NOW + timedelta(hours=1), locked=True)
+    row = send(requester, api, data(api.mode_stop())["ticket"], outgoing, incoming)
+    assert first["name"] in row["changes"][0]
+    if not fresh:
+        now[0] += timedelta(minutes=1)
+        modes.start(requester.db, second["id"], now[0], now[0] + timedelta(hours=1), locked=True)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    result = outgoing.get()["outgoing"][0]
+    state = modes.active(requester.db, now[0])
+    if fresh:
+        assert result["status"] == "approved" and state is None
+    else:
+        assert result["status"] == "failed" and state["mode"]["id"] == second["id"]
+
+
+@pytest.mark.parametrize("operation", ["modify", "disable", "delete"])
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_reminder_approval_tracks_only_the_reviewed_reminder(desktops, operation, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    keeper = {**reminders.DEFAULT_CUSTOM, "id": "untouched", "text": "Untouched"}
+    original = {**reminders.DEFAULT_CUSTOM, "id": "important", "text": "Review notes", "guarded": True}
+    reminders.save(requester.db, reminders.CUSTOM_KEY, [keeper, original])
+    if operation == "modify":
+        custom = data(api.reminders_get())["custom"][1]
+        result = api.reminder_save_custom({**custom, "every": "2 h"})
+    elif operation == "disable":
+        result = api.reminder_set_on("important", False)
+    else:
+        result = api.reminder_delete("important")
+    row = send(requester, api, data(result)["ticket"], outgoing, incoming)
+    updated = {**keeper, "text": "Edited unrelated reminder"}
+    reviewed = original if fresh else {**original, "text": "Changed pending reminder"}
+    reminders.save(requester.db, reminders.CUSTOM_KEY, [updated, reviewed])
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    rows = reminders.custom_list(requester.db)
+    assert rows[0] == updated
+    if not fresh:
+        assert outgoing.get()["outgoing"][0]["status"] == "failed" and rows[1] == reviewed
+    else:
+        assert outgoing.get()["outgoing"][0]["status"] == "approved"
+        if operation == "modify":
+            assert rows[1]["every_sec"] == 2 * 3600
+        elif operation == "disable":
+            assert not rows[1]["on"]
+        else:
+            assert len(rows) == 1
+
+
+def test_online_break_edit_checks_old_schedule_and_applies_the_approved_interval(desktops):
+    _, _, requester, outgoing, api, incoming = desktops
+    reminders.save(requester.db, reminders.BREAK_KEY, {**reminders.DEFAULT_BREAK, "guarded": True})
+    old = data(api.reminders_get())["break"]
+    row = send(requester, api, data(api.reminder_save_break({**old, "every": "1 h"}))["ticket"], outgoing, incoming)
+    assert "Break interval" in row["changes"][-1]
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert reminders.load(requester.db, reminders.BREAK_KEY, reminders.DEFAULT_BREAK)["every_sec"] == 3600
+
+
+@pytest.mark.parametrize("delete", [False, True])
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_mode_edit_revalidates_exact_mode_and_target(desktops, delete, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    items = modes.load(requester.db)
+    site = requester.db.add_site("Study", ["example.org"], rules=[LIMIT])
+    original = {**items[0], "id": "chosen", "builtin": False, "name": "Chosen", "items": [site]}
+    modes.save(requester.db, [*items, original])
+    modes.start(requester.db, "chosen", NOW, NOW + timedelta(hours=1), locked=True)
+    if delete:
+        change = api.mode_delete("chosen")
+    else:
+        editor = next(mode for mode in data(api.modes_get())["modes"] if mode["id"] == "chosen")
+        change = api.mode_save({**editor, "items": []})
+    row = send(requester, api, data(change)["ticket"], outgoing, incoming)
+    if not fresh:
+        modes.save(requester.db, [*items, {**original, "name": "Changed"}])
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    chosen = next((mode for mode in modes.load(requester.db) if mode["id"] == "chosen"), None)
+    if not fresh:
+        assert outgoing.get()["outgoing"][0]["status"] == "failed" and chosen["name"] == "Changed"
+    else:
+        assert outgoing.get()["outgoing"][0]["status"] == "approved"
+        if delete:
+            assert chosen is None and not requester.db.get_setting(modes.ACTIVE_KEY)
+        else:
+            assert chosen["items"] == []
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_switch_off_cannot_replay_after_enforcement_was_reenabled(desktops, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    row = send(requester, api, data(api.lockdown_switch_off())["ticket"], outgoing, incoming)
+    if not fresh:
+        antibypass.switch_off(requester.db, NOW)
+        antibypass.switch_on(requester.db)
+    assert not antibypass.is_off(requester.db)
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "failed")
+    assert antibypass.is_off(requester.db) == fresh
+    assert antibypass.unlocked_until(antibypass.settings(requester.db), NOW) is None
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_online_minimize_interval_requires_its_original_revision(desktops, fresh):
+    _, _, requester, outgoing, api, incoming = desktops
+    before = minimize_interval(requester.db)
+    row = send(requester, api, data(api.set_site_minimize_interval(7))["ticket"], outgoing, incoming)
+    assert "7 seconds" in row["changes"][0]
+    if not fresh:
+        requester.db.set_setting(MINIMIZE_INTERVAL_KEY, "9")
+        requester.db.set_setting(MINIMIZE_INTERVAL_KEY, str(before))
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert outgoing.get()["outgoing"][0]["status"] == ("approved" if fresh else "failed")
+    assert minimize_interval(requester.db) == (7 if fresh else before)
 
 
 def test_online_pairing_accepts_an_existing_supervisor_code_with_protection_on(tmp_path, monkeypatch):

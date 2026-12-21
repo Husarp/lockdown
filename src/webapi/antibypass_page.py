@@ -28,6 +28,7 @@ live in webapi/shell.py, as the top bar uses them).
 import secrets
 import threading
 import time
+from datetime import datetime
 
 import antibypass
 import applog
@@ -37,7 +38,7 @@ import modes
 import pause
 import reminders
 import supervisor_actions
-from rules import days_text, parse_hhmm, window_until
+from rules import TIME_FMT, days_text, parse_hhmm, window_until
 
 from . import core
 from .core import ApiError
@@ -79,7 +80,7 @@ def describe(cfg: dict) -> str:
     if cfg["hours"]:
         parts.append(f"only {hours_text(cfg)}")
     if antibypass.challenge_only(cfg):
-        parts.append("complete the current challenge to change it")
+        parts.append("complete the current challenge or get supervisor approval to change it")
     return "Loosening a block needs: " + " · ".join(parts) if parts else "Off - loosening a block needs nothing."
 
 
@@ -296,7 +297,7 @@ def _fields(sent: dict, old: dict) -> dict:
 
 # ---------------------------------------------------------------- saving
 
-def _apply(ctx, fields: dict, expected=None) -> dict:
+def _apply(ctx, fields: dict, expected=None, *, supervisor_approved=False) -> dict:
     """Write the challenge settings. Runs now, or - after a passed challenge - on whatever thread the challenge ends
     on: it reads the stored settings again, so the unlock the challenge just opened is kept."""
     with antibypass.settings_lock:
@@ -304,7 +305,8 @@ def _apply(ctx, fields: dict, expected=None) -> dict:
         if expected is not None and _challenge_request_state(old) != expected:
             raise ApiError("Anti-Bypass changed. Start the change again.")
         new = {**old, **fields}
-        if antibypass.challenge_only(old) and antibypass.changes_challenge(old, new, challenge_secrets.ready(ctx.db)):
+        if not supervisor_approved and antibypass.challenge_only(old) and antibypass.changes_challenge(
+                old, new, challenge_secrets.ready(ctx.db)):
             if expected is not None or not antibypass.challenge_edit_open(old, ctx.now()):
                 raise ApiError("Complete the current challenge to change its settings.")
         if antibypass.challenge_only(new) and not antibypass.challenge_only(old):
@@ -324,14 +326,36 @@ def _check_challenge_request(ctx, action):
     old = antibypass.settings(ctx.db)
     if _challenge_request_state(old) != action["expected"]:
         raise ApiError("Anti-Bypass changed. Start the change again.")
-    if antibypass.challenge_only(old) and antibypass.changes_challenge(
+    if not action.get("authorize_exact_change") and antibypass.challenge_only(old) and antibypass.changes_challenge(
             old, {**old, **action["fields"]}, challenge_secrets.ready(ctx.db)):
         raise ApiError("Complete the current challenge to change its settings.")
     return action
 
 
 def _approve_challenge(ctx, action):
-    return _apply(ctx, action["fields"], expected=action["expected"])
+    return _apply(ctx, action["fields"], expected=action["expected"],
+                  supervisor_approved=action.get("authorize_exact_change") is True)
+
+
+def _challenge_changes(fields, old, new):
+    """Describe the exact edits without putting a private custom phrase in the request."""
+    names = {"phrase": "the Anti-Bypass challenge", "challenge_only": "Protect the challenge",
+             "grid": "3×3 phrase grid", "complex": "Numbers & CAPITALS", "use_own": "custom phrase",
+             "hours": "allowed hours", "sort_unassigned": "sorting new apps without the challenge"}
+    lines = [f"Turn {'on' if fields[key] else 'off'} {name}" for key, name in names.items() if key in fields]
+    if "steps" in fields and not ("length" in fields and old["steps"] == challenges.default_steps(old["length"])
+                                  and new["steps"] == challenges.default_steps(new["length"])):
+        lines.append(f"Challenge steps: {challenges.steps_text(old['steps'])} → {challenges.steps_text(new['steps'])}")
+    if "length" in fields:
+        lines.append(f"Phrase length: {old['length']} → {new['length']} characters")
+    if "custom_phrase" in fields:
+        lines.append("Replace the custom challenge phrase" if fields["custom_phrase"] else "Clear the custom challenge phrase")
+    if "wait_min" in fields:
+        lines.append(f"Wait after the challenge: {reminders.minutes_text(old['wait_min'] or 0)} → "
+                     f"{reminders.minutes_text(new['wait_min'] or 0)}")
+    if "windows" in fields:
+        lines.append(f"Allowed hours: {hours_text(old)} → {hours_text(new)}")
+    return lines
 
 
 def _asked(cfg: dict) -> dict:
@@ -376,15 +400,13 @@ def antibypass_save(ctx, cfg, confirmed=False):
     if not looser and not confirmed and _asked(new) != _asked(old):
         return {"needs_confirm": True, "line": describe(new)}
     if looser or protected:                                # `confirmed` never skips the challenge
-        online = None
-        if not protected and all(k in ("phrase", "challenge_only") and v is False for k, v in fields.items()):
-            lines = [text for key, text in (("phrase", "Turn off the Anti-Bypass challenge"),
-                                           ("challenge_only", "Turn off Protect the challenge")) if key in fields]
-            online = supervisor_actions.operation("challenge", lines, fields=fields,
-                                                  expected=_challenge_request_state(old))
-        return ctx.guard.request(["Change the protected challenge" if protected else "Weaken Anti-Bypass"],
-                                 lambda: _apply(ctx, fields), protect_challenge=protect,
-                                 online=online)
+        expected = _challenge_request_state(old)
+        lines = _challenge_changes(fields, old, new)
+        online = supervisor_actions.operation("challenge", lines, fields=fields, expected=expected,
+                                              authorize_exact_change=True)
+        return ctx.guard.request(lines, lambda: _apply(ctx, fields, expected=expected if not protected else None),
+                                 protect_challenge=protect, online=online,
+                                 supervisor_action=lambda: _approve_challenge(ctx, online))
     return _apply(ctx, fields)
 
 
@@ -417,6 +439,33 @@ def antibypass_try(ctx):
 
 # ---------------------------------------------------------------- Pause my blocks
 
+def _pause_request_state(db):
+    return {"revision": db.get_setting(pause.REVISION_KEY, "0"),
+            "mode": db.get_setting(modes.ACTIVE_KEY, ""),
+            "off": antibypass.off_since(db)}
+
+
+def _check_pause_request(ctx, action, now=None):
+    if _pause_request_state(ctx.db) != action["expected"]:
+        raise ApiError("The pause or blocking mode changed. Start the request again.")
+    if action["minutes"] is None and pause.end_for(ctx.db, None, now or ctx.now()) != datetime.fromisoformat(action["until"]):
+        raise supervisor_actions.ApprovalExpired("The original rest-of-day pause expired or the reset time changed.")
+    return action
+
+
+def _approve_pause(ctx, action):
+    now = ctx.now()
+    _check_pause_request(ctx, action, now)
+    approved_end = datetime.fromisoformat(action["until"]) if action["until"] else None
+    try:
+        pause.start(ctx.db, now, action["minutes"], action["silent"],
+                    expected_revision=action["expected"]["revision"], approved_end=approved_end)
+    except ValueError as error:
+        raise ApiError(str(error)) from None
+    _poke(ctx)
+    return _pause_data(ctx.db, ctx.now())
+
+
 @core.loosen
 def pause_start(ctx, minutes, silent=False):
     """Pause every block from your own list for 30 min / 1 h / 2 h / 4 h / the rest of the day (`minutes` null), and
@@ -435,10 +484,40 @@ def pause_start(ctx, minutes, silent=False):
         pause.start(ctx.db, ctx.now(), minutes, silent)       # (the time it is once the challenge is done)
         _poke(ctx)
         return _pause_data(ctx.db, ctx.now())
-    return ctx.guard.request([change], start, force=_pause_data(db, now)["locked_mode"])
+    online_change = (f"Pause my blocks until {end:%H:%M} (rest of the day)" if minutes is None
+                     else f"Pause my blocks for {pause.label(minutes)} from approval")
+    online = supervisor_actions.operation("pause", [online_change, "Silence all notifications"] if silent else [online_change],
+                                          until=end if minutes is None else None, minutes=minutes, silent=silent,
+                                          expected=_pause_request_state(db),
+                                          cutoff_reason="The rest-of-day pause expired at the original reset time.")
+    return ctx.guard.request([change], start, force=_pause_data(db, now)["locked_mode"], online=online)
 
 
 # ---------------------------------------------------------------- Turn Lockdown off
+
+def _switch_off_request_state(db):
+    return {"off_revision": db.setting_revision(antibypass.OFF_KEY),
+            "challenge": _challenge_request_state(antibypass.settings(db)), **_pause_request_state(db)}
+
+
+def _check_switch_off_request(ctx, action):
+    expected = action["expected"]
+    if antibypass.is_off(ctx.db) or _switch_off_request_state(ctx.db) != expected:
+        raise ApiError("Lockdown's enforcement state changed. Start the request again.")
+    return action
+
+
+def _approve_switch_off(ctx, action):
+    db = ctx.db
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        _check_switch_off_request(ctx, action)
+        if not db.set_versioned_setting(antibypass.OFF_KEY, ctx.now().strftime(TIME_FMT),
+                                        expected_revision=action["expected"]["off_revision"]):
+            raise ApiError("Lockdown's enforcement state changed. Start the request again.")
+    _poke(ctx)
+    return _off_data(db)
+
 
 @core.loosen
 def lockdown_switch_off(ctx):
@@ -447,11 +526,8 @@ def lockdown_switch_off(ctx):
     if antibypass.is_off(ctx.db):
         return _off_data(ctx.db)
 
-    def off():
-        antibypass.switch_off(ctx.db, ctx.now())
-        _poke(ctx)
-        return _off_data(ctx.db)
-    return ctx.guard.request([OFF_CHANGE], off, force=True)
+    online = supervisor_actions.operation("switch_off", [OFF_CHANGE], expected=_switch_off_request_state(ctx.db))
+    return ctx.guard.request([OFF_CHANGE], lambda: _approve_switch_off(ctx, online), force=True, online=online)
 
 
 # ---------------------------------------------------------------- own password, authenticator, recovery code
