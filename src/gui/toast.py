@@ -39,22 +39,33 @@ class Toaster:
         """Can Windows notifications (with buttons) be shown here? False: only the balloon."""
         return bool(self._get())
 
+    def enabled(self) -> bool:
+        """works(), and Windows lets Lockdown's notifications through (they can be off for one app or for all)."""
+        toaster = self._get()
+        if not toaster:
+            return False
+        try:
+            return int(toaster.toastNotifier.setting) == 0      # NotificationSetting.Enabled
+        except Exception:                                       # (not known before the first notification: try it)
+            return True
+
     def send(self, text: str, actions=(), scenario: str | None = None, expire_min: float = EXPIRE_MIN,
-             title: str | None = None, replace_key: str | None = None):
+             title: str | None = None, replace_key: str | None = None, on_click=None):
         """Show `text` (under a bold `title`, if given) with a button per (label, callback) in `actions`.
         scenario "reminder": it stays on screen until answered (needs a button) - only for when nothing is
-        full-screen; None: an ordinary notice.
+        full-screen; None: an ordinary notice. on_click: a click on its body, instead of the usual "open Lockdown".
         Returns the notice (for remove), or None when the balloon had to say it."""
         toaster = self._get()
         if toaster:
             try:
-                return self._send(toaster, [title, text] if title else [text], list(actions), scenario, expire_min, replace_key)
+                return self._send(toaster, [title, text] if title else [text], list(actions), scenario, expire_min, replace_key,
+                                  on_click or self.on_click)
             except Exception:
                 self._toaster = False   # (WinRT refused: say it anyway - and from now on the balloon / pop-ups)
         self.fallback(f"{title}: {text}" if title else text)
         return None
 
-    def _send(self, toaster, lines, actions, scenario, expire_min, replace_key=None):
+    def _send(self, toaster, lines, actions, scenario, expire_min, replace_key=None, on_click=None):
         from windows_toasts import Toast, ToastButton, ToastScenario
         now = datetime.now().astimezone()   # (aware: WinRT gets an unambiguous time)
         self._live = {k: v for k, v in self._live.items() if v[1] > now}
@@ -70,7 +81,7 @@ class Toaster:
             if not actions:
                 self.call_soon(dismiss)
                 return
-            fn = calls.get(getattr(event, "arguments", None), self.on_click)
+            fn = calls.get(getattr(event, "arguments", None), on_click)
             if fn:
                 self.call_soon(fn)
 

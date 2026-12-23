@@ -7,6 +7,7 @@ import { applyLook, currentLook } from "./theme.js";
 import { injectSprite } from "./icons.js";
 import { router } from "./router.js";
 import { el, esc, ic, installControls, setText, toast, fmt } from "./ui.js";
+import { createRequestBar } from "./request_bar.js";
 import { initUpdate } from "./update.js";   // R17: the update banner + dialog
 import "./challenge.js";   // R06: the challenge dialog (opens on a challenge_open push / needs-challenge event)
 
@@ -258,8 +259,15 @@ function syncHidden() {
   document.documentElement.toggleAttribute("data-hidden", hidden);
   if (was && !hidden) {
     refreshStatus();
-    refreshRequestBadge();
+    refreshRequests();
   }
+}
+
+let requestBar = null;
+
+function refreshRequests() {
+  refreshRequestBadge();
+  requestBar?.refresh();
 }
 
 let requestBadgeRevision = 0;
@@ -286,11 +294,12 @@ async function boot() {
   $("tb-pause").addEventListener("click", () => router.go("antibypass", { focus: "pause" }));
   document.addEventListener("visibilitychange", syncHidden);
   ld.on("visible", syncHidden);
-  ld.on("supervisor_requests_changed", refreshRequestBadge);
+  ld.on("supervisor_requests_changed", refreshRequests);
   ld.on("supervisor_relay_error", (error) => {
     if (error?.message) toast(error.message, ["View requests", () => router.go("requests")]);
   });
-  refreshRequestBadge();
+  requestBar = createRequestBar($("request-bar"), $("request-bar-say"), (opts) => router.go("requests", opts));
+  refreshRequests();
   // A click or a key while the page thinks its window is hidden: it is on screen (Python missed a "restored"). Wake the
   // page now and tell Python, or no push would come - Check now and the update progress would wait for nothing.
   const seen = () => {

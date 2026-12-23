@@ -24,6 +24,7 @@ from webapi.core import ApiError
 
 POLL_SECONDS = 12
 MAX_BACKOFF = 120
+OUTAGE_TRIES = 3          # this many failed tries in a row are an outage worth saying
 HISTORY_DAYS = 7
 MAX_ROWS = 1000
 MAX_PAIRS = 12
@@ -133,6 +134,7 @@ class Inbox:
         self._stop = threading.Event()
         self._worker_lock = threading.Lock()
         self._thread = None
+        self._outage = None      # the failed tries since the last good one (not stored: the reports keep the history)
         with self._db() as db:
             db.executescript(_SCHEMA)
             db.executescript(REPORT_SCHEMA)
@@ -183,6 +185,7 @@ class Inbox:
             try:
                 self.tick()
                 delay = POLL_SECONDS
+                self._connected()
             except RelayError as exc:
                 delay = min(delay * 2, MAX_BACKOFF)
                 self._record_relay_error(exc)
@@ -220,14 +223,33 @@ class Inbox:
     def _record_relay_error(self, error):
         try:
             added = self._reports.record(error.operation, error.category, error.status, self._can_report())
+            with self._db() as db:
+                waiting = db.execute("SELECT 1 FROM requests WHERE delivery IS NOT NULL LIMIT 1").fetchone() is not None
         except sqlite3.Error:
             _LOG.debug("Could not save an approval relay error.")
-            return
-        if added:
+            added = waiting = False
+        outage = self._outage or {"since": self.ctx.now().isoformat(), "tries": 0, "said": set(), "shown": False}
+        outage["tries"] += 1
+        outage["message"], outage["refused"] = str(error), error.status is not None
+        # One missed poll (waking from sleep, a Wi-Fi dropout) is nothing to tell. A refusal by the server is, and so is
+        # anything that holds up a request or a decision.
+        lasting = waiting or outage["tries"] >= OUTAGE_TRIES
+        outage["shown"] = outage["shown"] or lasting or outage["refused"]
+        say = (lasting or (added and outage["refused"])) and error.status not in outage["said"]
+        if say:
+            outage["said"].add(error.status)
+        self._outage = outage
+        if outage["shown"]:
             self._changed()
-            publish = getattr(self.ctx, "publish", None)
-            if publish is not None:
-                publish("supervisor_relay_error", {"message": str(error)})
+        publish = getattr(self.ctx, "publish", None)
+        if say and publish is not None:
+            publish("supervisor_relay_error", {"message": str(error)})
+
+    def _connected(self):
+        """A whole poll went through: the page stops showing the error. Its record stays for the error reports."""
+        outage, self._outage = self._outage, None
+        if outage and outage["shown"]:
+            self._changed()
 
     def set_report_uploads(self, automatic):
         if not self._cloud and not self._can_report():
@@ -242,9 +264,41 @@ class Inbox:
         self._changed()
 
     def _changed(self):
+        self._sync_alerts()
         publish = getattr(self.ctx, "publish", None)
         if publish is not None:
             publish("supervisor_requests_changed", {})
+
+    def _waiting(self, db):
+        """The incoming requests that need a decision now, oldest first."""
+        return db.execute("""SELECT * FROM requests WHERE direction='incoming' AND status='pending' AND expires_at>?
+                             ORDER BY received_at, rowid""", (self.ctx.now().isoformat(),)).fetchall()
+
+    def waiting(self):
+        """What the bar at the top of the window shows."""
+        with self._db() as db:
+            return [{**{key: row[key] for key in ("id", "peer", "comment")}, "changes": json.loads(row["changes"])}
+                    for row in self._waiting(db)]
+
+    def _sync_alerts(self):
+        """The Windows notifications of the waiting requests: those that are gone are taken down, new ones shown."""
+        alerts = getattr(self.ctx, "approval_alerts", None)
+        if alerts is None:
+            return
+        now = self.ctx.now()
+        try:
+            with self._db() as db:
+                rows = self._waiting(db) if self._popup(db, "requests") else []
+        except sqlite3.Error:
+            _LOG.debug("The request notifications will be brought up to date later.")
+            return
+        alerts.sync([{"id": row["id"], "message": self._request_text(row["peer"], json.loads(row["changes"])),
+                      "minutes": (datetime.fromisoformat(row["expires_at"]) - now).total_seconds() / 60}
+                     for row in rows])
+
+    @staticmethod
+    def _request_text(peer, changes):
+        return f"{peer}: {changes[0][:180]}"
 
     def _notice(self, message, incoming, request_id):
         notice = getattr(self.ctx, "approval_notice", None)
@@ -289,6 +343,9 @@ class Inbox:
             result["popup_results"] = self._popup(db, "results")
             result["reports"] = self._reports.state(db, self._report_target(db) is not None)
             result["reports"]["can_collect_app"] = self._cloud is not None
+        outage = self._outage
+        result["outage"] = ({key: outage[key] for key in ("message", "since", "refused")}
+                            if outage and outage["shown"] else None)
         return result
 
     def has_unread(self):
@@ -304,6 +361,9 @@ class Inbox:
                                     AND unread=1""", (direction, row["pair_id"], request_id)).rowcount
         if changed:
             self._changed()
+        alerts = getattr(self.ctx, "approval_alerts", None)
+        if direction == "incoming" and alerts is not None:
+            alerts.close(request_id)
 
     def paired_name(self):
         with self._db() as db:
@@ -472,6 +532,8 @@ class Inbox:
                                  (_as_utc(now - timedelta(days=HISTORY_DAYS)).isoformat(),)).rowcount
         if expired or removed:
             self._changed()
+        else:
+            self._sync_alerts()      # (after a restart: the requests still waiting are shown again)
 
     def tick(self):
         """One resident poll and bounded outbox batch. The transport must bound its own I/O."""
@@ -601,7 +663,7 @@ class Inbox:
         if inserted:
             self._changed()
             if not expired:
-                self._notice(f"{peer}: {changes[0][:180]}", True, request_id)
+                self._notice(self._request_text(peer, changes), True, request_id)
 
     def _decision(self, pair_id, request_id, decision, decided_at, note=""):
         with self._db(write=True) as db:

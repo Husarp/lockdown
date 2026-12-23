@@ -45,6 +45,11 @@ def supervisor_requests_has_unread(ctx):
     return inbox.for_context(ctx).has_unread()
 
 
+@read
+def supervisor_requests_waiting(ctx):
+    return inbox.for_context(ctx).waiting()
+
+
 @ui
 def supervisor_request_mark_read(ctx, direction, request_id):
     return inbox.for_context(ctx).mark_read(direction, request_id)

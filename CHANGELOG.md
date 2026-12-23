@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.100.1 - 2026-12-23
+
+- A new supervisor request stays on the screen as a Windows notification until you open, answer or dismiss it. It goes away when the request is answered or expires, and comes back once after a restart if it still waits.
+- While a request waits for you, a bar above every page shows who asks, what changes and their comment, with Approve, Decline and View request.
+- Block and time warnings no longer light up Lockdown on the taskbar. Only a new supervisor request does, once.
+- "Could not reach the approval server" goes away by itself when the connection is back. One missed try is not reported any more, and the page says since when there is no connection.
+- An approved immediate daily reset is not applied if the schedule was edited after the request was sent.
+- Passing the challenge yourself changes how often Minimize rules check right away, as it did before online approvals.
+
 ## 0.100.0 - 2026-12-21
 
 - Online approvals use Cloudflare for new supervisor pairings. Use a fresh invitation on both updated computers to move an existing pairing.

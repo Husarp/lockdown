@@ -71,7 +71,7 @@ const STYLE = `<style>
 const help = helpBtn;
 const HELP = {
   fmt: "While a full-screen app is in front, regular notices use Windows notifications. Windows may hold them in the notification centre during a game.",
-  fullscreen: "Advance warnings use a corner card, a taskbar flash and an optional sound. The card stays on the active monitor without taking focus. In exclusive full-screen mode the card and taskbar may be hidden.",
+  fullscreen: "Advance warnings use a corner card and an optional sound. The card stays on the active monitor without taking focus. In exclusive full-screen mode the card may be hidden.",
   front: "Pick up to three additional warning times for the app or site you're using. Enter whole minutes from 1 to 30, like 5, 1. These steps follow the full-screen warnings setting in true full screen too.",
   digest: "Screen time compared with the week before, blocked visits, your top app and site, the days within your goal and your streaks.",
 };

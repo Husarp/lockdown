@@ -161,7 +161,7 @@ def warning_pipeline(tmp_path, winrt):
     from tests.test_urgent_alerts import _item
 
     env = Env(tmp_path)
-    sounds, flashes, pulses, jobs, diagnostics = [], [], [], [], []
+    sounds, jobs, diagnostics = [], [], []
     toaster = toast.Toaster(lambda fn: fn(), lambda text: None)
     clock = [0]
     env.hub.clock.mono = lambda: clock[0]
@@ -169,8 +169,7 @@ def warning_pipeline(tmp_path, winrt):
     env.win.fullscreen = env.win.dnd = True
     env.win.foreground = lambda: (74, "game.exe")
     sink = Notices(env.hub, env.corner, toaster, read_format=lambda: "both", clock=lambda: clock[0],
-                   beep=lambda: sounds.append(clock[0]), flash=lambda: flashes.append(clock[0]) or True,
-                   pulse=lambda: pulses.append(clock[0]) or True,
+                   beep=lambda: sounds.append(clock[0]),
                    schedule=lambda delay, fn: jobs.append(fn) or object())
     env.hub.notify.show = sink.show
     watcher = WatcherWorker(env.hub)
@@ -194,7 +193,7 @@ def warning_pipeline(tmp_path, winrt):
 
     try:
         yield SimpleNamespace(env=env, tick=tick, jobs=jobs, sink=sink, toaster=toaster, item=item, diagnostics=diagnostics,
-                              sounds=sounds, flashes=flashes, pulses=pulses)
+                              sounds=sounds)
     finally:
         watcher.db.close()
         env.db.close()
@@ -205,14 +204,14 @@ def test_all_enabled_steps_reach_the_card_with_dnd_and_mode_mute(warning_pipelin
     for when, minutes, using in [(0, 10, False), (300, 5, True), (540, 1, True)]:
         p.tick(when, using=using, muted=True)
         assert f"in {minutes} min" in p.env.corner.cards()[0]["text"]
-    assert p.sounds == p.flashes == [0, 300, 540]
+    assert p.sounds == [0, 300, 540]
     assert p.toaster._toaster is None
     assert "fullscreen=True dnd=True mode_mute=True silent=False" in p.diagnostics[0]
     assert "lead_sec=600 steps_sec=(300, 60)" in p.diagnostics[0]
     assert "schedule/lead:600s/in-use=False" in p.diagnostics[0]
 
 
-def test_a_coincident_step_and_simultaneous_rules_share_one_card_sound_and_flash(warning_pipeline):
+def test_a_coincident_step_and_simultaneous_rules_share_one_card_and_sound(warning_pipeline):
     from tests.test_urgent_alerts import _item
 
     p = warning_pipeline
@@ -221,7 +220,7 @@ def test_a_coincident_step_and_simultaneous_rules_share_one_card_sound_and_flash
     p.tick(300, using=True, items=[p.item, _item(2, "Steam")])
     (card,) = p.env.corner.cards()
     assert "Discord" in card["text"] and "Steam" in card["text"]
-    assert p.sounds == p.flashes == [300]
+    assert p.sounds == [300]
     assert "batch=2" in p.diagnostics[0]
     assert "in-use:300s+lead:300s" in p.diagnostics[0]
 
@@ -235,7 +234,7 @@ def test_short_repeats_repost_identical_text_and_diagnostics_are_rate_limited(wa
         p.tick(when, using=True)
     (latest,) = p.env.corner.cards()
     assert first["text"] == latest["text"] and first["id"] != latest["id"]
-    assert p.sounds == p.flashes == list(range(0, 26, 5))
+    assert p.sounds == list(range(0, 26, 5))
     assert len(p.diagnostics) == 1
 
 
@@ -244,7 +243,7 @@ def test_switch_off_routes_both_general_and_in_use_steps_plainly_over_a_game(war
     p.env.db.set_setting(alerts.FULLSCREEN_WARNINGS, "0")
     p.tick(0)
     p.tick(300, using=True)
-    assert not p.env.corner.cards() and not p.sounds and not p.flashes
+    assert not p.env.corner.cards() and not p.sounds
     assert [t.text_fields[0] for t in p.toaster._toaster.shown] == [
         "Discord will be blocked in 10 min (21:00).", "Discord will be blocked in 5 min (21:00)."]
     assert all(t.scenario == "Default" for t in p.toaster._toaster.shown)
@@ -291,7 +290,7 @@ def test_block_started_and_visit_notifications_keep_the_plain_route(warning_pipe
     p.jobs.pop()()
     assert "now blocked" in p.toaster._toaster.shown[-1].text_fields[0]
     assert "site was visited" in p.toaster._toaster.shown[-1].text_fields[0]
-    assert p.sounds == p.flashes == [0]
+    assert p.sounds == [0]
     assert all("now blocked" not in card["text"] for card in p.env.corner.cards())
 
 
@@ -302,32 +301,30 @@ def test_a_silent_pause_at_offer_or_flush_holds_every_warning_cue(warning_pipeli
     p.tick(300, using=True, flush=False)
     p.env.hub.snapshot.pause = {"silent": True}
     p.jobs.pop()()
-    assert not p.sounds and not p.flashes and not p.env.corner.cards()
+    assert not p.sounds and not p.env.corner.cards()
     assert all("silent=True" in line for line in p.diagnostics)
 
 
-def test_card_and_sound_failure_still_pulse_tray_with_no_taskbar_target(warning_pipeline, monkeypatch):
+def test_card_and_sound_failure_is_logged_and_the_next_warning_recovers(warning_pipeline, monkeypatch):
     p = warning_pipeline
     show = p.env.host.show
     monkeypatch.setattr(p.env.host, "show", lambda: (_ for _ in ()).throw(OSError("host unavailable")))
     p.sink._beep = lambda: False
-    p.sink._flash = lambda: False
     p.tick(0)
-    assert p.pulses == [0] and not p.env.corner.cards()
-    assert "card=failed(OSError) sound=failed flash=no-taskbar-target/tray-submitted" in p.diagnostics[-1]
+    assert not p.env.corner.cards()
+    assert "card=failed(OSError) sound=failed" in p.diagnostics[-1]
     monkeypatch.setattr(p.env.host, "show", show)
     p.sink._beep = lambda: True
-    p.sink._flash = lambda: True
     p.tick(300, using=True)
     assert len(p.env.corner.cards()) == 1
-    assert "card=submitted sound=submitted flash=hwnd-submitted" in p.diagnostics[-1]
+    assert "card=submitted sound=submitted" in p.diagnostics[-1]
 
 
 def test_page_not_ready_still_uses_other_cues_and_stale_warning_does_not_pop_up_later(warning_pipeline):
     p = warning_pipeline
     p.env.corner._page_ok = False
     p.tick(0)
-    assert p.sounds == p.flashes == [0]
+    assert p.sounds == [0]
     assert p.toaster._toaster.shown and not p.env.corner.cards()
     assert "card_ready=False card=not-ready" in p.diagnostics[-1]
     p.env.corner.page_loaded()
@@ -349,8 +346,9 @@ def test_taskbar_flash_uses_a_bounded_tray_only_call_on_the_visible_own_main_hwn
     def write_pid(hwnd, process):
         process._obj.value = windows[hwnd][0]
 
-    calls = []
+    calls, front = [], [74]
     user32 = types.SimpleNamespace(
+        GetForegroundWindow=Mock(side_effect=lambda: front[0]),
         GetWindowThreadProcessId=Mock(side_effect=write_pid),
         IsWindowVisible=Mock(side_effect=lambda h: windows[h][1]),
         GetWindowLongW=Mock(side_effect=lambda h, _: windows[h][2]),
@@ -361,52 +359,22 @@ def test_taskbar_flash_uses_a_bounded_tray_only_call_on_the_visible_own_main_hwn
     for rejected in (None, 74, 75, 76, 77):
         assert not flash_taskbar(rejected, user32=user32, pid=10)
     assert flash_taskbar(78, user32=user32, pid=10)
-    assert calls == [(78, 2, 3, 0)]
+    assert flash_taskbar(78, on=False, user32=user32, pid=10)      # answered: the light goes out
+    front[0] = 78                                                  # already looking at it
+    assert not flash_taskbar(78, user32=user32, pid=10)
+    assert calls == [(78, 2, 3, 0), (78, 0, 0, 0)]
 
 
-def test_tray_pulse_restores_status_updated_during_the_pulse(monkeypatch):
-    import importlib.util
-    import threading
+def test_no_ordinary_notice_can_light_the_taskbar():
+    """Only the agent's approval notice (a waiting supervisor request) calls flash_taskbar."""
     from pathlib import Path
 
-    monkeypatch.setitem(sys.modules, "pystray", types.SimpleNamespace(Icon=object))
-    monkeypatch.setitem(sys.modules, "pystray._util", types.SimpleNamespace(win32=None))
-    spec = importlib.util.spec_from_file_location("test_tray_module",
-                                                  Path(__file__).resolve().parents[1] / "src/gui/tray.py")
-    tray_module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tray_module)
-    timers = []
-
-    class Timer:
-        def __init__(self, delay, run):
-            timers.append(self)
-            self.delay, self.run, self.cancelled = delay, run, False
-
-        def start(self):
-            pass
-
-        def cancel(self):
-            self.cancelled = True
-
-    monkeypatch.setattr(tray_module.threading, "Timer", Timer)
-    monkeypatch.setattr(tray_module.icon_art, "app_icon", lambda *a, **k: "pulse")
-    monkeypatch.setattr(tray_module.icon_art, "tray_icon", lambda state: state)
-    tray = tray_module.Tray.__new__(tray_module.Tray)
-    tray._lock = threading.Lock()
-    tray._pulse = None
-    tray._stopped = tray.off = False
-    tray.running, tray.paused_until, tray.active_mode = True, None, None
-    tray._icon_state = "green"
-    tray.icon = types.SimpleNamespace(icon="green", visible=True, update_menu=lambda: None, stop=lambda: None)
-    assert tray.pulse_warning() and tray.pulse_warning()
-    assert tray.icon.icon == "pulse" and len(timers) == 1 and 0 < timers[0].delay < 2
-    tray.set_paused(NOW)
-    assert tray.icon.icon == "pulse"
-    timers[0].run()
-    assert tray.icon.icon == "blue"
-    assert tray.pulse_warning()
-    tray.stop()
-    assert timers[-1].cancelled and not tray.pulse_warning()
+    src = Path(__file__).resolve().parents[1] / "src"
+    users = {path.relative_to(src).as_posix() for path in src.rglob("*.py")
+             if "flash_taskbar(" in path.read_text(encoding="utf-8")}
+    assert users == {"agent.py", "resident/notices.py"}
+    assert "FlashWindow" not in "".join(path.read_text(encoding="utf-8") for path in src.rglob("*.py")
+                                        if path.name != "notices.py")
 
 
 def test_warning_host_repositions_on_the_active_monitor_without_activating(monkeypatch):
@@ -521,7 +489,7 @@ def test_plain_route_requests_new_toasts_at_the_configured_seconds_interval(warn
     assert first.text_fields == repeat.text_fields
     assert first.tag == repeat.tag
     assert not getattr(repeat, "suppress_popup", False)
-    assert p.sounds == p.flashes == []
+    assert p.sounds == []
 
 
 def test_an_allowance_start_and_running_low_use_the_same_delivery_path(warning_pipeline):
@@ -536,4 +504,4 @@ def test_an_allowance_start_and_running_low_use_the_same_delivery_path(warning_p
     usage = Usage({("item:1", allowance_bucket(rule, ends)): 7 * 60})
     p.tick(600 + 7 * 60, using=True, muted=True, usage=usage)
     assert "5 min of your allowance left" in p.env.corner.cards()[0]["text"]
-    assert p.sounds == p.flashes == [600, 1020]
+    assert p.sounds == [600, 1020]

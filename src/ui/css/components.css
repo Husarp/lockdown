@@ -308,6 +308,18 @@ html:not([data-kbd]) :focus-visible { outline: none; }   /* (keyboard only - bri
 .banner .grow { flex: 1; min-width: 0; }
 .banner[data-banner="whats-new"] > .grow { display: none; }
 .banner[data-banner="whats-new"] > .icon-btn { margin-inline-start: auto; }
+
+/* ---------- the waiting supervisor request (js/request_bar.js): above every page, takes its own room ---------- */
+.request-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--brand-soft); color: var(--text); border-bottom: 2px solid var(--brand); }
+.request-bar[hidden] { display: none; }
+.request-bar .rb-icon { color: var(--brand); display: grid; }
+.request-bar .rb-text { flex: 1 1 calc(240px * var(--s)); min-width: 0; max-height: min(calc(120px * var(--s)), 28vh); overflow-y: auto; overflow-wrap: anywhere; }
+.request-bar ul, .request-bar p { margin: 0; padding: 0; list-style: none; }
+.request-bar .rb-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.request-bar .rb-error { color: var(--k-block); }
+.request-bar .rb-error:empty { display: none; }
+.request-bar-say { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
 .notice { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--k-soft); }
 .notice > .ic { color: var(--k); margin-top: 2px; }
 

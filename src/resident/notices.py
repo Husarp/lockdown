@@ -35,8 +35,9 @@ def play_sound():
         return False
 
 
-def flash_taskbar(hwnd, *, user32=None, pid=None):
-    """Flash the visible main window in this process, including when minimized."""
+def flash_taskbar(hwnd, *, on=True, user32=None, pid=None):
+    """Light the taskbar button of this process's visible main window (also when minimized): three flashes, then it
+    stays lit until the window is opened. Only for a waiting supervisor request. on=False puts the light out."""
     from ctypes import wintypes
 
     class FLASHWINFO(ctypes.Structure):
@@ -55,6 +56,7 @@ def flash_taskbar(hwnd, *, user32=None, pid=None):
     user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
     user32.GetWindow.restype = wintypes.HWND
+    user32.GetForegroundWindow.restype = wintypes.HWND
     user32.FlashWindowEx.argtypes = [ctypes.POINTER(FLASHWINFO)]
     owner = wintypes.DWORD()
     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
@@ -63,8 +65,10 @@ def flash_taskbar(hwnd, *, user32=None, pid=None):
     style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
     if style & WS_EX_TOOLWINDOW or (not (style & WS_EX_APPWINDOW) and user32.GetWindow(hwnd, 4)):  # GW_OWNER
         return False
-    # FLASHW_TRAY, three flashes at the system cadence. The return is the previous caption state.
-    user32.FlashWindowEx(ctypes.byref(FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, 2, 3, 0)))
+    if on and user32.GetForegroundWindow() == hwnd:
+        return False                # (already looking at it: the bar inside says it)
+    # FLASHW_TRAY or FLASHW_STOP, at the system cadence. The return is the previous caption state.
+    user32.FlashWindowEx(ctypes.byref(FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, 2 if on else 0, 3 if on else 0, 0)))
     return True
 
 
@@ -72,12 +76,10 @@ class Notices:
     """hub.notify.show = Notices(hub, corner, toaster).show"""
 
     def __init__(self, hub, corner, toaster, read_format=None, spawn=None, clock=time.monotonic, beep=None,
-                 schedule=None, flash=None, pulse=None, history_changed=None):
+                 schedule=None, history_changed=None):
         self.hub, self.corner, self.toaster = hub, corner, toaster
         self.spawn = spawn or _spawn
         self._beep = beep or play_sound
-        self._flash = flash or (lambda: False)
-        self._pulse = pulse or (lambda: False)
         self._history_changed = history_changed or (lambda: None)
         self._last_warning_log = float("-inf")
         self._last_warning_state = None
@@ -165,12 +167,8 @@ class Notices:
 
     def _game_warning(self, text, sound, ready):
         audible = self._attempt(self._beep, "submitted", "failed") if sound else "off"
-        flash = self._attempt(self._flash, "hwnd-submitted", "no-taskbar-target")
-        if flash != "hwnd-submitted":
-            pulse = self._attempt(self._pulse, "tray-submitted", "tray-unavailable")
-            flash = f"{flash}/{pulse}"
         card = self._attempt(lambda: self.corner.warning(text), "submitted", "failed") if ready else "not-ready"
-        return card, audible, flash
+        return card, audible
 
     def _warning_log(self, pending, now, state):
         fullscreen, dnd, mute, silent, ready, outcome = state
@@ -185,7 +183,7 @@ class Notices:
         self.hub.log_sink(
             f"Advance warning batch={len(warnings)} lead_sec={lead} steps_sec={steps} repeat_sec={repeat} "
             f"source={','.join(sources[:8])} fullscreen={fullscreen} dnd={dnd} mode_mute={mute} "
-            f"silent={silent} card_ready={ready} card={outcome[0]} sound={outcome[1]} flash={outcome[2]}")
+            f"silent={silent} card_ready={ready} card={outcome[0]} sound={outcome[1]}")
 
     def _flush_warnings(self, pending, now):
         if not pending:
@@ -205,7 +203,7 @@ class Notices:
         if text is None:
             if accepted:
                 return   # duplicate occurrence
-            outcome = ("muted", "skipped", "skipped")
+            outcome = ("muted", "skipped")
         elif any(front for _, front, _ in accepted):
             outcome = self._game_warning(text, any(sound for _, _, sound in accepted), ready)
             self._warning_log(pending, now, (full, dnd, mute, silent, ready, outcome))
@@ -219,7 +217,7 @@ class Notices:
             return
         else:
             self._show(text, replace_key="warnings")
-            outcome = ("plain-route", "skipped", "skipped")
+            outcome = ("plain-route", "skipped")
         self._warning_log(pending, now, (full, dnd, mute, silent, ready, outcome))
 
     def _flush_blocks(self):

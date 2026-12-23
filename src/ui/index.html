@@ -34,6 +34,7 @@ html[data-theme=amoled],html[data-theme=amoled] body{background:#000}
 <link rel="stylesheet" href="css/app.css">
 <link rel="modulepreload" href="js/shell.js">
 <link rel="modulepreload" href="js/bridge.js">
+<link rel="modulepreload" href="js/request_bar.js">
 <link rel="modulepreload" href="js/router.js">
 <link rel="modulepreload" href="js/theme.js">
 <link rel="modulepreload" href="js/ui.js">
@@ -82,6 +83,8 @@ html[data-theme=amoled],html[data-theme=amoled] body{background:#000}
       <span class="grow"></span>
       <span class="small muted num opt" id="tb-clock"></span>
     </header>
+    <section class="request-bar" id="request-bar" aria-label="Waiting supervisor request" hidden></section>
+    <p class="request-bar-say" id="request-bar-say" role="status"></p>
     <div id="banners"></div>
     <main class="view" id="view"><div class="page" id="boot-skeleton" aria-hidden="true"><div class="sk sk-line" style="width:30%;height:calc(26px*var(--s))"></div><div class="grid-3"><div class="card"><div class="card-b" style="height:calc(120px*var(--s))"></div></div><div class="card"><div class="card-b" style="height:calc(120px*var(--s))"></div></div><div class="card"><div class="card-b" style="height:calc(120px*var(--s))"></div></div></div></div></main>
     <footer class="savebar" id="savebar">

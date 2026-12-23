@@ -3,6 +3,7 @@ import { ld } from "../bridge.js";
 import { guarded, CANCELLED } from "../challenge.js";
 import { openDialog } from "../dialog.js";
 import { describeRequestLine, openRequestComposer, requestChange, requestSentToast, requestTargetIcon, REQUEST_CHANGE_STYLE } from "../request_composer.js";
+import { decisionNotes } from "../request_bar.js";
 import { esc, field, ic, kic, sw, toast } from "../ui.js";
 
 const STYLE = `<style>
@@ -55,6 +56,16 @@ const STATUS = {
   late: "Approved too late", failed: "Couldn't apply",
 };
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+const clockTime = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+
+/** What the page says while the approval server can't be used ("" once it can). */
+export function outageText(outage, now = new Date()) {
+  if (!outage) return "";
+  const since = new Date(outage.since);
+  const when = (since.toDateString() === now.toDateString() ? clockTime : timestamp).format(since);
+  return `${outage.message} ${outage.refused ? "This started at" : "No connection since"} ${when}. Lockdown keeps trying.`;
+}
 
 function dateText(value) {
   if (!value) return "";
@@ -126,7 +137,7 @@ export function requestPanel() {
       ${requestSettings()}
     </section>
     <section class="card" data-sr-reports hidden>
-      <header class="card-h">${kic("k-brand", "alert")}<h3>Relay errors</h3></header>
+      <header class="card-h">${kic("k-brand", "alert")}<h3>Approval server</h3></header>
       <div class="card-b">
         <p data-sr-error class="sr-error" role="status"></p>
         <div class="sr-actions" data-sr-report-action hidden>
@@ -260,7 +271,7 @@ function wireRequests(root) {
   const find = (selector) => root.querySelector(selector);
   const control = (key) => find(`[data-sr="${key}"]`);
   const lists = new Map();
-  const notes = new Map(), errors = new Map();
+  const notes = decisionNotes, errors = new Map();
   let selected = "", state = null, wanted = "", active = false;
   let serial = 0, deciding = false, settingsBusy = false, reportBusy = false;
   let drawer = null, lastDetail = "", detailError = "";
@@ -319,8 +330,8 @@ function wireRequests(root) {
     toggleRequests.disabled = toggleResults.disabled = settingsBusy;
     const report = state.reports?.latest;
     const canSend = !!state.reports?.can_send;
-    find("[data-sr-reports]").hidden = !report;
-    find("[data-sr-error]").textContent = report?.message || "";
+    find("[data-sr-reports]").hidden = !state.outage;
+    find("[data-sr-error]").textContent = outageText(state.outage);
     find("[data-sr-report-action]").hidden = !canSend || !report;
     find("[data-sr-report-settings]").hidden = !canSend && !state.reports?.can_collect_app;
     control("report-auto").checked = !!state.reports?.automatic;

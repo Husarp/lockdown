@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterRequests, renderRequest, renderReview, requestDetail, requestPanel, requestSettings } from "../../../src/ui/js/pages/supervisor_requests.js";
+import { filterRequests, outageText, renderRequest, renderReview, requestDetail, requestPanel, requestSettings } from "../../../src/ui/js/pages/supervisor_requests.js";
 
 const pending = {
   status: "pending", peer: "Home PC <1>", comment: "Finish <tutorial>", host: "YouTube.com",
@@ -63,6 +63,15 @@ test("the Requests page has a status and separate manual and automatic report co
   assert.match(panel, /data-sr-error[^>]*role="status"/);
   assert.match(panel, /data-sr="report-send">Send error report/);
   assert.match(panel, /data-sr="report-auto"/);
+});
+
+test("an outage says since when, and nothing is said once the server answers", () => {
+  const now = new Date("2026-12-23T15:00:00");
+  const lost = { message: "Lockdown could not reach the approval server.", since: "2026-12-23T14:05:00", refused: false };
+  assert.match(outageText(lost, now), /could not reach the approval server\. No connection since .*05.*\. Lockdown keeps trying\./);
+  assert.match(outageText({ ...lost, since: "2026-12-22T14:05:00" }, now), /22/);
+  assert.doesNotMatch(outageText({ ...lost, refused: true }, now), /No connection/);
+  assert.equal(outageText(null), "");
 });
 
 test("unread rows identify the individual update and rule details show both exact values", () => {

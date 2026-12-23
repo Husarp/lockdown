@@ -52,7 +52,15 @@ application, history asks the owner to check the current rule before retrying.
 
 Requests and decisions are kept locally for seven days. Windows popups are on
 by default while Lockdown is open or in the tray. The popup's **View request**
-button opens the matching item. Unread dots stay visible until you open the
+button opens the matching item. The popup of an incoming request stays on the
+screen until it is opened, answered or dismissed, and is taken down when the
+request expires. Lockdown shows a request that still waits once more after a
+restart. If Windows notifications are unavailable or switched off for Lockdown,
+its own card stays instead. Windows may hold popups back during a full-screen
+game. A new request also lights the taskbar button once.
+
+While incoming requests wait, a bar above every page shows the oldest one with
+**Approve**, **Decline** and **View request**. Unread dots stay visible until you open the
 item, even if Windows popups are turned off.
 
 ## Relay errors and reports
@@ -61,8 +69,10 @@ Open **Requests** to see incoming requests at the top. Cloudflare pairings can
 attach a reply note when approving or declining. Received decisions stay in
 compact history rows, with any reply note inside the details.
 
-Lockdown shows the latest relay error under **Requests** and
-displays the HTTP status when the server returned one. On the Cloudflare pilot,
+Lockdown shows under **Requests** since when it cannot use the approval server
+and displays the HTTP status when the server returned one. A lost connection is
+shown after three failed tries in a row, or at once when a request or decision
+waits to be sent. The message disappears with the first successful try. On the Cloudflare pilot,
 **Send error report** queues the displayed error. The **Send error reports
 automatically** switch is off by default. Turning it off cancels unsent automatic
 reports. Reports you chose to send stay queued.

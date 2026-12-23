@@ -109,3 +109,76 @@ def test_startup_faults_use_an_opt_in_queue_with_only_allowlisted_metadata(pilot
     assert transport.sent[0]["category"] == "application"
     assert transport.sent[0]["status"] is None and transport.sent[0]["count"] == 2
     assert not restarted._reports.flush(None, transport.send_report)
+
+
+def _said(ctx):
+    events = []
+    ctx.publish = lambda event, data: events.append((event, data))
+    return lambda: [data["message"] for event, data in events if event == "supervisor_relay_error"]
+
+
+def _queue_request(inbox):
+    with inbox._db(write=True) as db:
+        db.execute("""INSERT INTO requests (id, direction, pair_id, peer, changes, comment, received_at, expires_at,
+                      status, reason, delivery, sent_at) VALUES ('1', 'outgoing', 'p', 'Tess', '["x"]', '', '', '9',
+                      'pending', '', 'request', '')""")
+
+
+def test_one_missed_poll_shows_nothing_and_a_long_outage_goes_with_the_first_good_poll(pilot):
+    _, ctx, _, inbox = pilot
+    said = _said(ctx)
+    lost = RelayError("poll", "network")
+    inbox._record_relay_error(lost)
+    assert inbox.get()["outage"] is None and not said()
+    inbox._connected()
+    for _ in range(2):
+        inbox._record_relay_error(lost)
+    assert inbox.get()["outage"] is None and not said()
+    since = inbox._outage["since"]
+    for _ in range(3):
+        inbox._record_relay_error(lost)
+    assert inbox.get()["outage"] == {"message": str(lost), "since": since, "refused": False}
+    assert said() == [str(lost)]
+    inbox._connected()
+    assert inbox.get()["outage"] is None
+    assert inbox.get()["reports"]["latest"]["count"] == 6        # (kept for the error report)
+    assert Inbox(ctx, inbox._transport).get()["outage"] is None
+
+
+def test_a_held_up_request_or_a_refusal_by_the_server_is_said_at_once(pilot):
+    _, ctx, _, inbox = pilot
+    said = _said(ctx)
+    refused = RelayError("poll", "http", 503)
+    inbox._record_relay_error(refused)
+    assert said() == [str(refused)] and inbox.get()["outage"]["refused"]
+    inbox._connected()
+    inbox._record_relay_error(refused)           # flapping: on the page, not one pop-up after another
+    assert len(said()) == 1 and inbox.get()["outage"]
+    inbox._connected()
+    _queue_request(inbox)
+    lost = RelayError("publish", "network")
+    inbox._record_relay_error(lost)
+    inbox._record_relay_error(lost)
+    assert said() == [str(refused), str(lost)] and inbox.get()["outage"]["message"] == str(lost)
+
+
+def test_the_worker_clears_the_outage_after_a_good_poll(pilot, monkeypatch):
+    _, ctx, _, inbox = pilot
+    results = [RelayError("poll", "network")] * 3 + [None]
+    seen = []
+
+    def tick():
+        seen.append(inbox.get()["outage"])
+        result = results.pop(0)
+        if result:
+            raise result
+
+    def wait(_delay):
+        if not results:
+            inbox._stop.set()
+
+    monkeypatch.setattr(inbox, "tick", tick)
+    monkeypatch.setattr(inbox._stop, "wait", wait)
+    inbox._run()
+    assert [bool(outage) for outage in seen] == [False, False, False, True]
+    assert inbox.get()["outage"] is None

@@ -344,6 +344,9 @@ def _run(argv: list[str], events, state: dict) -> int:
     site_icons = icon_prefetch.attach(ctx, icon_service)   # UP15: real icons for your sites (starts in start_up; after ctx.publish)
 
     from resident import reminder_ui, workers
+    from resident.corner import window_hwnd
+    from resident.notices import flash_taskbar
+    from resident.request_alerts import RequestAlerts
     hub = workers.Hub(log_sink=_log, report_fault=lambda source: _record_fault(
         ctx, _WORKER_REPORTS.get(source, "worker_other")))
     from resident import grayscale     # the screen's colour: "Grey it" and bedtime grayscale (its thread; colour back on exit / crash)
@@ -355,15 +358,26 @@ def _run(argv: list[str], events, state: dict) -> int:
     # R07: the corner window (reminder popups + notices), the tray's handlers, hub.notify.show and hub.open_page
     ui, tray_actions, toaster, corner_publisher = reminder_ui.attach(win, hub, ctx, lambda: windows.show_main(win), _log)
 
+    def open_request(direction, request_id):
+        tray_actions.open_page("notifications", tab="requests", direction=direction, request_id=request_id)
+
+    def light_taskbar(on=True):
+        try:
+            flash_taskbar(window_hwnd(win.main), on=on)
+        except Exception as error:
+            _log(f"WARNING The taskbar button could not be lit: {error!r}")
+
     def approval_notice(message, incoming, request_id):
-        direction = "incoming" if incoming else "outgoing"
-        def open_requests():
-            tray_actions.open_page("notifications", tab="requests", direction=direction, request_id=request_id)
-        toaster.send(message, title="Supervisor request" if incoming else "Supervisor decision",
-                     actions=[("View request", open_requests)])
+        if incoming:         # (its notification: ctx.approval_alerts) The only thing that lights the taskbar button.
+            light_taskbar()
+        else:
+            toaster.send(message, title="Supervisor decision",
+                         actions=[("View request", lambda: open_request("outgoing", request_id))])
         ctx.notices.record(message)
 
     ctx.approval_notice = approval_notice
+    ctx.approval_alerts = RequestAlerts(toaster, ctx.corner, lambda request_id: open_request("incoming", request_id),
+                                        answered=lambda: light_taskbar(False))
     approval_worker = None
     # R08: the full-screen cover (bedtime screen, running strict break): its Publisher, ctx.overlay, ui.overlay_handler
     overlay_publisher = overlay.attach(win, hub, ctx, ui, _log)
@@ -429,6 +443,7 @@ def _run(argv: list[str], events, state: dict) -> int:
         state["reason"] = state["reason"] or f"the window loop failed ({error!r})"
     if approval_worker is not None:
         approval_worker.stop()
+    ctx.approval_alerts.stop()
     pool.stop()
     win.publisher.stop()
     corner_publisher.stop()
