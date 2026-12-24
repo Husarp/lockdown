@@ -378,3 +378,26 @@ def test_the_corner_page_says_ready_after_it_drew_the_cards(corner, harness):
     assert seen == ["corner"]
     names = [n for _, n, _ in harness.calls]
     assert names.index("corner_ready") < names.index("page_ready")
+
+
+def test_a_supervisor_request_card(corner):
+    from datetime import datetime, timedelta, timezone
+    page, pressed = corner.open(), []
+    asked = datetime.now(timezone.utc) - timedelta(hours=3, minutes=1)
+    corner.corner.notice("• Rule changed: YouTube - time limit 30m per day → 45m per day\n• Allow <b>x</b>\n“Please”", [
+        ("Approve", lambda: pressed.append("approve"), "primary"), ("Decline", lambda: pressed.append("decline"), "danger"),
+        ("Comment", lambda: pressed.append("comment"), "outline")], sticky=True, key="notice:request-a",
+        title="Tom asks for your approval", since=asked.isoformat(), guard=True)
+    corner.sync()
+    corner.wait_keys(["notice:request-a"])
+    card = page.locator(".cc")
+    page.locator(".cc .btn", has_text="Approve").click()          # (it came up under the mouse: nothing is decided)
+    assert not pressed and card.count() == 1
+    assert card.locator("b").first.inner_text() == "Tom asks for your approval" and card.locator("li").count() == 2
+    assert card.locator(".cc-when.old-badge").inner_text() == "3 hours old"
+    card.locator(".cc-body").click()
+    page.wait_for_timeout(900)
+    assert corner.keys() == ["notice:request-a"]
+    page.locator(".cc .btn", has_text="Decline").click()
+    page.wait_for_function("!document.querySelector('.cc')", timeout=4000)
+    assert pressed == ["decline"]

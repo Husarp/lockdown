@@ -35,7 +35,7 @@ class Desktop:
         self.events = []
         self.applied = []
         self.ctx = webapi.make_context(path, clock=lambda db: self.time)
-        self.ctx.approval_notice = lambda *notice: self.notices.append(notice)
+        self.ctx.approval_notice = lambda *notice, **_details: self.notices.append(notice)
         self.ctx.publish = lambda event, data: self.events.append((event, data))
         self.relay = relay
         self.inbox = supervisor_requests.Inbox(self.ctx, relay)
@@ -145,7 +145,7 @@ def test_reconnect_restart_and_replay(desktops):
     supervisor.inbox.tick()
     assert supervisor.inbox.get()["incoming"] == [{
         "id": request_id, "changes": ["Add 15 minutes to YouTube"], "peer": "Adam", "comment": "Please",
-        "received_at": NOW.isoformat(), "expires_at": (NOW + timedelta(minutes=30)).isoformat(),
+        "received_at": NOW.isoformat(), "asked_at": supervisor_requests._as_utc(NOW).isoformat(),
         "status": "pending", "reason": "", "host": "youtube.com", "unread": True,
     }]
     assert supervisor.notices == [("Adam: Add 15 minutes to YouTube", True, request_id)]
@@ -189,7 +189,97 @@ def test_late_approval_and_resend(desktops):
     ]
 
 
-def test_decline_popups_and_expiry(desktops):
+@pytest.mark.parametrize("offline", [False, True])
+def test_a_request_waits_for_days_and_can_still_be_approved(desktops, offline):
+    _, requester, supervisor, _ = desktops
+    requester.request = lambda operation=None: {"changes": ["Allow YouTube"], "operation": operation or {"scope": "local"},
+                                                "expires_at": "9999-12-31T00:00:00", "expiry_reason": None}
+    request_id = requester.inbox.send("guard ticket", "")["id"]
+    requester.inbox.tick()
+    if not offline:                       # (offline: the supervisor's PC was off when it was sent)
+        supervisor.inbox.tick()
+    requester.time = supervisor.time = NOW + timedelta(days=5)
+    requester.inbox.tick()
+    supervisor.inbox.tick()
+    assert [row["id"] for row in supervisor.inbox.waiting()] == [request_id]
+    supervisor.inbox.decide(request_id, "approve")
+    supervisor.inbox.tick()
+    requester.inbox.tick()
+    assert requester.inbox.get()["outgoing"][0]["status"] == "approved" and len(requester.applied) == 1
+
+
+GENERAL = {"changes": ["Allow YouTube"], "operation": {}, "expires_at": "9999-12-31T00:00:00", "expiry_reason": None}
+
+
+@pytest.mark.parametrize("minutes", [30, 120, 11 * 60, 3 * 24 * 60])
+def test_a_request_for_today_expires_on_both_desktops_when_its_time_ends(desktops, minutes):
+    _, requester, supervisor, _ = desktops
+    end = NOW + timedelta(minutes=minutes)
+    requester.request = lambda operation=None: {**GENERAL, "expires_at": end.isoformat(), "expiry_reason": LIMIT_RESET}
+    request_id = deliver_request(requester, supervisor)
+    requester.time = supervisor.time = end - timedelta(minutes=1)
+    requester.inbox.tick()
+    supervisor.inbox.tick()
+    assert [row["id"] for row in supervisor.inbox.waiting()] == [request_id]
+    assert requester.inbox.get()["outgoing"][0]["status"] == "pending"
+    requester.time = supervisor.time = end
+    with pytest.raises(ApiError, match="no longer pending"):
+        supervisor.inbox.decide(request_id, "approve")
+    requester.inbox.tick()
+    supervisor.inbox.tick()
+    assert supervisor.inbox.waiting() == []
+    shown, asked = supervisor.inbox.get()["incoming"][0], requester.inbox.get()["outgoing"][0]
+    assert (shown["status"], shown["reason"]) == ("expired", supervisor_requests.EXPIRED)
+    assert (asked["status"], asked["reason"]) == ("expired", LIMIT_RESET)
+
+
+def test_a_request_that_arrives_after_its_time_does_not_pop_up(desktops):
+    _, requester, supervisor, _ = desktops
+    requester.inbox.send("guard ticket", "")
+    requester.inbox.tick()
+    supervisor.time += timedelta(hours=1)
+    supervisor.inbox.tick()
+    assert supervisor.inbox.get()["incoming"][0]["status"] == "expired" and supervisor.notices == []
+
+
+def test_only_an_old_waiting_request_can_be_sent_again_and_only_the_new_one_counts(desktops):
+    _, requester, supervisor, _ = desktops
+    requester.request = lambda operation=None: GENERAL
+    request_id = deliver_request(requester, supervisor)
+    requester.time = supervisor.time = NOW + timedelta(hours=2, minutes=59)
+    with pytest.raises(ApiError, match="cannot be sent again"):
+        requester.inbox.resend(request_id, "")
+    supervisor.inbox.decide(request_id, "approve")          # (its answer is still on the way)
+    requester.time = supervisor.time = NOW + timedelta(hours=3)
+    again = requester.inbox.resend(request_id, "Still?")["id"]
+    supervisor.inbox.tick()
+    requester.inbox.tick()
+    supervisor.inbox.tick()
+    assert {row["id"]: row["status"] for row in requester.inbox.get()["outgoing"]} == {request_id: "replaced", again: "pending"}
+    assert requester.applied == [] and [row["id"] for row in supervisor.inbox.waiting()] == [again]
+
+
+@pytest.mark.parametrize("today", [False, True])
+def test_the_packet_still_suits_versions_that_expect_an_expiry(desktops, today):
+    relay, requester, _, _ = desktops
+    end = requester.time + timedelta(hours=11)
+    requester.request = lambda operation=None: {**GENERAL, "expires_at": end.isoformat() if today else GENERAL["expires_at"],
+                                                "expiry_reason": LIMIT_RESET if today else None}
+    requester.inbox.send("guard ticket", "")
+    with requester.inbox._db() as db:
+        packet = db.execute("SELECT packet FROM requests").fetchone()["packet"]
+    profile = json.loads(_supervisor_profile(desktops[2]))
+    sent = supervisor_relay.open_message(profile, "request", packet)
+    window = datetime.fromisoformat(sent["expires_at"]) - datetime.fromisoformat(sent["sent_at"])
+    assert timedelta(hours=2, seconds=-1) < window <= timedelta(hours=2)
+
+
+def _supervisor_profile(desk):
+    with desk.inbox._db() as db:
+        return db.execute("SELECT profile FROM pairs WHERE role='supervisor'").fetchone()["profile"]
+
+
+def test_decline_popups_and_history_retention(desktops):
     _, requester, supervisor, _ = desktops
     supervisor.inbox.set_popups(False, True)
     requester.inbox.set_popups(True, False)

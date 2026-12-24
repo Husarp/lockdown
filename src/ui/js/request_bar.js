@@ -1,5 +1,6 @@
 // The bar above every page while someone's supervisor request waits for this person's decision: who asks, every change,
 // their comment, Approve / Decline / View request. The oldest request comes first; the bar goes when none is left.
+import { oldBadge } from "./age.js";
 import { ld } from "./bridge.js";
 import { describeRequestLine } from "./request_composer.js";
 import { esc, ic, toast } from "./ui.js";
@@ -19,7 +20,7 @@ export function requestBar(rows) {
   if (!row) return "";
   return `<span class="rb-icon">${ic("message")}</span>
     <div class="rb-text" tabindex="0" role="group" aria-label="What is asked">
-      <b>${esc(row.peer)} asks for your approval</b>${rows.length > 1 ? ` <small class="muted">1 of ${rows.length}</small>` : ""}
+      <b>${esc(row.peer)} asks for your approval</b> ${oldBadge(row.asked_at)}${rows.length > 1 ? ` <small class="muted">1 of ${rows.length}</small>` : ""}
       <ul>${row.changes.map((change) => `<li>${esc(changeLine(change))}</li>`).join("")}</ul>
       ${row.comment ? `<p class="muted">“${esc(row.comment)}”</p>` : ""}
       <p class="rb-error" role="alert"></p>

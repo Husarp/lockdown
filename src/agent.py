@@ -345,7 +345,7 @@ def _run(argv: list[str], events, state: dict) -> int:
 
     from resident import reminder_ui, workers
     from resident.corner import window_hwnd
-    from resident.notices import flash_taskbar
+    from resident.notices import flash_taskbar, play_sound
     from resident.request_alerts import RequestAlerts
     hub = workers.Hub(log_sink=_log, report_fault=lambda source: _record_fault(
         ctx, _WORKER_REPORTS.get(source, "worker_other")))
@@ -367,17 +367,20 @@ def _run(argv: list[str], events, state: dict) -> int:
         except Exception as error:
             _log(f"WARNING The taskbar button could not be lit: {error!r}")
 
-    def approval_notice(message, incoming, request_id):
+    def approval_notice(message, incoming, request_id, status=None, note=""):
         if incoming:         # (its notification: ctx.approval_alerts) The only thing that lights the taskbar button.
             light_taskbar()
         else:
-            toaster.send(message, title="Supervisor decision",
-                         actions=[("View request", lambda: open_request("outgoing", request_id))])
+            ctx.approval_alerts.decision(message, status, note, lambda: open_request("outgoing", request_id), request_id)
         ctx.notices.record(message)
+
+    def decide_request(request_id, decision):
+        import supervisor_requests
+        supervisor_requests.for_context(ctx).decide(request_id, decision)
 
     ctx.approval_notice = approval_notice
     ctx.approval_alerts = RequestAlerts(toaster, ctx.corner, lambda request_id: open_request("incoming", request_id),
-                                        answered=lambda: light_taskbar(False))
+                                        decide_request, answered=lambda: light_taskbar(False), sound=play_sound)
     approval_worker = None
     # R08: the full-screen cover (bedtime screen, running strict break): its Publisher, ctx.overlay, ui.overlay_handler
     overlay_publisher = overlay.attach(win, hub, ctx, ui, _log)

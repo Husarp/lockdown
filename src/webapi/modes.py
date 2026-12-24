@@ -634,21 +634,22 @@ def _mode_from_page(ctx, sent: dict, old: dict | None, known_cats: set) -> dict:
             "pomodoro": _pomodoro(sent.get("pomodoro")), "schedule": _schedule(sent.get("windows"))}
 
 
-def _mode_change_fingerprint(db, previous, replacement):
-    """Include the effective targets so an ID reused for another app can't change the approved edit."""
+def _mode_change_fingerprint(db, previous, replacement, active=None):
+    """Include the effective targets so an ID reused for another app can't change the approved edit.
+    active: the stored running mode to compare with, instead of the current one."""
     items = [item for item in db.list_items() if not item["disabled"]]
     groups, category_map = db.list_groups(), db.categories()
     targets = [modes.targets(mode, items, groups, category_map) for mode in (previous, replacement) if mode]
-    return supervisor_actions.fingerprint([previous, targets, db.get_setting(modes.ACTIVE_KEY, "")])
+    return supervisor_actions.fingerprint([previous, targets, db.get_setting(modes.ACTIVE_KEY, "") if active is None else active])
 
 
 def _check_mode_edit(ctx, action):
     db = ctx.db
     old = _find(db, action["mode_id"])
-    if _mode_change_fingerprint(db, old, action["replacement"]) != action["expected"]:
+    # (a rule change: it stays valid when the mode that ran at the time has ended; one locked since then does not allow it)
+    active = None if locked_by_hand(db, ctx.now()) else action.get("active")
+    if _mode_change_fingerprint(db, old, action["replacement"], active) != action["expected"]:
         raise ApiError("The mode or its block targets changed. Start the request again.")
-    if action["until"] and ctx.now() >= datetime.fromisoformat(action["until"]):
-        raise supervisor_actions.ApprovalExpired(action["cutoff_reason"])
     return action
 
 
@@ -684,8 +685,8 @@ def _approve_mode_edit(ctx, action):
 
 def _request_mode_edit(ctx, changes, old, new, locked):
     online = supervisor_actions.operation(
-        "mode_edit", changes, until=locked["until"] if locked else None, mode_id=old["id"], replacement=new,
-        expected=_mode_change_fingerprint(ctx.db, old, new), cutoff_reason="The original locked mode ended before approval.",
+        "mode_edit", changes, mode_id=old["id"], replacement=new, active=ctx.db.get_setting(modes.ACTIVE_KEY, ""),
+        expected=_mode_change_fingerprint(ctx.db, old, new),
     )
     return ctx.guard.request(changes, lambda: _approve_mode_edit(ctx, online), force=locked is not None, online=online)
 

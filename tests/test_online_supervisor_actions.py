@@ -1,5 +1,7 @@
 """The real guard, signed messages and guarded edits on two desktops."""
+import ast
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -168,7 +170,7 @@ def test_add_time_approval_after_restart_is_exactly_once_and_cannot_cross_the_re
     owner = f"item:{site}"
     ticket = data(api.blocking_add_time(site, 15))["ticket"]
     row = send(requester, api, ticket, outgoing, incoming)
-    assert row["host"] == "youtube.com" and row["expires_at"] == "2026-12-20T00:00:00"
+    assert row["host"] == "youtube.com" and "expires_at" not in row
     incoming.decide(row["id"], "approve")
     incoming.tick()
     if late:
@@ -266,6 +268,23 @@ def test_rest_of_day_approval_does_not_cross_reset(desktops):
     outgoing.tick()
     assert not pause.state(requester.db, now[0])
     assert outgoing.get()["outgoing"][0]["status"] == "late"
+
+
+@pytest.mark.parametrize("minutes", [None, 30])
+def test_a_pause_request_expires_with_its_day_and_can_be_sent_again(desktops, minutes):
+    now, _, requester, outgoing, api, incoming = desktops
+    row = send(requester, api, data(api.pause_start(minutes))["ticket"], outgoing, incoming)
+    now[0] += timedelta(minutes=31)
+    incoming.tick()
+    outgoing.tick()
+    assert incoming.get()["incoming"][0]["status"] == outgoing.get()["outgoing"][0]["status"] == "expired"
+    again = outgoing.resend(row["id"], "")["id"]
+    outgoing.tick()
+    incoming.tick()
+    incoming.decide(again, "approve")
+    incoming.tick()
+    outgoing.tick()
+    assert outgoing.get()["outgoing"][0]["status"] == "approved" and pause.state(requester.db, now[0])
 
 
 def test_pause_accepts_a_supervisor_code_with_challenge_protection_on(desktops, monkeypatch):
@@ -376,6 +395,44 @@ def test_online_mode_edit_revalidates_exact_mode_and_target(desktops, delete, fr
             assert chosen is None and not requester.db.get_setting(modes.ACTIVE_KEY)
         else:
             assert chosen["items"] == []
+
+
+@pytest.mark.parametrize("locked_again", [False, True])
+def test_a_mode_edit_does_not_expire_when_the_lock_it_was_asked_under_ends(desktops, locked_again):
+    now, _, requester, outgoing, api, incoming = desktops
+    items = modes.load(requester.db)
+    site = requester.db.add_site("Study", ["example.org"], rules=[LIMIT])
+    modes.save(requester.db, [*items, {**items[0], "id": "chosen", "builtin": False, "name": "Chosen", "items": [site]}])
+    modes.start(requester.db, "chosen", NOW, NOW + timedelta(hours=1), locked=True)
+    editor = next(mode for mode in data(api.modes_get())["modes"] if mode["id"] == "chosen")
+    row = send(requester, api, data(api.mode_save({**editor, "items": []}))["ticket"], outgoing, incoming)
+    now[0] += timedelta(days=2)
+    if locked_again:          # (the approval was not given for this lock)
+        modes.start(requester.db, "chosen", now[0], now[0] + timedelta(hours=1), locked=True)
+    else:
+        modes.stop(requester.db, now[0], force=True)
+    incoming.tick()
+    outgoing.tick()
+    incoming.decide(row["id"], "approve")
+    incoming.tick()
+    outgoing.tick()
+    chosen = next(mode for mode in modes.load(requester.db) if mode["id"] == "chosen")
+    assert outgoing.get()["outgoing"][0]["status"] == ("failed" if locked_again else "approved")
+    assert chosen["items"] == ([site] if locked_again else [])
+
+
+def test_only_requests_for_something_temporary_have_an_end():
+    """Every kind of request has to be in one of the lists: a new one needs a decision here."""
+    temporary = {"add_time", "pause", "reset_day", "mode_start", "mode_stop"}
+    lasting = {"challenge", "switch_off", "draft", "categories", "site_protection", "words", "reminder", "mode_edit",
+               "minimize_interval", "emergency"}
+    found = {}
+    for path in (Path(webapi.__file__).parent).glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "operation":
+                found[node.args[0].value] = any(word.arg == "until" for word in node.keywords)
+    assert {kind for kind, ends in found.items() if ends} == temporary
+    assert {kind for kind, ends in found.items() if not ends} == lasting
 
 
 @pytest.mark.parametrize("fresh", [True, False])

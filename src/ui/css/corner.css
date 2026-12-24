@@ -12,6 +12,8 @@ html::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4
   transition: opacity var(--dur) var(--ease); }
 .cc-popup { border-color: var(--brand); }
 .cc-notice { border-left: 3px solid var(--brand); padding-left: var(--sp-3); }
+.cc-ok { border-left-color: var(--ok); }
+.cc-bad { border-left-color: var(--k-block); }
 .cc-click-dismiss { cursor: pointer; }
 .cc.enter { animation: cc-in 160ms var(--ease) both; }
 .cc.leaving { opacity: 0; pointer-events: none; }
@@ -22,6 +24,7 @@ html::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4
 .cc-h .ic { color: var(--brand); }
 .cc-h b { flex: 1; min-width: 0; font-size: var(--fs-body); }
 .cc-h .cc-when { color: var(--text-3); font-size: var(--fs-cap); }
+.cc-h .cc-when.old-badge { color: #fff; }
 .cc-close { width: calc(30px * var(--s)); height: calc(30px * var(--s)); border: 0; border-radius: var(--r-sm); background: transparent;
   color: var(--text-3); display: inline-grid; place-items: center; padding: 0; }
 .cc-close:hover { background: var(--surface-3); color: var(--text); }

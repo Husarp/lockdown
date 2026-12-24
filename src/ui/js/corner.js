@@ -3,6 +3,7 @@
 // a card that is still there is not rebuilt), times notices out (8 s, held while the mouse is over one), tells Python what
 // was pressed (`corner_answer`) and the card outlines (`corner_size`, so the window can be cut to fit).
 // A hidden WebView can suspend animation frames, so measure the layout in a microtask.
+import { age } from "./age.js";
 import { ld } from "./bridge.js";
 import { symbol } from "./icons.js";
 import { applyLook } from "./theme.js";
@@ -24,6 +25,8 @@ export function bodyBlocks(text) {
   }
   return blocks;
 }
+
+const GUARD_MS = 800;           // a card that came up under the mouse: a click meant for something else decides nothing
 
 /** Does the card on screen need rebuilding for this new version of it? */
 export const sameCard = (a, b) => a.id === b.id;
@@ -52,6 +55,7 @@ export function createCorner(env = {}) {
   const call = env.call || ((...a) => ld.call(...a));
   const setT = env.setTimeout || ((f, ms) => setTimeout(f, ms));
   const clearT = env.clearTimeout || ((t) => clearTimeout(t));
+  const clock = env.now || (() => Date.now());
 
   const cards = new Map();        // key -> {data, el, timer, busy, leaving}
   const closed = new Map();       // key -> id of the card the user closed here (a stale push must not bring it back)
@@ -114,7 +118,7 @@ export function createCorner(env = {}) {
     const row = h("div", "cc-btns");
     for (const b of card.data.buttons) {
       const dismiss = b.style === "dismiss";
-      const btn = h("button", "btn btn-sm " + (dismiss ? "btn-dismiss" : b.style === "primary" ? "btn-primary" : ""));
+      const btn = h("button", "btn btn-sm " + ({ dismiss: "btn-dismiss", primary: "btn-primary", danger: "btn-danger" }[b.style] || ""));
       btn.type = "button";
       btn.dataset.action = b.action;
       if (dismiss) {
@@ -124,7 +128,10 @@ export function createCorner(env = {}) {
       } else {
         btn.textContent = b.label;
       }
-      btn.addEventListener("click", (e) => { e.stopPropagation(); answer(card, b.action); });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!card.data.guard || clock() - card.shown >= GUARD_MS) answer(card, b.action);
+      });
       row.append(btn);
     }
     return row;
@@ -140,16 +147,19 @@ export function createCorner(env = {}) {
   }
 
   function noticeEl(card) {
+    const { title, tone, since } = card.data;
     const clickDismiss = !card.data.sticky || card.data.buttons.length === 0;
-    const el = h("section", "cc cc-notice" + (clickDismiss ? " cc-click-dismiss" : ""));
+    const el = h("section", "cc cc-notice" + (clickDismiss ? " cc-click-dismiss" : "") + (tone ? ` cc-${tone}` : ""));
     const head = h("div", "cc-h");
     const x = h("button", "cc-close");
     x.type = "button";
     x.setAttribute("aria-label", "Close");
     x.append(icon("x"));
     x.addEventListener("click", (e) => { e.stopPropagation(); answer(card, "close"); });
-    head.append(icon("shield"), h("b", "", "Lockdown"), h("span", "cc-when", "now"), x);
-    el.append(head, h("p", "cc-msg", card.data.text));
+    const when = h("span", "cc-when", title && !since ? "" : "now");      // (a card that stays is not "now" for long)
+    head.append(icon("shield"), h("b", "", title || "Lockdown"), when, x);
+    el.append(head, title ? body(card.data) : h("p", "cc-msg", card.data.text));
+    if (since) showAge(card, when);
     if (card.data.buttons.length) el.append(buttons(card));
     if (clickDismiss) el.addEventListener("click", () => answer(card, "close"));
     if (!card.data.sticky) {
@@ -160,13 +170,20 @@ export function createCorner(env = {}) {
     return el;
   }
 
+  function showAge(card, when) {
+    const { text, old } = age(card.data.since, clock());
+    when.textContent = text;
+    when.classList.toggle("old-badge", old);
+    card.ageTimer = setT(() => { if (!card.leaving) showAge(card, when); }, 60_000);
+  }
+
   function arm(card) {
     clearT(card.timer);
     card.timer = setT(() => { if (!card.leaving) answer(card, "close"); }, card.data.ms || 8000);
   }
 
   function make(data) {
-    const card = { data, el: null, timer: 0, busy: false, leaving: false };
+    const card = { data, el: null, timer: 0, ageTimer: 0, shown: clock(), busy: false, leaving: false };
     card.el = data.kind === "notice" ? noticeEl(card) : popupEl(card);
     card.el.dataset.key = data.key;
     card.el.classList.add("enter");
@@ -178,6 +195,7 @@ export function createCorner(env = {}) {
     if (card.leaving) return;
     card.leaving = true;
     clearT(card.timer);
+    clearT(card.ageTimer);
     card.el.classList.add("leaving");
     const finish = () => {
       if (cards.get(card.data.key) === card) cards.delete(card.data.key);
@@ -198,7 +216,7 @@ export function createCorner(env = {}) {
     const keys = new Set(list.map((c) => c.key));
     for (const key of [...closed.keys()]) if (!keys.has(key)) closed.delete(key);
     if (!list.length) {           // nothing left: Python hides the window, so there is nothing to animate (and a hidden page may not run it)
-      for (const card of cards.values()) { clearT(card.timer); card.el.remove(); }
+      for (const card of cards.values()) { clearT(card.timer); clearT(card.ageTimer); card.el.remove(); }
       cards.clear();
       sizeSoon();
       return;
@@ -209,6 +227,7 @@ export function createCorner(env = {}) {
       if (closed.get(data.key) === data.id) continue;
       let card = cards.get(data.key);
       if (card && (card.leaving || !sameCard(card.data, data))) {
+        clearT(card.ageTimer);
         clearT(card.timer);                // a new version under the same key replaces it (a leaving one goes at once)
         card.el.remove();
         card = null;

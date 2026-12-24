@@ -5,7 +5,7 @@ import { filterRequests, outageText, renderRequest, renderReview, requestDetail,
 const pending = {
   status: "pending", peer: "Home PC <1>", comment: "Finish <tutorial>", host: "YouTube.com",
   changes: ["Add 15 minutes to YouTube", "Today’s daily limit only"],
-  received_at: "2026-12-19T17:42:00Z", expires_at: "2026-12-19T19:42:00Z",
+  received_at: "2026-12-19T17:42:00Z", asked_at: new Date().toISOString(),
 };
 
 test("the pending inbox shows every exact change and only the incoming request permits a decision", () => {
@@ -15,7 +15,7 @@ test("the pending inbox shows every exact change and only the incoming request p
   assert.match(incoming, /Home PC &lt;1&gt;/);
   assert.match(incoming, /Finish &lt;tutorial&gt;/);
   assert.match(incoming, /src="\/icon\/site\/youtube\.com\.png"/);
-  assert.match(incoming, /datetime="2026-12-19T19:42:00.000Z"/);
+  assert.doesNotMatch(incoming, /Expires|hours old/);
   const row = { ...pending, id: "request-1", direction: "incoming", can_reply: true };
   const card = renderReview(row);
   assert.match(card, /Finish &lt;tutorial&gt;/);
@@ -26,6 +26,18 @@ test("the pending inbox shows every exact change and only the incoming request p
   assert.deepEqual(filterRequests([row], "review"), [row]);
   assert.deepEqual(filterRequests([row], "pending"), []);
   assert.doesNotMatch(requestDetail(pending, false), /data-sr="(?:approve|decline|resend)"/);
+});
+
+test("a request older than 3 hours says so, and the person who asked can send it again", () => {
+  const old = { ...pending, id: "request-1", asked_at: new Date(Date.now() - 3 * 3600_000 - 1000).toISOString() };
+  const badge = /class="old-badge">3 hours old</;
+  assert.match(renderReview({ ...old, direction: "incoming" }), badge);
+  assert.match(renderRequest({ ...old, direction: "outgoing" }), badge);
+  assert.match(requestDetail(old, false), badge);
+  assert.match(requestDetail(old, false), /data-sr="resend"/);
+  assert.doesNotMatch(requestDetail(old, true), /data-sr="resend"/);
+  assert.doesNotMatch(renderRequest({ ...old, direction: "outgoing", status: "approved" }), badge);
+  assert.match(renderRequest({ ...old, direction: "outgoing", status: "replaced" }), /Sent again/);
 });
 
 test("the reply note stays in the detail view rather than expanding history", () => {

@@ -5,9 +5,9 @@ records. A verified decision selects one record, never a command from the relay.
 """
 import hashlib
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 
-REQUEST_WINDOW = timedelta(hours=2)
+NO_DEADLINE = datetime(9999, 12, 31)     # a change of a rule or a setting waits as long as it takes
 MAX_DESCRIPTION_BYTES = 1700
 
 
@@ -21,6 +21,8 @@ def fingerprint(state) -> str:
 
 
 def operation(kind, changes, *, host=None, until=None, **data) -> dict:
+    """`until`: only for something temporary (time for today, a pause, a running mode): the request expires then.
+    A change of a rule or a setting has none and never expires."""
     return {"kind": kind, "changes": list(changes), "host": host,
             "until": until.isoformat(timespec="seconds") if until else None, **data}
 
@@ -30,12 +32,10 @@ def describe_request(action, now) -> dict:
 
     if not action["changes"] or len(json.dumps(action["changes"], ensure_ascii=False).encode()) > MAX_DESCRIPTION_BYTES:
         raise ApiError("There are too many changes to send together. Try a smaller edit or use a supervisor code.")
-    deadline = now + REQUEST_WINDOW
-    reason = "The two-hour approval window ended."
-    if action["until"]:
-        reset = datetime.fromisoformat(action["until"])
-        if reset <= deadline:
-            deadline, reason = reset, action.get("cutoff_reason", "The original daily limit reset.")
+    deadline, reason = NO_DEADLINE, None
+    if action["until"]:        # (time for today's limit means nothing once that limit has reset)
+        deadline = datetime.fromisoformat(action["until"])
+        reason = action.get("cutoff_reason", "The original daily limit reset.")
     if deadline <= now:
         raise ApiError(action.get("cutoff_reason", "The daily limit has reset. Start the change again."))
     return {"changes": action["changes"], "operation": action,
@@ -69,7 +69,7 @@ def renew(ctx, action) -> dict:
 
     handlers = {"add_time": blocking._renew_add_time, "challenge": antibypass_page._check_challenge_request,
                 "draft": draft._check_draft_request, "emergency": settings._check_emergency_request,
-                "pause": antibypass_page._check_pause_request, "mode_stop": modes._check_mode_stop,
+                "pause": antibypass_page._renew_pause, "mode_stop": modes._check_mode_stop,
                 "reminder": reminders._check_reminder_request, "mode_edit": modes._check_mode_edit,
                 "switch_off": antibypass_page._check_switch_off_request,
                 "minimize_interval": settings._check_minimize_interval_request,

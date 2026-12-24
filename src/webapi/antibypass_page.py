@@ -448,15 +448,33 @@ def _pause_request_state(db):
 def _check_pause_request(ctx, action, now=None):
     if _pause_request_state(ctx.db) != action["expected"]:
         raise ApiError("The pause or blocking mode changed. Start the request again.")
+    if action["until"] and (now or ctx.now()) >= datetime.fromisoformat(action["until"]):
+        raise supervisor_actions.ApprovalExpired(action["cutoff_reason"])
     if action["minutes"] is None and pause.end_for(ctx.db, None, now or ctx.now()) != datetime.fromisoformat(action["until"]):
         raise supervisor_actions.ApprovalExpired("The original rest-of-day pause expired or the reset time changed.")
     return action
 
 
+def _pause_operation(db, now, minutes, silent):
+    """A pause is asked for today: the request expires at the next reset time."""
+    end = pause.end_for(db, None, now)
+    change = (f"Pause my blocks until {end:%H:%M} (rest of the day)" if minutes is None
+              else f"Pause my blocks for {pause.label(minutes)} from approval")
+    return supervisor_actions.operation("pause", [change, "Silence all notifications"] if silent else [change],
+                                        until=end, minutes=minutes, silent=silent, expected=_pause_request_state(db),
+                                        cutoff_reason="The day it was asked for ended.")
+
+
+def _renew_pause(ctx, action):
+    if _pause_request_state(ctx.db) != action["expected"]:
+        raise ApiError("The pause or blocking mode changed. Start the request again.")
+    return _pause_operation(ctx.db, ctx.now(), action["minutes"], action["silent"])
+
+
 def _approve_pause(ctx, action):
     now = ctx.now()
     _check_pause_request(ctx, action, now)
-    approved_end = datetime.fromisoformat(action["until"]) if action["until"] else None
+    approved_end = datetime.fromisoformat(action["until"]) if action["minutes"] is None else None
     try:
         pause.start(ctx.db, now, action["minutes"], action["silent"],
                     expected_revision=action["expected"]["revision"], approved_end=approved_end)
@@ -484,12 +502,7 @@ def pause_start(ctx, minutes, silent=False):
         pause.start(ctx.db, ctx.now(), minutes, silent)       # (the time it is once the challenge is done)
         _poke(ctx)
         return _pause_data(ctx.db, ctx.now())
-    online_change = (f"Pause my blocks until {end:%H:%M} (rest of the day)" if minutes is None
-                     else f"Pause my blocks for {pause.label(minutes)} from approval")
-    online = supervisor_actions.operation("pause", [online_change, "Silence all notifications"] if silent else [online_change],
-                                          until=end if minutes is None else None, minutes=minutes, silent=silent,
-                                          expected=_pause_request_state(db),
-                                          cutoff_reason="The rest-of-day pause expired at the original reset time.")
+    online = _pause_operation(db, now, minutes, silent)
     return ctx.guard.request([change], start, force=_pause_data(db, now)["locked_mode"], online=online)
 
 

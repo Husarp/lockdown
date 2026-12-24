@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.101.0 - 2026-12-24
+
+- Supervisor requests no longer expire after two hours. A change of a rule or a setting (limits, blocks, modes, the challenge and so on) waits until it is answered.
+- Only requests for something temporary expire, when it ends: extra time and a pause (also silencing notifications) with the day they were asked for, stopping or replacing a locked or scheduled mode with that mode, and a fresh limit day with the current one. They then move to the history on both computers and can be sent again.
+- A request older than 3 hours is marked in red ("3 hours old"), and the person who asked can send it again, which replaces the old one.
+- A new supervisor request pops up as Lockdown's own notification, with a sound, also during Do not disturb. It stays until you answer it or close it with ✕ (or the request expires), and has Approve, Decline and Comment (which opens the request in Lockdown).
+- The answer to your own request pops up the same way and stays until you close it.
+- Update both computers: 0.100.1 and older still drop a request after two hours on their side.
+
 ## 0.100.1 - 2026-12-23
 
 - A new supervisor request stays on the screen as a Windows notification until you open, answer or dismiss it. It goes away when the request is answered or expires, and comes back once after a restart if it still waits.

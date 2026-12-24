@@ -80,18 +80,25 @@ class Corner:
         self._changed()
 
     def notice(self, message: str, actions=(), sticky: bool = False, *, key: str | None = None,
-               warning=False) -> str:
-        """An in-app notice. `actions`: [(label, callback)]; sticky = it stays until a click dismisses it or a button is pressed."""
+               warning=False, title: str | None = None, tone: str | None = None, since: str | None = None,
+               guard: bool = False) -> str:
+        """An in-app notice. `actions`: [(label, callback)] or [(label, callback, style)]; sticky = it stays until a click
+        dismisses it or a button is pressed. title: instead of "Lockdown" (the text may then hold "• " lines).
+        tone: "ok" / "bad" colours its edge. since: when it began (ISO), shown as its age. guard: its buttons ignore a
+        click in the first moment (the card came up under the mouse), and only the ✕ dismisses it."""
         actions = list(actions)[:MAX_BUTTONS]
         key = key or f"notice:{next(self._ids)}"
         card = {"key": key, "id": next(self._ids), "kind": "notice", "text": str(message), "sticky": bool(sticky),
                 "ms": NOTICE_MS, "buttons": [{"label": str(label), "action": f"act:{i}",
-                                              "style": "primary" if i == 0 and len(actions) > 1 else "outline"}
-                                             for i, (label, _fn) in enumerate(actions)]}
+                                              "style": style[0] if style else
+                                              "primary" if i == 0 and len(actions) > 1 else "outline"}
+                                             for i, (label, _fn, *style) in enumerate(actions)]}
+        card.update({name: value for name, value in
+                     (("title", title), ("tone", tone), ("since", since), ("guard", guard)) if value})
         with self._lock:
             self._drop(key)
             self._cards.append(card)
-            self._meta[key] = {"callbacks": [fn for _label, fn in actions]}
+            self._meta[key] = {"callbacks": [action[1] for action in actions]}
         if warning and not sticky and not actions:
             self._schedule(NOTICE_MS / 1000, lambda: self._expire_notice(key, card["id"]))
         self._changed(warning=warning)

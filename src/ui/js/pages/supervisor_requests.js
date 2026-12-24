@@ -1,3 +1,4 @@
+import { age, oldBadge } from "../age.js";
 import { wireIconReady } from "../appicon.js";
 import { ld } from "../bridge.js";
 import { guarded, CANCELLED } from "../challenge.js";
@@ -53,7 +54,7 @@ ${REQUEST_CHANGE_STYLE}
 
 const STATUS = {
   pending: "Pending", approved: "Approved", declined: "Declined", expired: "Expired",
-  late: "Approved too late", failed: "Couldn't apply",
+  late: "Approved too late", failed: "Couldn't apply", replaced: "Sent again",
 };
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -83,9 +84,9 @@ export function filterRequests(rows, view) {
 }
 
 export function requestDetail(row, incoming) {
-  const { host, app, changes, status, comment, peer, received_at, expires_at, reason, decided_at, decision_received_at,
+  const { host, app, changes, status, comment, peer, received_at, asked_at, reason, decided_at, decision_received_at,
     decision_note } = row;
-  const received = dateText(received_at), expires = dateText(expires_at), decided = dateText(decided_at);
+  const received = dateText(received_at), decided = dateText(decided_at);
   const decisionReceived = dateText(decision_received_at);
   return `${requestChange(changes, host, app)}
     ${comment ? `<div><small class="muted">Comment</small><p class="sr-comment">${esc(comment)}</p></div>` : ""}
@@ -93,11 +94,10 @@ export function requestDetail(row, incoming) {
     <dl><dt class="muted">${incoming ? "From" : "To"}</dt><dd>${esc(peer)}</dd>
       ${received ? `<dt class="muted">${incoming ? "Received" : "Sent"}</dt><dd>${received}</dd>` : ""}
       ${decided ? `<dt class="muted">Decided</dt><dd>${decided}</dd>` : ""}
-      ${decisionReceived ? `<dt class="muted">Decision received</dt><dd>${decisionReceived}</dd>` : ""}
-      ${expires ? `<dt class="muted">${status === "late" || status === "expired" ? "Expired" : "Expires"}</dt><dd>${expires}</dd>` : ""}</dl>
-    <div><b data-status="${esc(status)}">${esc(requestStatus(status, incoming))}</b>
+      ${decisionReceived ? `<dt class="muted">Decision received</dt><dd>${decisionReceived}</dd>` : ""}</dl>
+    <div><b data-status="${esc(status)}">${esc(requestStatus(status, incoming))}</b> ${status === "pending" ? oldBadge(asked_at) : ""}
       ${reason && status !== "pending" ? `<p>${esc(reason)}</p>` : !incoming && status === "approved" ? "<p>Change applied.</p>" : ""}</div>
-    ${!incoming && ["late", "expired", "failed"].includes(status) ?
+    ${!incoming && (["late", "expired", "failed"].includes(status) || status === "pending" && age(asked_at).old) ?
       `<div class="sr-actions"><button class="btn" type="button" data-sr="resend">${ic("message")}Send again</button></div>` : ""}`;
 }
 
@@ -105,8 +105,8 @@ export function requestSettings() {
   return `<details class="sr-settings" data-sr-settings>
     <summary>Notifications and error reporting</summary>
     <div class="card-b" style="padding:0">
-      ${field("New requests", "Windows popup when a request arrives", sw(false, 'data-sr="popup-requests" aria-label="Show a Windows popup when a supervisor request arrives" disabled'))}
-      ${field("Decisions", "Windows popup after a decision", sw(false, 'data-sr="popup-results" aria-label="Show a Windows popup after a decision" disabled'))}
+      ${field("New requests", "Notification that stays until you answer or close it", sw(false, 'data-sr="popup-requests" aria-label="Show a notification when a supervisor request arrives" disabled'))}
+      ${field("Decisions", "Notification that stays until you close it", sw(false, 'data-sr="popup-results" aria-label="Show a notification after a decision" disabled'))}
       <div data-sr-report-settings hidden>
         ${field("Send error reports automatically", "Sends the error code, operation, time, app version and repeat count.",
           sw(false, 'data-sr="report-auto" aria-label="Send error reports automatically"'))}
@@ -167,7 +167,7 @@ export function renderRequest(row) {
         ${row.unread ? '<small class="sr-new"><i class="unread-dot" aria-hidden="true"></i>New</small>' : ""}</b>
         ${subject ? `<span>${esc(subject)}</span>` : ""}
         <small class="muted">${incoming ? "From" : "To"} ${esc(row.peer)} · ${dateText(latest)}</small></span>
-      <span class="sr-row-state"><small class="sr-status" data-status="${esc(row.status)}">${esc(requestStatus(row.status, incoming))}</small>${ic("chev-r")}</span>
+      <span class="sr-row-state">${row.status === "pending" ? oldBadge(row.asked_at) : ""}<small class="sr-status" data-status="${esc(row.status)}">${esc(requestStatus(row.status, incoming))}</small>${ic("chev-r")}</span>
     </button>
   </div>`;
 }
@@ -176,6 +176,7 @@ export function renderReview(row) {
   const key = esc(rowKey(row));
   return `<article class="sr-review" data-sr-key="${key}" ${row.unread ? "data-unread" : ""}>
     <div class="sr-row-title"><strong>From ${esc(row.peer)}</strong><small class="muted">${dateText(row.received_at)}</small>
+      ${oldBadge(row.asked_at)}
       ${row.unread ? '<small class="sr-new"><i class="unread-dot" aria-hidden="true"></i>New</small>' : ""}</div>
     ${requestChange(row.changes, row.host, row.app)}
     ${row.comment ? `<div><small class="muted">Comment</small><p>${esc(row.comment)}</p></div>` : ""}
@@ -275,7 +276,7 @@ function wireRequests(root) {
   let selected = "", state = null, wanted = "", active = false;
   let serial = 0, deciding = false, settingsBusy = false, reportBusy = false;
   let drawer = null, lastDetail = "", detailError = "";
-  let rows = [];
+  let rows = [], ageing = 0;
 
   const rowButton = (key) => find(`[data-sr-key="${CSS.escape(key)}"] [data-sr="row"]`);
 
@@ -460,7 +461,7 @@ function wireRequests(root) {
         if (row) {
           const item = find(`[data-sr-key="${CSS.escape(rowKey(row))}"]`);
           item?.scrollIntoView({ block: "nearest" });
-          item?.querySelector("button")?.focus({ preventScroll: true });
+          (item?.querySelector('[data-sr="decision-note"]') || item?.querySelector("button"))?.focus({ preventScroll: true });
           markRead(row);
         }
       }
@@ -523,6 +524,8 @@ function wireRequests(root) {
     refresh,
     show(opts) {
       active = true;
+      clearInterval(ageing);
+      ageing = setInterval(paint, 60_000);        // (how old the waiting requests are)
       wanted = opts?.request_id && ["incoming", "outgoing"].includes(opts.direction)
         ? `${opts.direction}-${opts.request_id}` : "";
       if (opts?.setup) openPairing(false, refresh);
@@ -530,6 +533,7 @@ function wireRequests(root) {
     },
     hide() {
       active = false;
+      clearInterval(ageing);
       wanted = "";
       if (drawer) drawer.close();
     },

@@ -300,6 +300,7 @@ async function boot() {
   });
   requestBar = createRequestBar($("request-bar"), $("request-bar-say"), (opts) => router.go("requests", opts));
   refreshRequests();
+  setInterval(() => { if (ld.hostVisible) requestBar.refresh(); }, 60_000);      // (how old the request is)
   // A click or a key while the page thinks its window is hidden: it is on screen (Python missed a "restored"). Wake the
   // page now and tell Python, or no push would come - Check now and the update progress would wait for nothing.
   const seen = () => {

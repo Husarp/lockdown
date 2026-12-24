@@ -4,6 +4,11 @@ Install one controller per web API Context with for_context(ctx). Start it after
 resident wires up publication and popups, and stop it during resident shutdown.
 The private SQLite file is adjacent to the app database and outside JSON backups.
 
+A request that changes a rule or a setting waits until it is answered. Only one for today or
+for something temporary (its action has an "until") expires, when that ends. Older versions
+refuse a v1 packet whose expires_at is more than two hours ahead, so a later deadline is
+written into it by _wire_expiry.
+
 Encrypted v1 request fields: id, changes, comment, host (optional), sent_at and
 expires_at (UTC ISO). Encrypted v1 decision fields: id, decision (approved or
 declined) and decided_at (UTC ISO).
@@ -19,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 
 from approval_reports import RelayError, Reports, SCHEMA as REPORT_SCHEMA
 from resident.icons import clean_exe, clean_host
-from supervisor_actions import ApprovalExpired
+from supervisor_actions import NO_DEADLINE, ApprovalExpired
 from webapi.core import ApiError
 
 POLL_SECONDS = 12
@@ -30,11 +35,13 @@ MAX_ROWS = 1000
 MAX_PAIRS = 12
 MAX_CHANGES = 100
 MAX_COMMENT = 240
-APPROVAL_WINDOW = timedelta(hours=2)
-MAX_REQUEST_AGE = timedelta(days=1)
+WIRE_WINDOW = timedelta(hours=2)        # the longest expires_at that versions up to 0.100.1 accept
+MAX_REQUEST_AGE = timedelta(days=HISTORY_DAYS)
+OLD_REQUEST = timedelta(hours=3)        # from here on it is marked as old and can be sent again (js/age.js: OLD_HOURS)
 FUTURE_TOLERANCE = timedelta(minutes=5)
 WAITING = "Waiting for a supervisor decision."
-EXPIRED = "The change expired before it could be applied."
+REPLACED = "It was sent again."
+EXPIRED = "What it was for has ended."
 LATE = "Approval arrived after the change expired."
 INTERRUPTED = "Application was interrupted. Check the current setting before requesting it again."
 _INBOX_LOCK = threading.Lock()
@@ -102,6 +109,27 @@ def _as_utc(stamp):
 
 def _local_iso(stamp):
     return stamp.astimezone().replace(tzinfo=None).isoformat()
+
+
+def _wire_expiry(sent_at, deadline):
+    """expires_at for the packet. A deadline too far ahead for WIRE_WINDOW is told by how many microseconds expires_at
+    falls short of the whole window: one per minute until the deadline. No deadline: exactly the whole window."""
+    if deadline is None:
+        return sent_at + WIRE_WINDOW
+    if deadline - sent_at <= WIRE_WINDOW - timedelta(seconds=1):
+        return deadline
+    minutes = -((sent_at - deadline) // timedelta(minutes=1))
+    return sent_at + WIRE_WINDOW - timedelta(microseconds=min(minutes, 999_999))
+
+
+def _wire_deadline(sent_at, expires_at):
+    """The deadline _wire_expiry wrote (to the minute when it is far ahead), or None."""
+    short = WIRE_WINDOW - (expires_at - sent_at)
+    if not short:
+        return None
+    if short >= timedelta(seconds=1):
+        return expires_at
+    return (sent_at + timedelta(minutes=short.microseconds)).replace(second=0, microsecond=0)
 
 
 def _valid_id(value):
@@ -270,43 +298,51 @@ class Inbox:
             publish("supervisor_requests_changed", {})
 
     def _waiting(self, db):
-        """The incoming requests that need a decision now, oldest first."""
-        return db.execute("""SELECT * FROM requests WHERE direction='incoming' AND status='pending' AND expires_at>?
-                             ORDER BY received_at, rowid""", (self.ctx.now().isoformat(),)).fetchall()
+        """The incoming requests that need a decision, oldest first."""
+        return db.execute("""SELECT * FROM requests WHERE direction='incoming' AND status='pending'
+                             ORDER BY received_at, rowid""").fetchall()
 
     def waiting(self):
         """What the bar at the top of the window shows."""
         with self._db() as db:
-            return [{**{key: row[key] for key in ("id", "peer", "comment")}, "changes": json.loads(row["changes"])}
-                    for row in self._waiting(db)]
+            return [self._waiting_data(row) for row in self._waiting(db)]
+
+    @staticmethod
+    def _waiting_data(row):
+        return {**{key: row[key] for key in ("id", "peer", "comment")}, "changes": json.loads(row["changes"]),
+                "asked_at": row["sent_at"]}
 
     def _sync_alerts(self):
-        """The Windows notifications of the waiting requests: those that are gone are taken down, new ones shown."""
+        """The pop-ups of the waiting requests: those that are gone are taken down, new ones shown."""
         alerts = getattr(self.ctx, "approval_alerts", None)
         if alerts is None:
             return
-        now = self.ctx.now()
         try:
             with self._db() as db:
                 rows = self._waiting(db) if self._popup(db, "requests") else []
+                can_reply = self._cloud_supervising(db)
         except sqlite3.Error:
             _LOG.debug("The request notifications will be brought up to date later.")
             return
-        alerts.sync([{"id": row["id"], "message": self._request_text(row["peer"], json.loads(row["changes"])),
-                      "minutes": (datetime.fromisoformat(row["expires_at"]) - now).total_seconds() / 60}
-                     for row in rows])
+        alerts.sync([{**self._waiting_data(row), "can_reply": row["pair_id"] in can_reply} for row in rows])
+
+    @staticmethod
+    def _cloud_supervising(db):
+        """The pairs whose requests can be answered with a note."""
+        return {row["id"] for row in db.execute("""SELECT id FROM pairs WHERE role='supervisor'
+                AND json_extract(profile, '$.relay_access') IS NOT NULL""")}
 
     @staticmethod
     def _request_text(peer, changes):
         return f"{peer}: {changes[0][:180]}"
 
-    def _notice(self, message, incoming, request_id):
+    def _notice(self, message, incoming, request_id, **details):
         notice = getattr(self.ctx, "approval_notice", None)
         if notice is not None:
             with self._db() as db:
                 enabled = self._popup(db, "requests" if incoming else "results")
             if enabled:
-                notice(message, incoming, request_id)
+                notice(message, incoming, request_id, **details)
 
     @staticmethod
     def _popup(db, name):
@@ -327,10 +363,10 @@ class Inbox:
             paired = db.execute("SELECT name FROM pairs WHERE role='requester'").fetchone()
             if paired is not None:
                 result["paired"] = paired["name"]
-            cloud_supervising = {row["id"] for row in db.execute("""SELECT id FROM pairs WHERE role='supervisor'
-                                AND json_extract(profile, '$.relay_access') IS NOT NULL""")}
+            cloud_supervising = self._cloud_supervising(db)
             for row in db.execute("SELECT * FROM requests ORDER BY received_at DESC, rowid DESC"):
-                data = {k: row[k] for k in ("id", "peer", "comment", "received_at", "expires_at", "status", "reason")}
+                data = {k: row[k] for k in ("id", "peer", "comment", "received_at", "status", "reason")}
+                data["asked_at"] = row["sent_at"]
                 data["changes"] = json.loads(row["changes"])
                 data["unread"] = bool(row["unread"])
                 data.update({k: row[k] for k in ("host", "app", "decided_at", "decision_received_at", "decision_note") if row[k]})
@@ -438,12 +474,22 @@ class Inbox:
         with self._db(write=True) as db:
             self._check_can_send(db)
             row = self._find(db, "outgoing", request_id)
-            if row["status"] not in ("expired", "late", "declined", "failed") or row["operation"] is None:
+            waiting = row["status"] == "pending"
+            if (row["status"] not in ("pending", "expired", "late", "declined", "failed") or row["operation"] is None
+                    or waiting and _as_utc(self.ctx.now()) - _parse_utc(row["sent_at"]) < OLD_REQUEST):
                 raise ApiError("This request cannot be sent again.")
             request = _actions_module().renew(self.ctx, json.loads(row["operation"]))
             new_id = self._queue_request(db, request, comment)
+            if waiting:       # (only the new one can still be approved)
+                self._replace(db, row)
         self._changed()
         return {"id": new_id}
+
+    @staticmethod
+    def _replace(db, row):
+        db.execute("""UPDATE requests SET status='replaced', reason=?, delivery=NULL, packet=NULL, unread=0
+                      WHERE direction=? AND pair_id=? AND id=?""",
+                   (REPLACED, row["direction"], row["pair_id"], row["id"]))
 
     @staticmethod
     def _check_can_send(db):
@@ -455,14 +501,16 @@ class Inbox:
     def _queue_request(self, db, request, comment):
         now = self.ctx.now()
         expires = datetime.fromisoformat(request["expires_at"])
-        if expires.tzinfo is not None or not now < expires <= now + APPROVAL_WINDOW:
+        if expires.tzinfo is not None or not now < expires:
             raise ApiError("This change has expired. Start it again.")
         peer = db.execute("SELECT id, name, profile FROM pairs WHERE role='requester'").fetchone()
         request_id = uuid.uuid4().hex
         changes = _changes(request["changes"])
-        sent_at = _as_utc(now).isoformat()
+        sent = _as_utc(now)
+        sent_at = sent.isoformat()
+        deadline = _as_utc(expires) if request.get("expiry_reason") else None
         payload = {"v": 1, "id": request_id, "changes": changes, "comment": comment,
-                   "sent_at": sent_at, "expires_at": min(_as_utc(expires), _as_utc(now) + APPROVAL_WINDOW).isoformat()}
+                   "sent_at": sent_at, "expires_at": _wire_expiry(sent, deadline).isoformat()}
         host = request.get("host")
         if host and clean_host(host):
             payload["host"] = clean_host(host)
@@ -597,8 +645,6 @@ class Inbox:
 
     def _deliver(self, row, profile, transport):
         kind = row["delivery"]
-        if kind == "request" and datetime.fromisoformat(row["expires_at"]) <= self.ctx.now():
-            return
         if "relay_access" in profile:
             self._cloud.publish_pair(profile, row["packet"])
         else:
@@ -629,7 +675,7 @@ class Inbox:
                 app = _app_icon(packet.get("app"))
                 now = _as_utc(self.ctx.now())
                 if (not now - MAX_REQUEST_AGE <= sent_at <= now + FUTURE_TOLERANCE
-                        or not sent_at < expires_at <= sent_at + APPROVAL_WINDOW):
+                        or not sent_at < expires_at <= sent_at + WIRE_WINDOW):
                     return
             else:
                 allowed = {"note"} if "relay_access" in profile else set()
@@ -644,14 +690,16 @@ class Inbox:
         except (ApiError, ValueError, TypeError, OverflowError):
             return
         if kind == "request":
-            self._incoming(pair_id, peer, request_id, changes, comment, sent_at, expires_at, host, app)
+            self._incoming(pair_id, peer, request_id, changes, comment, sent_at,
+                           _wire_deadline(sent_at, expires_at), host, app)
         else:
             self._decision(pair_id, request_id, packet["decision"], decided_at, note)
 
-    def _incoming(self, pair_id, peer, request_id, changes, comment, sent_at, expires, host, app=None):
+    def _incoming(self, pair_id, peer, request_id, changes, comment, sent_at, deadline, host, app=None):
         now = self.ctx.now()
-        expired = expires <= _as_utc(now)
+        expired = deadline is not None and deadline <= _as_utc(now)
         status, reason = ("expired", EXPIRED) if expired else ("pending", "")
+        expires_at = _local_iso(deadline) if deadline else NO_DEADLINE.isoformat()
         with self._db(write=True) as db:
             if db.execute("SELECT count(*) FROM requests").fetchone()[0] >= MAX_ROWS:
                 return
@@ -659,7 +707,12 @@ class Inbox:
                  comment, received_at, expires_at, status, reason, host, sent_at, unread, app) VALUES
                  (?, 'incoming', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
                                   (request_id, pair_id, peer, json.dumps(changes), comment,
-                                   now.isoformat(), _local_iso(expires), status, reason, host, sent_at.isoformat(), app)).rowcount
+                                   now.isoformat(), expires_at, status, reason, host, sent_at.isoformat(), app)).rowcount
+            if inserted:      # the same change asked for again takes the place of the older request
+                for row in db.execute("""SELECT * FROM requests WHERE direction='incoming' AND pair_id=? AND changes=?
+                                         AND status='pending' AND sent_at<?""",
+                                      (pair_id, json.dumps(changes), sent_at.isoformat())).fetchall():
+                    self._replace(db, row)
         if inserted:
             self._changed()
             if not expired:
@@ -710,7 +763,7 @@ class Inbox:
             "late": f"{row['peer']} approved your request{target} after it expired.",
             "failed": f"Your approved change{target} could not be applied.",
         }
-        self._notice(message[status], False, request_id)
+        self._notice(message[status], False, request_id, status=status, note=note)
 
     @staticmethod
     def _finish(db, row, status, reason):

@@ -67,6 +67,7 @@ html:not([data-kbd]) :focus-visible { outline: none; }   /* (keyboard only - bri
 .btn-ghost { background: transparent; border-color: transparent; }
 .btn-ghost:hover { background: var(--surface-3); }
 .btn-danger { color: var(--k-block); }
+.old-badge { color: #fff; background: #C62838; border-radius: var(--r-sm); padding: 1px var(--sp-2); font-weight: var(--fw-semibold); white-space: nowrap; }
 .btn-danger-fill, .btn-danger-fill:hover { background: var(--k-block); border-color: var(--k-block); color: var(--on-k); }
 .btn-emerg { color: var(--k-emerg); }
 .btn-sm { height: var(--control-h-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); gap: var(--sp-1); }
