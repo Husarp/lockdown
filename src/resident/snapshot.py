@@ -200,7 +200,7 @@ def _blocks_part(items, blocks, states: dict) -> dict:
 def _tray(total: int, running: bool, off: bool, paused_until: datetime | None, state: dict | None,
           mode_list: list[dict], update: dict | None) -> TrayState:
     mode_text = f" · {state['mode']['name']} mode" if state else ""
-    text = ("OFF - nothing is enforced" if off else
+    text = ("OFF (nothing is enforced)" if off else
             f"Blocking paused until {paused_until:%H:%M}" if paused_until else
             f"{total} sites/apps blocked{mode_text}")
     return TrayState(text, tray_colour(running, off, bool(paused_until), bool(state)), running, off, paused_until,

@@ -40,7 +40,7 @@ from rules import (ALLOW, BLOCK, DAY_LIMITS_FIELD, DAY_NAMES, DEFAULT_VISIT_GAP_
 RULE_TYPES = ("scheduled", "time_limit", "switch_limit", "permanent", "temporary")   # the order they are shown / saved in
 RULE_NAMES = {"scheduled": "By time", "time_limit": "Time limit", "switch_limit": "Opening limit",
               "permanent": "Permanent", "temporary": "Temporary"}
-RULE_SUBTITLES = {"scheduled": "allowed only inside these windows - or blocked inside them",
+RULE_SUBTITLES = {"scheduled": "allowed only or blocked during set hours",
                   "time_limit": "a cap on how long per day / week", "switch_limit": "a cap on how often it's opened",
                   "permanent": "blocked all the time, until removed", "temporary": "blocked for a while from now"}
 # What a member of a group can be given on top of the group's rules
@@ -75,7 +75,7 @@ def parse_duration(text: str) -> int | None:
         return None
     m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m?)?", text) or re.fullmatch(r"(\d+):(\d{2})", text)
     if not m or not any(m.groups()):
-        raise ValueError(f"Can't read {text!r} - write e.g. 45m, 2h or 1h30.")
+        raise ValueError(f"Can't read {text!r}. Write e.g. 45m, 2h or 1h30.")
     hours, minutes = (int(g or 0) for g in m.groups())
     return hours * 60 + minutes
 
@@ -103,7 +103,7 @@ def _int(text: str) -> int:
 def _minutes(text: str, low: int, high: int, what: str, field: str) -> int:
     value = _int(text)
     if not low <= value <= high:
-        raise RuleFormError(f"{what} must be {low}-{high} minutes.", field)
+        raise RuleFormError(f"{what} must be between {low} and {high} minutes.", field)
     return value
 
 
@@ -203,7 +203,7 @@ def _read_switch_limit(form: dict, shared: bool) -> dict:
         else:
             times = _whole(text)
             if not 0 <= times <= 10000:
-                raise RuleFormError(f"Openings {PERIOD_LABELS[p]} must be a number 0-10000.", p)
+                raise RuleFormError(f"Openings {PERIOD_LABELS[p]} must be a number from 0 to 10000.", p)
         rule[OPEN_LIMIT_FIELDS[p]] = times
     if all(rule[f] is None for f in OPEN_LIMIT_FIELDS.values()):
         raise RuleFormError("Fill in at least one opening limit (per day, week or month).", "any")
@@ -225,7 +225,7 @@ def _read_temporary(form: dict, shared: bool, now: datetime | None) -> dict:
         except ValueError:
             raise RuleFormError("There is no running block to keep.", "choice") from None
         if now is not None and ends <= now:
-            raise RuleFormError("That block has already ended - pick a new length.", "choice")
+            raise RuleFormError("That block has already ended. Pick a new length.", "choice")
         return {"rule_type": "temporary", "temp_until": ends.strftime(TIME_FMT)}
     if choice != "custom":
         if choice not in {str(m) for m in DURATIONS.values()}:
@@ -347,7 +347,7 @@ def summary(rule: dict) -> str:
     if t == "scheduled":
         sched = load_schedule(rule["schedule"])
         first = sched["windows"][0]
-        text = (f"{'Allowed only' if sched['mode'] == ALLOW else 'Blocked'} {first['start']}-{first['end']} "
+        text = (f"{'Allowed only' if sched['mode'] == ALLOW else 'Blocked'} {first['start']} to {first['end']} "
                 f"{days_text(first['days'])}")
         if len(sched["windows"]) > 1:
             text += f" +{len(sched['windows']) - 1} more"

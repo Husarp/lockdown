@@ -8,6 +8,10 @@ export const CACHE_KEY = "ld.look";           // cosmetic cache read by the inli
 
 // What the soft tint and the hover colour are mixed into, per resolved theme (the theme's --surface).
 const SURFACE = { light: "#FFFFFF", dark: "#232221", amoled: "#0E0D0D" };
+// A little red-orange to yellow-green (oklch hue 20 to 120) mixed into a dark surface is brown or olive. On dark and
+// amoled such an accent's tint is the theme's --surface-3 (LIFT) and its wash is a faint white.
+const MUDDY_HUES = [20, 120];
+const LIFT = { dark: "#353331", amoled: "#232120" };
 
 export function parseHex(hex) {
   const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ""));
@@ -40,17 +44,36 @@ export function mix(a, b, t) {
   return a.map((v, i) => v + (b[i] - v) * t);
 }
 
+/** A color on the OKLCH wheel: [lightness 0..1, chroma, hue in degrees (orange 37, yellow 86, green 155, blue 262)]. */
+export function oklch(rgb) {
+  const [r, g, b] = rgb.map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, Math.hypot(A, B), (Math.atan2(B, A) * 180 / Math.PI + 360) % 360];
+}
+
+/** True when a little of the color mixed into a dark surface reads brown or olive (a gray has no hue to turn). */
+export function muddyOnDark(rgb) {
+  const [, c, h] = oklch(rgb);
+  return c >= 0.03 && h >= MUDDY_HUES[0] && h < MUDDY_HUES[1];
+}
+
 /**
  * The accent as the tokens need it: --brand (the accent itself), --brand-hover, --brand-soft (a quiet tint of it on
- * the surface), --on-brand (text on the accent: white if that reads, else near black) and --on-brand-soft (text on
- * the tint, pushed light or dark until it reads at 4.5:1).
+ * the surface), --brand-wash (a see-through fill of it under a chart line), --on-brand (text on the accent: white if
+ * that reads, else near black) and --on-brand-soft (text on the tint, pushed light or dark until it reads at 4.5:1).
+ * On dark and amoled a muddy accent (muddyOnDark) has the neutral LIFT as its tint and a faint white as its wash.
  */
 export function deriveAccent(hex, theme) {
   const accent = parseHex(hex) || parseHex(DEFAULT_ACCENT);
   const dark = theme !== "light";
+  const muddy = dark && muddyOnDark(accent);
   const white = [255, 255, 255], black = [0, 0, 0], ink = parseHex("#1A1918");
   const surface = parseHex(SURFACE[theme] || SURFACE.dark);
-  const soft = mix(surface, accent, dark ? 0.24 : 0.14);
+  const soft = muddy ? parseHex(LIFT[theme] || LIFT.dark) : mix(surface, accent, dark ? 0.24 : 0.14);
   let onSoft = accent, t = 0;
   while (contrast(onSoft, soft) < 4.5 && t < 1) {
     t += 0.05;
@@ -60,6 +83,7 @@ export function deriveAccent(hex, theme) {
     "--brand": toHex(accent),
     "--brand-hover": toHex(mix(accent, dark ? white : black, 0.14)),
     "--brand-soft": toHex(soft),
+    "--brand-wash": muddy ? "#FFFFFF12" : toHex(accent) + "24",
     "--on-brand": toHex(contrast(white, accent) >= 3.5 ? white : ink),
     "--on-brand-soft": toHex(onSoft),
   };

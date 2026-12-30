@@ -3,7 +3,7 @@ code scripts/perf_ui.py prints a table from - measured once per run on a synthet
 retention job (730 days, 40 items, 20 000 network rows).
 
 Each test asserts the LIMIT (a margin for a slow CI box); the target is what we aim for and is printed as a warning
-line when missed. New pages are picked up automatically (the ten sidebar pages come from the router); the parts inside
+line when missed. New pages are picked up automatically (the sidebar pages are from the router). The parts inside
 a page register in perfkit.VIEWS / perfkit.SCROLLS, a `read` Api method with arguments in selftest.READ_ARGS.
 """
 import pytest
@@ -12,7 +12,7 @@ import perfkit
 from perfkit import BUDGET
 
 SIDEBAR = ["dashboard", "blocking", "antibypass", "screentime", "netlog", "modes", "reminders", "notifications",
-           "settings", "about"]
+           "requests", "settings", "about"]
 
 
 def say(text):
@@ -75,7 +75,7 @@ def test_a_shown_window_gets_at_most_one_push_a_second_when_idle(measured):
 
 # ---------------------------------------------------------------- the pages
 
-def test_all_ten_sidebar_pages_were_measured(measured):
+def test_all_sidebar_pages_were_measured(measured):
     b = measured["browser"]
     assert b["pages"] == SIDEBAR
     assert sorted(b["page_first_ms"]) == sorted(SIDEBAR)
@@ -186,6 +186,6 @@ def test_registered_views_and_lists_are_measured(browser, tmp_path, monkeypatch)
     finally:
         harness.stop()
     assert b["views_first_ms"]["blocking tab"] >= 0
-    assert b["scrolls"]["view area"]["frames"] >= 30 and b["scrolls"]["view area"]["live_max"] == 10
+    assert b["scrolls"]["view area"]["frames"] >= 30 and b["scrolls"]["view area"]["live_max"] == len(SIDEBAR)
     names = [r["what"] for r in perfkit.budget_rows({"browser": b})]
     assert "view first visit: blocking tab" in names and "scroll, worst frame gap: view area" in names

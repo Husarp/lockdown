@@ -18,6 +18,7 @@ the group's; looser than before is the Anti-Bypass challenge (antibypass.ways_lo
 
 Standard library only: the service reads this too.
 """
+import site_categories
 from blocker.apps import block_flags, make_block_type
 from blocker.site_block import make_site_block_type, site_flags
 
@@ -25,7 +26,10 @@ GROUP_KEYS = {"app": "app_block", "site": "site_block"}
 
 
 def kind(item: dict) -> str:
-    """"site" or "app" (a category blocks apps: its block_type is an app one)."""
+    """"site" or "app". A Screen Time category has an app block_type. A category of the built-in site list has only
+    sites and a site block_type (site_categories.py)."""
+    if item["item_type"] == "category" and site_categories.is_list(item["target"]):
+        return "site"
     return "site" if item["item_type"] == "site" else "app"
 
 

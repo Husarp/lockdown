@@ -43,6 +43,7 @@ from datetime import datetime
 from pathlib import Path
 
 from updates import is_newer
+from blocker import data_acl
 from version import VERSION, WHATS_NEW_MARKER   # (src/version.py - the build adds src to the path)
 
 APP = "Lockdown"
@@ -297,6 +298,8 @@ def data_folder(log):
     log("Preparing the data folder (your settings are kept)...")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     run("icacls", str(DATA_DIR), "/grant", "*S-1-5-32-545:(OI)(CI)M", check=True)
+    for problem in data_acl.lock_service_files(DATA_DIR, run=lambda *args: run("icacls", *args)):
+        log(f"Data folder permissions: {problem}")
 
 
 def register_service(log):

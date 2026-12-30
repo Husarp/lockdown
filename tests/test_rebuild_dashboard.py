@@ -148,11 +148,11 @@ def test_blocked_now_and_what_comes_next(env):
     assert b["value"] == "1 of 2" and b["note"] == "Next: Game blocked at 18:00" and b["tone"] == "muted"
     ab.switch_off(env.db, env.state["now"])
     b = card(env, "stats")["blocked"]
-    assert b["value"] == "0 of 2" and b["note"] == "Lockdown is off - not enforced" and b["tone"] == "bad"
+    assert b["value"] == "0 of 2" and b["note"] == "Lockdown is off" and b["tone"] == "bad"
     ab.switch_on(env.db)
     env.db.set_setting("service_heartbeat", str(time.time() - 3600))
     b = card(env, "stats")["blocked"]
-    assert b["value"] == "0 of 2" and b["note"] == "Service stopped - not enforced"
+    assert b["value"] == "0 of 2" and b["note"] == "The service is stopped"
 
 
 def test_nothing_else_coming_up_today(env):
@@ -233,7 +233,7 @@ def test_an_opens_row_and_the_rows_are_sorted_fullest_first(env):
     env.db.add_item("Reddit", ["reddit.com"], "site", rules=[{"rule_type": "switch_limit", "daily_switch_limit": 5}])
     env.db.add_usage([(f"item:{timed}", "day:2026-09-14")], 30 * 60, MON.date())
     rows = card(env, "limits")["rows"]
-    assert [r["name"] for r in rows] == ["Game", "Reddit - opens"]
+    assert [r["name"] for r in rows] == ["Game", "Reddit (opens)"]
     assert rows[1]["text"] == "0 opens of 5 today" and rows[1]["left"] == "5 left" and rows[1]["icon"] == ["site", "reddit.com"]
 
 
@@ -244,7 +244,7 @@ def test_an_allowance_row(env):
              "allowance_min": 15}
     env.db.add_item("Game", ["game.exe"], "app", rules=[night])
     rows = card(env, "limits")["rows"]
-    assert len(rows) == 1 and rows[0]["name"] == "Game - allowance"
+    assert len(rows) == 1 and rows[0]["name"] == "Game (allowance)"
     assert rows[0]["text"] == "0 m of 15 m allowed during blocked hours (until 07:00)" and rows[0]["left"] == "15 m left"
 
 
@@ -318,7 +318,7 @@ def test_week_bars_goal_and_unlock_marks(env):
     assert [b["label"] for b in week["bars"]] == ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"]
     assert [b["today"] for b in week["bars"]] == [False] * 6 + [True]
     assert week["bars"][-1]["value"] == 60.0 and week["bars"][-1]["unlocks"] == 1
-    assert week["bars"][-1]["tip"] == "Monday 14 September  1 h 00 m\nEmergency unlock 08:00–09:00"
+    assert week["bars"][-1]["tip"] == "Monday 14 September  1 h 00 m\nEmergency unlock 08:00 to 09:00"
     assert week["bars"][-2]["tip"] == "Sunday 13 September  1 h 00 m" and week["bars"][-2]["unlocks"] == 0
     assert week["goal"] == 300.0 and week["note"] == "daily goal 5 h" and week["goal_label"] == "5 h"
     env.db.set_setting(dashboard.GOAL_KEY, "0")
@@ -334,7 +334,7 @@ def test_at_a_glance(env):
     labels = {r["label"]: r for r in card(env, "glance")["rows"]}
     assert labels["Top app today"]["main"] == "Code" and labels["Top app today"]["extra"] == "1 h 00 m"
     assert labels["Most switched to"]["main"] == "Code"
-    assert labels["Quietest hour"]["main"] == "10:00 - 11:00"
+    assert labels["Quietest hour"]["main"] == "10:00 to 11:00"
     assert labels["Goal streak"]["main"] == "1 day in a row"
     assert labels["No emergency unlock"]["main"] == "1 day in a row"
 
@@ -420,7 +420,7 @@ def test_bedtime_and_emergency(env):
     assert emergency["used_today"] == []
     env.db.add_unlock([1], ["x"], MON.replace(hour=23, minute=50), MON.replace(hour=23, minute=50) + timedelta(minutes=20))
     env.db.add_unlock([1], ["x"], MON.replace(hour=8), MON.replace(hour=8, minute=20))
-    assert card(env, "emergency")["used_today"] == ["08:00–08:20", "23:50–00:10"]      # (a use past midnight shows its real end)
+    assert card(env, "emergency")["used_today"] == ["08:00 to 08:20", "23:50 to 00:10"]      # (a use past midnight shows its real end)
     env.db.set_setting("emergency.enabled", "0")
     assert card(env, "emergency")["usable"] is False
 
@@ -431,7 +431,9 @@ def test_the_timeline_has_segments_and_a_legend(env):
     today = card(env, "today")
     assert today["start_hour"] == 6
     assert today["segments"] == [{"start": 432, "len": 2, "kind": "unassigned"}]
-    assert [e["name"] for e in today["legend"]] == ["Productive", "Neutral", "Games", "Distracting", "Not assigned", "Unclassified"]
+    assert [e["name"] for e in today["legend"]] == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting", "Not assigned", "No activity"]
+    assert all(e["about"] for e in today["legend"])                                   # (each entry has a meaning)
+    assert today["names"]["idle"] == "No activity"
     assert today["colors"]["productive"] == "var(--cat-prod)"
 
 
@@ -639,7 +641,7 @@ def test_the_past_days_are_kept_between_calls_and_today_is_always_live(env):
     assert after["No emergency unlock"] == "3 days in a row"
     env.db.add_unlock([1], ["x"], MON.replace(hour=11), MON.replace(hour=12))
     rows = {r["label"]: r for r in card(env, "glance")["rows"]}
-    assert (rows["No emergency unlock"]["main"], rows["No emergency unlock"]["extra"]) == ("0 days in a row", "used today 11:00–12:00")
+    assert (rows["No emergency unlock"]["main"], rows["No emergency unlock"]["extra"]) == ("0 days in a row", "used today 11:00 to 12:00")
     assert rows["Goal streak"]["extra"] == "within your daily goal" and after["No emergency unlock"] == "3 days in a row"
 
 

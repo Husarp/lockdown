@@ -17,7 +17,7 @@
    "temporary": "Temporary"
   },
   "subtitles": {
-   "scheduled": "allowed only inside these windows - or blocked inside them",
+   "scheduled": "allowed only or blocked during set hours",
    "time_limit": "a cap on how long per day / week",
    "switch_limit": "a cap on how often it's opened",
    "permanent": "blocked all the time, until removed",
@@ -101,7 +101,7 @@
     "allowance_min": null,
     "allowance_shared": null
    },
-   "summary": "Allowed only 09:00-17:00 Every day"
+   "summary": "Allowed only 09:00 to 17:00 Every day"
   },
   {
    "id": "hours-block-overnight-two-windows-allowance",
@@ -137,7 +137,7 @@
     "allowance_min": 10,
     "allowance_shared": null
    },
-   "summary": "Blocked 22:30-07:00 Monday–Friday +1 more · +10 min"
+   "summary": "Blocked 22:30 to 07:00 Monday to Friday +1 more · +10 min"
   },
   {
    "id": "hours-group-pot-unticked",
@@ -168,7 +168,7 @@
     "allowance_min": 15,
     "allowance_shared": 0
    },
-   "summary": "Blocked 09:00-17:00 Every day · +15 min each",
+   "summary": "Blocked 09:00 to 17:00 Every day · +15 min each",
    "shared": true
   },
   {
@@ -200,7 +200,7 @@
     "allowance_min": 15,
     "allowance_shared": 1
    },
-   "summary": "Blocked 09:00-17:00 Every day · +15 min",
+   "summary": "Blocked 09:00 to 17:00 Every day · +15 min",
    "shared": true
   },
   {
@@ -231,7 +231,7 @@
     "allowance_min": 15,
     "allowance_shared": 1
    },
-   "summary": "Blocked 09:00-17:00 Every day · +15 min",
+   "summary": "Blocked 09:00 to 17:00 Every day · +15 min",
    "shared": true
   },
   {
@@ -263,7 +263,7 @@
     "allowance_min": 15,
     "allowance_shared": null
    },
-   "summary": "Blocked 09:00-17:00 Every day · +15 min"
+   "summary": "Blocked 09:00 to 17:00 Every day · +15 min"
   },
   {
    "id": "hours-window-without-days-is-ignored",
@@ -292,7 +292,7 @@
     "allowance_min": null,
     "allowance_shared": null
    },
-   "summary": "Allowed only 09:00-12:00 Wednesday"
+   "summary": "Allowed only 09:00 to 12:00 Wednesday"
   },
   {
    "id": "hours-days-sorted-and-unique",
@@ -319,7 +319,7 @@
     "allowance_min": null,
     "allowance_shared": null
    },
-   "summary": "Allowed only 08:00-09:00 Monday, Wednesday, Friday"
+   "summary": "Allowed only 08:00 to 09:00 Monday, Wednesday, Friday"
   },
   {
    "id": "hours-times-kept-as-typed",
@@ -349,7 +349,7 @@
     "allowance_min": null,
     "allowance_shared": null
    },
-   "summary": "Allowed only 9:00-17:00 Every day"
+   "summary": "Allowed only 9:00 to 17:00 Every day"
   },
   {
    "id": "hours-empty-allowance-is-none",
@@ -379,7 +379,7 @@
     "allowance_min": null,
     "allowance_shared": null
    },
-   "summary": "Allowed only 09:00-17:00 Every day"
+   "summary": "Allowed only 09:00 to 17:00 Every day"
   },
   {
    "id": "hours-allowance-1440",
@@ -409,7 +409,7 @@
     "allowance_min": 1440,
     "allowance_shared": null
    },
-   "summary": "Blocked 09:00-17:00 Every day · +1440 min"
+   "summary": "Blocked 09:00 to 17:00 Every day · +1440 min"
   },
   {
    "id": "hours-no-window-with-days",
@@ -560,7 +560,7 @@
    },
    "error": {
     "field": "allowance",
-    "message": "Allowance must be 0-1440 minutes."
+    "message": "Allowance must be between 0 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -588,7 +588,7 @@
    },
    "error": {
     "field": "allowance",
-    "message": "Allowance must be 0-1440 minutes."
+    "message": "Allowance must be between 0 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -616,7 +616,7 @@
    },
    "error": {
     "field": "allowance",
-    "message": "Allowance must be 0-1440 minutes."
+    "message": "Allowance must be between 0 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -644,7 +644,7 @@
    },
    "error": {
     "field": "allowance",
-    "message": "Allowance must be 0-1440 minutes."
+    "message": "Allowance must be between 0 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -658,7 +658,7 @@
    },
    "error": {
     "field": "allowance",
-    "message": "Allowance must be 0-1440 minutes."
+    "message": "Allowance must be between 0 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -795,7 +795,7 @@
     "weekly_limit_min": 1200,
     "monthly_limit_min": null
    },
-   "summary": "per day 3h Mon–Fri, 2h Sat–Sun · 20h per week"
+   "summary": "per day 3h Mon to Fri, 2h Sat to Sun · 20h per week"
   },
   {
    "id": "limit-weekdays-grid-all-equal-is-one-amount",
@@ -849,7 +849,7 @@
     "weekly_limit_min": null,
     "monthly_limit_min": null
    },
-   "summary": "per day 3h Mon–Fri, 2h Sat, no limit Sun"
+   "summary": "per day 3h Mon to Fri, 2h Sat, no limit Sun"
   },
   {
    "id": "limit-weekdays-text-ignored-when-same",
@@ -1090,7 +1090,7 @@
    },
    "error": {
     "field": "day",
-    "message": "Can't read 'abc' - write e.g. 45m, 2h or 1h30."
+    "message": "Can't read 'abc'. Write e.g. 45m, 2h or 1h30."
    },
    "summary": "check the settings"
   },
@@ -1114,7 +1114,7 @@
    },
    "error": {
     "field": "week",
-    "message": "Can't read '2x' - write e.g. 45m, 2h or 1h30."
+    "message": "Can't read '2x'. Write e.g. 45m, 2h or 1h30."
    },
    "summary": "check the settings"
   },
@@ -1138,7 +1138,7 @@
    },
    "error": {
     "field": "day",
-    "message": "Can't read '1:5' - write e.g. 45m, 2h or 1h30."
+    "message": "Can't read '1:5'. Write e.g. 45m, 2h or 1h30."
    },
    "summary": "check the settings"
   },
@@ -1162,7 +1162,7 @@
    },
    "error": {
     "field": "day",
-    "message": "Can't read 'abc' - write e.g. 45m, 2h or 1h30."
+    "message": "Can't read 'abc'. Write e.g. 45m, 2h or 1h30."
    },
    "summary": "check the settings",
    "shared": true
@@ -1258,7 +1258,7 @@
    },
    "error": {
     "field": "day",
-    "message": "Openings per day must be a number 0-10000."
+    "message": "Openings per day must be a number from 0 to 10000."
    },
    "summary": "check the settings"
   },
@@ -1274,7 +1274,7 @@
    },
    "error": {
     "field": "week",
-    "message": "Openings per week must be a number 0-10000."
+    "message": "Openings per week must be a number from 0 to 10000."
    },
    "summary": "check the settings"
   },
@@ -1290,7 +1290,7 @@
    },
    "error": {
     "field": "month",
-    "message": "Openings per month must be a number 0-10000."
+    "message": "Openings per month must be a number from 0 to 10000."
    },
    "summary": "check the settings"
   },
@@ -1306,7 +1306,7 @@
    },
    "error": {
     "field": "day",
-    "message": "Openings per day must be a number 0-10000."
+    "message": "Openings per day must be a number from 0 to 10000."
    },
    "summary": "check the settings"
   },
@@ -1338,7 +1338,7 @@
    },
    "error": {
     "field": "gap",
-    "message": "Minutes away must be 1-1440 minutes."
+    "message": "Minutes away must be between 1 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -1354,7 +1354,7 @@
    },
    "error": {
     "field": "gap",
-    "message": "Minutes away must be 1-1440 minutes."
+    "message": "Minutes away must be between 1 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -1370,7 +1370,7 @@
    },
    "error": {
     "field": "gap",
-    "message": "Minutes away must be 1-1440 minutes."
+    "message": "Minutes away must be between 1 and 1440 minutes."
    },
    "summary": "check the settings"
   },
@@ -1386,7 +1386,7 @@
    },
    "error": {
     "field": "day",
-    "message": "Openings per day must be a number 0-10000."
+    "message": "Openings per day must be a number from 0 to 10000."
    },
    "summary": "check the settings"
   },
@@ -1563,7 +1563,7 @@
    },
    "error": {
     "field": "choice",
-    "message": "That block has already ended - pick a new length."
+    "message": "That block has already ended. Pick a new length."
    },
    "summary": "check the settings",
    "now": "2026-10-11 15:42:17"
@@ -2225,7 +2225,7 @@
     {
      "rule_type": "time_limit",
      "field": "day",
-     "message": "Can't read 'abc' - write e.g. 45m, 2h or 1h30."
+     "message": "Can't read 'abc'. Write e.g. 45m, 2h or 1h30."
     }
    ]
   },
@@ -2262,12 +2262,12 @@
     {
      "rule_type": "time_limit",
      "field": "day",
-     "message": "Can't read 'abc' - write e.g. 45m, 2h or 1h30."
+     "message": "Can't read 'abc'. Write e.g. 45m, 2h or 1h30."
     },
     {
      "rule_type": "switch_limit",
      "field": "day",
-     "message": "Openings per day must be a number 0-10000."
+     "message": "Openings per day must be a number from 0 to 10000."
     }
    ]
   },
@@ -2345,7 +2345,7 @@
      ]
     }
    ],
-   "sentence": "YouTube will be blocked: by time (Allowed only 09:00-17:00 Every day); time limit (30m per day)."
+   "sentence": "YouTube will be blocked: by time (Allowed only 09:00 to 17:00 Every day); time limit (30m per day)."
   },
   {
    "id": "sentence-no-name",
@@ -2416,7 +2416,7 @@
      "keep_until": null
     }
    ],
-   "sentence": "Games will be blocked: by time (Blocked 09:00-17:00 Every day · +5 min); time limit (1h per day); opening limit (3 opens per day); permanent (always blocked); temporary (for 15m)."
+   "sentence": "Games will be blocked: by time (Blocked 09:00 to 17:00 Every day · +5 min); time limit (1h per day); opening limit (3 opens per day); permanent (always blocked); temporary (for 15m)."
   },
   {
    "id": "sentence-none",
@@ -2480,27 +2480,27 @@
   ],
   [
    "abc",
-   "Can't read 'abc' - write e.g. 45m, 2h or 1h30."
+   "Can't read 'abc'. Write e.g. 45m, 2h or 1h30."
   ],
   [
    "h",
-   "Can't read 'h' - write e.g. 45m, 2h or 1h30."
+   "Can't read 'h'. Write e.g. 45m, 2h or 1h30."
   ],
   [
    "1:5",
-   "Can't read '1:5' - write e.g. 45m, 2h or 1h30."
+   "Can't read '1:5'. Write e.g. 45m, 2h or 1h30."
   ],
   [
    "2.5h",
-   "Can't read '2.5h' - write e.g. 45m, 2h or 1h30."
+   "Can't read '2.5h'. Write e.g. 45m, 2h or 1h30."
   ],
   [
    "-5",
-   "Can't read '-5' - write e.g. 45m, 2h or 1h30."
+   "Can't read '-5'. Write e.g. 45m, 2h or 1h30."
   ],
   [
    "2 X",
-   "Can't read '2x' - write e.g. 45m, 2h or 1h30."
+   "Can't read '2x'. Write e.g. 45m, 2h or 1h30."
   ]
  ],
  "format_duration": [
@@ -2596,7 +2596,7 @@
     3,
     4
    ],
-   "Monday–Friday"
+   "Monday to Friday"
   ],
   [
    [
@@ -2617,7 +2617,7 @@
     5,
     6
    ],
-   "Monday, Wednesday, Saturday–Sunday"
+   "Monday, Wednesday, Saturday to Sunday"
   ],
   [
    [
@@ -2630,7 +2630,7 @@
     6,
     5
    ],
-   "Saturday–Sunday"
+   "Saturday to Sunday"
   ],
   [
    [
@@ -2651,7 +2651,7 @@
     120,
     120
    ],
-   "3h Mon–Fri, 2h Sat–Sun"
+   "3h Mon to Fri, 2h Sat to Sun"
   ],
   [
    [
@@ -2663,7 +2663,7 @@
     null,
     60
    ],
-   "1h Mon, no limit Tue–Sat, 1h Sun"
+   "1h Mon, no limit Tue to Sat, 1h Sun"
   ],
   [
    [
@@ -2675,7 +2675,7 @@
     90,
     90
    ],
-   "1h30 Mon–Sun"
+   "1h30 Mon to Sun"
   ]
  ]
 }

@@ -77,17 +77,20 @@ const STYLE = `<style>
 .nl-g .time, .nl-g .port { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .nl-g [data-r="site"] { font-size: var(--fs-cap); }
 .nl-g .n { color: var(--text-3); margin-left: var(--sp-1); }
-.nl-g .st { white-space: nowrap; color: var(--ok); }
-.nl-g.blk { background: color-mix(in srgb, var(--k-block) 9%, var(--surface)); }
-.nl-g.blk:hover { background: color-mix(in srgb, var(--k-block) 15%, var(--surface)); }
-.nl-g.blk .st { color: var(--k-block); }
+.nl-g .st { display: flex; align-items: center; gap: var(--sp-2); white-space: nowrap; color: var(--text-2); }
+.nl-g:not(.blk) .st::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.nl-g .st .ic { width: calc(13px * var(--s)); height: calc(13px * var(--s)); stroke-width: 2.2; }
+/* a blocked visit: its status is the word after the alert dot */
+.nl-g.blk .st { gap: var(--sp-2); color: var(--text); font-weight: var(--fw-semibold); }
+.nl-g .st .ic { display: none; }
+.nl-g.blk .st::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--alert); }
 .nl-g.vl-row { cursor: pointer; }
 .nl-foot { display: flex; align-items: center; gap: var(--sp-3); min-height: calc(40px * var(--s)); padding: 0 var(--sp-4); border-top: 1px solid var(--line); background: var(--surface-2); flex: none; }
 .nl-foot .grow { color: var(--text-2); font-size: var(--fs-sm); }
 .nl-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .nl-tab { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .nl-graph { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--sp-4); align-content: start; }
-.nl-graph .legend { color: var(--k-block); font-size: var(--fs-sm); }
+.nl-graph .legend { --k: var(--k-block); }
 .nl-top .mini-row { padding: 0 var(--sp-4); }
 .nl-top .mini-row .grow { display: block; }
 .nl-top .aic img { background: transparent; }
@@ -99,7 +102,7 @@ const ROW_HTML = `<span class="ellip"><b data-r="service"></b><br><span class="m
   <div class="nl-app"><span class="aic aic-sm"><img alt="" loading="lazy" decoding="async" draggable="false"></span><span class="ellip" data-r="app"></span></div>
   <span class="ellip muted rule" data-r="rule"></span>
   <span class="port" data-r="port"></span>
-  <span class="st" data-r="st"></span>`;
+  <span class="st">${ic("check")}<span data-r="st"></span></span>`;
 
 let root, page, vl, chart;
 let list, q, searchTimer = 0;
@@ -117,6 +120,7 @@ function createRow() {
   const r = {};
   for (const n of node.querySelectorAll("[data-r]")) r[n.dataset.r] = n;
   r.img = node.querySelector("img");
+  r.stUse = node.querySelector(".st use");
   node._refs = r;
   return node;
 }
@@ -140,7 +144,9 @@ function renderRow(node, row) {
   setText(r.n, row.n > 1 ? `×${row.n}` : "");
   setText(r.rule, row.rule);
   setText(r.port, row.port === "" ? "" : String(row.port));
-  setText(r.st, row.b ? "✗ Blocked" : "✓ Allowed");
+  const stIcon = row.b ? "#i-ban" : "#i-check";
+  if (r.stUse.getAttribute("href") !== stIcon) r.stUse.setAttribute("href", stIcon);
+  setText(r.st, row.b ? "Blocked" : "Allowed");
 }
 
 export function mount(el_, page_) {
@@ -168,7 +174,7 @@ export function mount(el_, page_) {
       <footer class="nl-foot"><span class="grow" data-k="hint">${esc(HINT)}</span><button class="btn btn-sm" type="button" data-k="more" hidden></button></footer>
     </div></div>
     <div class="nl-graph" data-k="graph" hidden>
-      <section class="card"><header class="card-h"><h3>Connections per minute</h3><span class="small muted">last hour</span><span class="grow"></span><span class="legend">■ minute with a blocked attempt</span></header>
+      <section class="card"><header class="card-h"><h3>Connections per minute</h3><span class="small muted">last hour</span><span class="grow"></span><span class="legend"><span><i></i>minute with a blocked attempt</span></span></header>
         <div class="card-b" data-k="chart"></div></section>
       <div class="grid-2 nl-top">
         <section class="card"><header class="card-h"><h3>Top apps</h3></header><div class="card-b" data-k="topapps"></div></section>

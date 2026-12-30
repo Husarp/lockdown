@@ -6,7 +6,7 @@ from datetime import datetime
 from antibypass import draft_changes, group_looser, item_looser
 from rules import effective_rules, item_block, no_usage
 
-NOW = datetime(2026, 9, 20, 23, 0)          # inside 22:00-07:00
+NOW = datetime(2026, 9, 20, 23, 0)          # inside 22:00 to 07:00
 SCHEDULE = json.dumps({"mode": "block", "windows": [{"days": [0, 1, 2, 3, 4, 5, 6], "start": "22:00",
                                                      "end": "07:00"}]})
 

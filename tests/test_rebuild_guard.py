@@ -326,7 +326,7 @@ def test_right_phrase_typed_too_fast_is_refused(env):
     change = Change()
     ticket, shown = open_challenge(env, change)
     got = env.guard.submit(ticket, shown["phrase"])
-    assert got["ok"] is False and "Too fast" in got["error"] and change.ran == 0
+    assert got["ok"] is False and "That was too fast" in got["error"] and change.ran == 0
     assert ab.status(ab.settings(env.db), NOW) == "phrase"
     # the clock started over: just under the time is still too fast, then it passes
     env.clock.mono += len(shown["phrase"]) * guard.MIN_MS_PER_CHAR / 1000 - 0.05
@@ -421,11 +421,11 @@ def test_new_puzzles_and_steps_do_not_reset_the_run_timeout(env):
     assert change.ran == 0 and change.cancelled == 1
 
 
-@pytest.mark.parametrize("ending", ["cancelled", "replaced", "used"])
+@pytest.mark.parametrize("ending", ["canceled", "replaced", "used"])
 def test_inactive_ticket_explains_why_it_is_gone(env, ending):
     change = Change()
     ticket, shown = open_challenge(env, change)
-    if ending == "cancelled":
+    if ending == "canceled":
         env.guard.cancel(ticket)
     elif ending == "replaced":
         ask(env, Change())
@@ -498,7 +498,7 @@ def test_closed_hours_show_the_next_chance(env):
     ticket, shown = open_challenge(env, change)
     assert shown["mode"] == "closed" and "phrase" not in shown and "grid_words" not in shown
     assert shown["next_open"] == "2026-09-27T18:00:00"
-    assert "18:00-20:00" in shown["hours_text"]
+    assert "18:00 to 20:00" in shown["hours_text"]
     assert env.guard.submit(ticket, "x")["ok"] is False and change.ran == 0
     assert env.guard.cancel(ticket)["ok"] is True and change.cancelled == 1
 
@@ -562,7 +562,7 @@ def test_grid_typed_too_fast_is_refused(env):
     change = Change()
     ticket, shown = open_challenge(env, change)
     got = env.guard.submit(ticket, shown["grid_words"])
-    assert got["ok"] is False and "Too fast" in got["error"] and change.ran == 0
+    assert got["ok"] is False and "That was too fast" in got["error"] and change.ran == 0
 
 
 def test_the_ticket_works_for_only_one_of_many_racing_submits(env):

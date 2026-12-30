@@ -23,7 +23,7 @@ export function groupsLine(item) {
   const groups = item.groups || [];
   if (!groups.length) return "";
   const chose = groups.filter((g) => g.chose).map((g) => g.name);
-  const note = chose.length ? ` - when ${chose.join(", ")} blocks it, that group's way of blocking applies` : "";
+  const note = chose.length ? `. The block method of ${chose.join(", ")} applies during that group's blocks` : "";
   return `Also in groups: ${groups.map((g) => g.name).join(", ")} (edit those in the Groups tab)${note}`;
 }
 

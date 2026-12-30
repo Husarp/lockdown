@@ -10,10 +10,8 @@ html::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4
 .cc { position: relative; flex: none; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
   padding: var(--sp-3) var(--sp-4); display: grid; gap: var(--sp-2); overflow-wrap: anywhere;
   transition: opacity var(--dur) var(--ease); }
-.cc-popup { border-color: var(--brand); }
-.cc-notice { border-left: 3px solid var(--brand); padding-left: var(--sp-3); }
-.cc-ok { border-left-color: var(--ok); }
-.cc-bad { border-left-color: var(--k-block); }
+.cc-popup { border-color: var(--line-strong); }
+.cc-notice { padding-left: var(--sp-3); }
 .cc-click-dismiss { cursor: pointer; }
 .cc.enter { animation: cc-in 160ms var(--ease) both; }
 .cc.leaving { opacity: 0; pointer-events: none; }
@@ -21,10 +19,10 @@ html::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4
 @media (prefers-reduced-motion: reduce) { .cc.enter { animation: none; } .cc { transition: none; } }
 
 .cc-h { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.cc-h .ic { color: var(--brand); }
+.cc-h > .ic { box-sizing: content-box; padding: calc(3px * var(--s)); border-radius: 50%; background: var(--k-bg); color: var(--k-on); }
 .cc-h b { flex: 1; min-width: 0; font-size: var(--fs-body); }
 .cc-h .cc-when { color: var(--text-3); font-size: var(--fs-cap); }
-.cc-h .cc-when.old-badge { color: #fff; }
+.cc-h .cc-when.old-badge { color: var(--text); }
 .cc-close { width: calc(30px * var(--s)); height: calc(30px * var(--s)); border: 0; border-radius: var(--r-sm); background: transparent;
   color: var(--text-3); display: inline-grid; place-items: center; padding: 0; }
 .cc-close:hover { background: var(--surface-3); color: var(--text); }

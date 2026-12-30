@@ -502,6 +502,8 @@ def _user32():
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
     user32.FindWindowW.restype = wintypes.HWND
+    user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.FindWindowExW.restype = wintypes.HWND
     user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                     ctypes.c_int, wintypes.UINT]
     user32.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -542,11 +544,12 @@ def misplaced(actual, wanted, settled=None) -> bool:
 
 
 def _hwnd(title: str) -> int:
-    """The native handle of the window with this title; 0 off Windows or when it isn't there."""
+    """The native handle of this process's window with this title; 0 off Windows or when it isn't there."""
     if not sys.platform.startswith("win"):
         return 0
     try:
-        return _user32().FindWindowW(None, title) or 0
+        from resident import cover_guard
+        return cover_guard.own_window(title, _user32())
     except Exception:
         return 0
 
@@ -904,6 +907,7 @@ def attach(win, hub, ctx, ui, log=None):
     ctx.overlay = overlay
     ui.overlay_handler = overlay
     win.overlay_ctl, win.overlay_publisher = overlay, publisher
-    from resident import windows
+    from resident import cover_guard, windows
     windows.on_page_ready(win, "overlay", overlay.page_loaded)
+    cover_guard.watch_stray(overlay, host, lambda: _hwnd(TITLE), _visible, log or (lambda text: None))
     return publisher

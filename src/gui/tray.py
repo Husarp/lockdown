@@ -62,7 +62,7 @@ class Tray:
                 pystray.MenuItem("Install update", lambda: self.on_update and self.on_update(),
                                  visible=lambda item: bool(self.update_version and self.on_update)),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Pause my blocks...", lambda: on_pause and on_pause(),
+                pystray.MenuItem("Pause blocks...", lambda: on_pause and on_pause(),
                                  visible=lambda item: bool(on_pause) and not self.paused_until),
                 pystray.MenuItem("Resume blocking", lambda: on_resume and on_resume(),
                                  visible=lambda item: bool(on_resume and self.paused_until)),
@@ -139,7 +139,7 @@ class Tray:
 
     def update(self, running: bool, status_text: str, off: bool = False) -> bool:
         """Called every 3 s; returns True if anything had to be sent to the icon."""
-        title = f"Lockdown - {status_text}" + ("" if running or off else " (service not running)")
+        title = f"Lockdown: {status_text}" + ("" if running or off else " (service not running)")
         if (status_text, running, off, title) == (self.status_text, self.running, self.off, self._title):
             return False
         self.status_text = status_text

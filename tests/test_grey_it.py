@@ -191,5 +191,5 @@ def test_a_mode_s_own_extra_apps_are_never_grey():
 
 def test_the_blocked_list_says_how_the_app_is_blocked(db):
     from webapi import blocking
-    assert "greys the screen" in blocking._targets_text(item("grey"))
-    assert "greys the screen" in blocking._targets_text(item("grey,internet")) and "internet blocked" in blocking._targets_text(item("grey,internet"))
+    assert "grays the screen" in blocking._targets_text(item("grey"))
+    assert "grays the screen" in blocking._targets_text(item("grey,internet")) and "internet blocked" in blocking._targets_text(item("grey,internet"))

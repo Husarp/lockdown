@@ -10,7 +10,7 @@
 //   syncState()                ask Python where the draft stands and show it on the save bar.
 //   draftSetSetting(key, value) a notification setting (`notify.*`), sent 400 ms after the last change to that key.
 //   flushSettings()             send the waiting ones now (leaving a page).
-//   autosaveOn()                is Auto-save on? (for "- press Save changes to apply" in notices)
+//   autosaveOn()                is Auto-save on? (for "Press Save changes to apply." in notices)
 //
 // Nothing here says "confirmed": the page never can.
 import { ld } from "./bridge.js";

@@ -49,7 +49,10 @@ def row(page, name):
 
 
 def option(page, name, label):
-    row(page, name).get_by_role("button", name="More options").click()
+    r = row(page, name)
+    r.scroll_into_view_if_needed()
+    page.wait_for_timeout(120)                  # (a scroll event is 1 frame late, and a scroll closes an open menu)
+    r.get_by_role("button", name="More options").click()
     return page.locator("#menu").get_by_role("menuitem", name=label, exact=True)
 
 
@@ -63,7 +66,15 @@ def kinds_of_rows(page):
 
 
 def status_of(page, name):
-    return row(page, name).locator(".bo-st .chip span").inner_text()
+    """The status a row shows, whole: the column's tooltip ("Blocked (until 17:00)"); "" when it shows none."""
+    return row(page, name).locator(".bo-st").get_attribute("title")
+
+
+def open_group(page, name):
+    """Open a group's row: its members are listed under it."""
+    row(page, name).locator(".name b").click()
+    wait_for(page, f"[...document.querySelectorAll('{LIVE}')].some(r => r.dataset.t === 'ghead' && "
+                   f"r.getAttribute('aria-expanded') === 'true' && r.querySelector('.name b').textContent === '{name}')")
 
 
 def lock(harness, **kw):
@@ -132,27 +143,28 @@ def test_the_page_opens_on_overview_with_the_list(shell, page, harness):
     assert page.get_attribute('[data-tab="overview"]', "aria-selected") == "true"
     assert page.inner_text('[data-k="title"]') == "Everything blocked (6)"
     assert "Fun" in names(page) and "Discord" in names(page) and "Steam" in names(page)
-    # a group is one box: its header, then its members; the members are not loose rows
+    # a group is 1 row, and the arrow opens the members directly below
     kinds = kinds_of_rows(page)
-    assert kinds.count("ghead") == 1 and kinds.count("member") == 3
-    assert kinds.index("ghead") + 1 == kinds.index("member")
-    assert row(page, "Fun").locator(".name span").inner_text() == "group · 3 members"
+    assert kinds.count("ghead") == 1 and kinds.count("member") == 0
+    assert row(page, "Fun").locator(".name > span").inner_text().startswith("3 members")
+    open_group(page, "Fun")
+    kinds = kinds_of_rows(page)
+    assert kinds.count("member") == 3 and kinds.index("ghead") + 1 == kinds.index("member")
     assert page.locator('.vl-row[data-t="member"]:not([hidden]) .name b').all_inner_texts() == ["Reddit", "Twitch", "YouTube"]
-    # the loose rows carry what Python worked out
+    # the loose rows carry what Python worked out: a rule is its kind's tile and its words, the whole rule as the tooltip
     assert status_of(page, "X") == "Blocked"
-    assert "Temporary" in row(page, "Discord").locator(".bo-chips").inner_text()
-    assert row(page, "Discord").get_by_role("button", name="More options").is_visible()
-    assert row(page, "Discord").locator(".name span").inner_text().startswith("app · discord.exe")
-    # each item says what kind it is (Site / App); a group box has no badge
-    assert row(page, "Discord").locator(".bo-type").inner_text() == "App"
-    assert row(page, "X").locator(".bo-type").inner_text() == "Site"
-    assert row(page, "Fun").locator(".bo-type").is_hidden()
-    assert page.locator('.vl-row[data-t="member"]:not([hidden]) .bo-type').all_inner_texts() == ["Site", "Site", "Site"]
-    # statuses: a member that is blocked says so once
+    discord = row(page, "Discord")
+    assert discord.locator(".bchip .kic.k-temp").count() == 1
+    assert any(t.startswith("Temporary") for t in discord.locator(".bchip").evaluate_all("els => els.map(e => e.title)"))
+    assert discord.get_by_role("button", name="More options").is_visible()
+    assert discord.locator(".name > span").inner_text().startswith("app · discord.exe")
+    assert page.locator(".bo-type").count() == 0                                       # (the line under the name has the kind)
+    # statuses: a member shows its own only when it differs from what most of its group shares
     assert status_of(page, "Twitch").startswith("Blocked (until 17:00")
+    assert status_of(page, "Reddit") == ""
     assert status_of(page, "Fun") == "1 of 3 blocked now"
     # what has no PC backend is not there
-    for text in ("Grey screen", "Mute it", "Island"):
+    for text in ("Gray screen", "Mute it", "Island"):
         assert page.locator(f"text={text}").count() == 0
 
 
@@ -162,10 +174,19 @@ def test_a_group_row_wears_the_groups_icon_and_colour_and_a_loose_row_does_not(s
     open_page(shell, page)
     head = row(page, "Fun").locator(".bo-ic")
     assert head.locator(".bo-tile use").get_attribute("href") == "#i-car"
-    assert "hue-blue" in head.get_attribute("class") and "bo-grp" in head.get_attribute("class")
-    loose = row(page, "Discord").locator(".bo-ic")
-    assert "bo-grp" not in loose.get_attribute("class") and "hue-" not in loose.get_attribute("class")
+    assert "bo-grp" in head.get_attribute("class") and "hue-blue" in head.locator(".aic").get_attribute("class")   # (the tile in its color)
+    assert row(page, "Fun").locator(".name .dot").count() == 0                         # (the tile has the color: no dot by the name)
+    loose = row(page, "Discord")
+    assert "bo-grp" not in loose.locator(".bo-ic").get_attribute("class") and "hue-" not in loose.locator(".bo-ic .aic").get_attribute("class")
 
+
+
+def test_a_members_name_is_as_far_from_its_icon_as_a_loose_items(shell, page, harness):
+    open_page(shell, page)
+    open_group(page, "Fun")
+    page.wait_for_function(f"() => {listed('Reddit')}")
+    gap = "r => r.querySelector('.name b').getBoundingClientRect().left - r.querySelector('.bo-ic .aic').getBoundingClientRect().right"
+    assert row(page, "Reddit").evaluate(gap) == pytest.approx(row(page, "Discord").evaluate(gap), abs=0.5)
 
 
 def test_the_list_is_a_virtual_list(shell, page, harness):
@@ -180,7 +201,7 @@ def test_empty_state(shell, page, harness):
         harness.db.remove_group(group["id"])
     shell(route="blocking")
     page.wait_for_selector('[data-k="empty"]:not([hidden])', timeout=8000)
-    assert "Nothing blocked yet" in page.inner_text('[data-k="empty"]') and "use + Add" in page.inner_text('[data-k="empty"]')
+    assert "Nothing blocked yet" in page.inner_text('[data-k="empty"]') and "Use + Add" in page.inner_text('[data-k="empty"]')
     assert page.is_hidden('[data-k="card"]')
     page.click('[data-k="add2"]')
     page.wait_for_selector('[data-tab="add"][aria-selected="true"]')
@@ -243,7 +264,7 @@ def test_the_sort_menu_remembers_the_choice(shell, page, harness):
 def test_the_filters_and_the_search(shell, page, harness):
     open_page(shell, page)
     page.click('[data-filter="groups"]')
-    assert [n for n, k in zip(names(page), kinds_of_rows(page))] == ["Fun", "Reddit", "Twitch", "YouTube"]
+    assert names(page) == ["Fun"]                                                      # (a group is still 1 row)
     page.click('[data-filter="apps"]')
     assert names(page) == ["Discord", "Steam"]
     page.click('[data-filter="sites"]')
@@ -252,12 +273,12 @@ def test_the_filters_and_the_search(shell, page, harness):
     assert "X" in names(page) and "Steam" not in names(page)
     page.click('[data-filter="all"]')
     page.fill('[data-k="search"]', "twitch")
-    wait_for(page, "document.querySelectorAll('.vl-row:not([hidden])').length === 4")
-    assert names(page) == ["Fun", "Reddit", "Twitch", "YouTube"]                      # a member matches: its whole box shows
+    wait_for(page, "document.querySelectorAll('.vl-row:not([hidden])').length === 2")
+    assert names(page) == ["Fun", "Twitch"]                                            # a member matches: its group opens on it
     page.fill('[data-k="search"]', "zzzz")
     page.wait_for_selector('[data-k="nomatch"]:not([hidden])')
     page.fill('[data-k="search"]', "")
-    wait_for(page, "document.querySelectorAll('.vl-row:not([hidden])').length > 4")
+    wait_for(page, "document.querySelectorAll('.vl-row:not([hidden])').length === 4")
     assert page.is_hidden('[data-k="nomatch"]')
 
 
@@ -274,7 +295,7 @@ def test_remove_is_two_clicks_and_saves_at_once_with_auto_save(shell, page, harn
     btn.click()
     wait_for(page, "!" + listed("Steam"))
     assert "Steam" not in saved_names(harness)
-    assert page.inner_text('[data-k="notice"]') == "✓ Steam removed"                    # (auto-save on: nothing to press)
+    assert page.inner_text('[data-k="notice"]') == "Steam removed"                    # (auto-save on: nothing to press)
     assert page.inner_text('[data-k="title"]') == "Everything blocked (5)"
 
 
@@ -284,7 +305,7 @@ def test_remove_with_auto_save_off_waits_for_save_and_the_save_bar_says_what_cha
     assert page.is_hidden("#sb-discard") and page.is_disabled("#sb-save") and page.inner_text("#sb-save") == "Saved"
     removal(page, "Steam").click()
     wait_for(page, "!" + listed("Steam"))
-    assert page.inner_text('[data-k="notice"]') == "✓ Steam removed - press Save changes to apply"
+    assert page.inner_text('[data-k="notice"]') == "Steam removed. Press Save changes to apply."
     assert saved_names(harness).count("Steam") == 1                                    # not applied yet
     wait_for(page, "document.querySelector('#sb-text').textContent.includes('Removed Steam')")
     assert page.inner_text("#sb-text") == "Unsaved changes · Removed Steam"
@@ -325,7 +346,7 @@ def test_remove_while_locked_opens_the_challenge_and_the_row_stays(shell, page, 
     type_challenge(page)
     wait_for(page, "!" + listed("Steam"))
     assert "Steam" not in saved_names(harness)
-    assert page.inner_text('[data-k="notice"]') == "✓ Steam removed"
+    assert page.inner_text('[data-k="notice"]') == "Steam removed"
 
 
 def _locked_with_a_waiting_removal(shell, page, harness):
@@ -367,11 +388,11 @@ def test_removing_a_group_and_disabling_it(shell, page, harness):
     open_page(shell, page)
     option(page, "Fun", "Disable").click()
     wait_for(page, "document.querySelector('.vl-row[data-t=\"dhead\"]') !== null")
-    assert page.inner_text('[data-k="notice"]') == "✓ Group Fun disabled"
+    assert page.inner_text('[data-k="notice"]') == "Group Fun disabled"
     assert harness.db.list_groups()[0]["disabled"] == 1
     assert page.locator('.vl-row[data-t="drow"] .name b').all_inner_texts()[-1] == "Fun (group)"
-    # members of a disabled group are loose rows with "→ Fun · disabled" on them
-    assert "→ Fun · disabled" in row(page, "Twitch").locator(".bo-chips").inner_text()
+    # members of a disabled group are loose rows with "Fun · disabled" and the group tile
+    assert "Fun · disabled" in row(page, "Twitch").locator(".bo-chips").inner_text()
     # edit it back on from the Disabled list: the Groups tab is asked to open that group
     option(page, "Fun (group)", "Edit").click()
     page.wait_for_selector('[data-tab="groups"][aria-selected="true"]')
@@ -393,7 +414,7 @@ def test_remove_group_is_two_clicks(shell, page, harness):
     page.locator("#menu").get_by_role("menuitem", name="Confirm", exact=True).click()
     wait_for(page, "!" + listed("Spare"))
     assert [g["name"] for g in harness.db.list_groups()] == ["Fun"]
-    assert page.inner_text('[data-k="notice"]') == "✓ Group Spare removed"
+    assert page.inner_text('[data-k="notice"]') == "Group Spare removed"
 
 
 def test_a_reused_row_never_stays_armed(shell, page, harness):
@@ -430,7 +451,8 @@ def test_edit_opens_the_add_tab_and_a_member_click_does_too(shell, page, harness
     page.wait_for_selector('[data-tab="add"][aria-selected="true"]')
     page.click('[data-tab="overview"]')
     page.wait_for_selector('[data-pane="overview"]:not([hidden])')
-    row(page, "Twitch").click()                                                          # a member line
+    open_group(page, "Fun")
+    row(page, "Twitch").locator(".name b").click()                                       # a member line
     page.wait_for_selector('[data-tab="add"][aria-selected="true"]')
 
 
@@ -448,7 +470,7 @@ def test_edit_with_groups_is_a_menu_with_the_groups(shell, page, harness):
 def test_the_add_button_and_help(shell, page, harness):
     open_page(shell, page)
     page.click('[data-k="help"]')
-    assert page.inner_text("#dlg h2") == "How to read this list" and "red while it is blocking" in page.inner_text("#dlg")
+    assert page.inner_text("#dlg h2") == "About this list" and "a red dot marks rules that are blocking now." in page.inner_text("#dlg")
     page.keyboard.press("Escape")
     dialog_closed(page)
     page.click('[data-k="add"]')
@@ -494,9 +516,9 @@ def test_the_entry_points_other_pages_use(shell, page, harness):
     page.evaluate("window.BK.addPrefilled({site: ['Reddit', 'reddit.com']})")
     page.wait_for_selector('[data-tab="add"][aria-selected="true"]')
     page.evaluate("window.BK.confirm('Thing added')")
-    assert page.inner_text('[data-k="notice"]') == "✓ Thing added"                     # (auto-save is on: nothing to press)
+    assert page.inner_text('[data-k="notice"]') == "Thing added"                     # (auto-save is on: nothing to press)
     page.evaluate("window.BK.confirm('Thing added', true)")
-    assert page.inner_text('[data-k="notice"]') == "✓ Thing added"
+    assert page.inner_text('[data-k="notice"]') == "Thing added"
 
 
 def test_confirm_says_to_press_save_when_auto_save_is_off(shell, page, harness):
@@ -504,9 +526,9 @@ def test_confirm_says_to_press_save_when_auto_save_is_off(shell, page, harness):
     open_page(shell, page)
     page.evaluate("async () => { window.BK = await import('/js/pages/blocking.js'); }")
     page.evaluate("window.BK.confirm('Thing added')")
-    assert page.inner_text('[data-k="notice"]') == "✓ Thing added - press Save changes to apply"
+    assert page.inner_text('[data-k="notice"]') == "Thing added. Press Save changes to apply."
     page.evaluate("window.BK.confirm('Thing added', true)")
-    assert page.inner_text('[data-k="notice"]') == "✓ Thing added"
+    assert page.inner_text('[data-k="notice"]') == "Thing added"
 
 
 def test_the_notice_goes_after_five_seconds(shell, page, harness):
@@ -581,6 +603,7 @@ def test_countdowns_tick_without_asking_python(shell, page, harness):
     twitch = next(i for i in harness.db.list_items() if i["display_name"] == "Twitch")
     emergency.unlock(harness.db, [twitch], NOW, tier=emergency.LEGACY_TIER)
     open_page(shell, page)
+    open_group(page, "Fun")
     assert status_of(page, "Twitch") == "Unlocked · 20m left"
     n = harness.rpc_count()
     page.wait_for_timeout(2600)
@@ -588,7 +611,7 @@ def test_countdowns_tick_without_asking_python(shell, page, harness):
     # the text is worked out from the end time on the page's own clock
     page.evaluate("""() => { const b = [...document.querySelectorAll('.vl-row')].find(r => r.querySelector('.name b').textContent === 'Twitch');
       b._row.e.status.until = '2026-10-11T15:50:00'; }""")
-    wait_for(page, "[...document.querySelectorAll('.vl-row')].some(r => r.querySelector('.name b').textContent === 'Twitch' && r.querySelector('.bo-st .chip span').textContent === 'Unlocked · 7m left')", 3000)
+    wait_for(page, "[...document.querySelectorAll('.vl-row')].some(r => r.querySelector('.name b').textContent === 'Twitch' && r.querySelector('.bo-st').title === 'Unlocked · 7m left')", 3000)
 
 
 # ================================================================ the emergency dialog
@@ -622,14 +645,14 @@ def test_unlock_two_clicks_one_use_and_the_success_notice(shell, page, harness):
     btn = page.locator("#dlg .dlg-f .btn-primary")
     assert btn.inner_text() == "Unlock for 5 min"
     btn.click()
-    assert btn.inner_text() == "Confirm - uses 1 of 2"
+    assert btn.inner_text() == "Confirm (uses 1 of 2)"
     btn.click()
     dialog_closed(page)
     wait_for(page, "document.querySelector('[data-k=\"notice\"]').textContent.includes('lifted')")
-    assert page.inner_text('[data-k="notice"]') == "✓ Personal blocks lifted until 15:47"
+    assert page.inner_text('[data-k="notice"]') == "Personal blocks lifted until 15:47"
     unlocks = harness.db.unlocks_since(NOW - timedelta(days=1))
     assert len(unlocks) == 1 and unlocks[0]["all_blocks"] and unlocks[0]["until"] == NOW + timedelta(minutes=5)
-    wait_for(page, "[...document.querySelectorAll('.vl-row')].some(r => r.querySelector('.name b').textContent === 'Twitch' && r.querySelector('.bo-st .chip span').textContent.startsWith('Unlocked'))")
+    wait_for(page, "[...document.querySelectorAll('.vl-row')].some(r => r.querySelector('.name b').textContent === 'X' && r.querySelector('.bo-st').title.startsWith('Unlocked'))")
 
 
 def test_a_kind_with_no_uses_left_cannot_be_picked(shell, page, harness):
@@ -641,7 +664,7 @@ def test_a_kind_with_no_uses_left_cannot_be_picked(shell, page, harness):
     assert page.is_disabled('.em-kind input[value="a"]')
     assert "none left" in page.inner_text(".em-kind")
     assert page.locator("#dlg .dlg-f .btn-primary").count() == 0
-    assert "No emergency unlocks left - next one Mon 12 Oct 00:00" in page.inner_text("#dlg .dlg-f")
+    assert "No emergency unlocks left until Mon 12 Oct 00:00." in page.inner_text("#dlg .dlg-f")
 
 
 # ================================================================ 200 items: virtual list, search, speed
@@ -672,7 +695,7 @@ def test_200_items_are_a_few_dozen_rows_and_search_is_fast(big):
     live = page.evaluate("document.querySelectorAll('#bo-list > .vl-row').length")
     assert live < 45, live                                                           # (a virtual list: not 300 rows)
     total = page.evaluate("document.querySelector('#bo-list').scrollHeight")
-    assert total > 200 * 40
+    assert total > 100 * 40                                                          # (126 rows: each of the 20 groups is one)
     # search: from the key press to the next frame, after the 120 ms debounce
     for text in ("site 17", "group 03", "x"):
         took = page.evaluate("""async (text) => {
@@ -766,10 +789,11 @@ def test_rules_stack_and_fit_the_card_when_the_window_shrinks(shell, page):
 
     page.route("**/rpc/blocking_overview_get", multi_rules)
     open_page(shell, page, width=1280, height=800)
+    open_group(page, "Fun")
     two = row(page, "Steam").locator(".bo-chips")
     four = row(page, "Discord").locator(".bo-chips")
     member = row(page, "Twitch").locator(".bo-chips")
-    assert two.locator(".bchip span").all_inner_texts() == [c["t"] for c in short]
+    assert two.locator(".bchip .bo-w").all_inner_texts() == [c["t"] for c in short]
     assert four.bounding_box()["height"] > two.bounding_box()["height"]
     assert two.evaluate("e => new Set([...e.children].map(c => c.getBoundingClientRect().top)).size") == 2
 
@@ -777,7 +801,7 @@ def test_rules_stack_and_fit_the_card_when_the_window_shrinks(shell, page):
     for width in (1280, 800, 640):
         page.set_viewport_size({"width": width, "height": 800})
         for chips in (four, member):
-            assert chips.locator(".bchip span").all_inner_texts() == [c["t"] for c in many]
+            assert chips.locator(".bchip .bo-w").all_inner_texts() == [c["t"] for c in many]
             assert chips.evaluate("""e => {
                 const right = e.getBoundingClientRect().right;
                 const bottom = e.closest('.bo-row').getBoundingClientRect().bottom;
@@ -799,6 +823,8 @@ def test_rules_stack_and_fit_the_card_when_the_window_shrinks(shell, page):
 @pytest.mark.parametrize("name", ["Discord", "X", "Fun", "Twitch"])
 def test_card_menu_mouse_and_keyboard(shell, page, name):
     open_page(shell, page)
+    if name == "Twitch":
+        open_group(page, "Fun")
     card = row(page, name)
     button = card.get_by_role("button", name="More options")
     assert card.locator(".bo-acts button").count() == 1
@@ -829,12 +855,14 @@ def test_disabled_group_menu_enables_with_the_existing_draft_flow(shell, page, h
     option(page, "Fun (group)", "Enable").click()
     wait_for(page, listed("Fun"))
     assert harness.db.list_groups()[0]["disabled"] == 0
-    assert page.inner_text('[data-k="notice"]') == "✓ Group Fun enabled"
+    assert page.inner_text('[data-k="notice"]') == "Group Fun enabled"
 
 
 @pytest.mark.parametrize("name", ["Discord", "Fun", "Twitch"])
 def test_card_menu_block_now_opens_existing_duration_flow(shell, page, name):
     open_page(shell, page)
+    if name == "Twitch":
+        open_group(page, "Fun")
     option(page, name, "Block now").click()
     page.wait_for_selector("#dlg[open] [data-duration]")
     assert page.locator("#dlg [data-duration] option").all_inner_texts() == ["1 hour", "Rest of today", "Until..."]
@@ -857,11 +885,16 @@ def test_item_menu_disable_and_enable_uses_the_existing_draft_flow(shell, page, 
 def test_item_menu_disable_keeps_the_locked_challenge(shell, page, harness):
     autosave(harness, True)
     lock(harness)
+
+    def steam():
+        return next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"]
+    before = steam()                 # (an item never paused stores NULL: the column has no default)
+    assert not before
     open_page(shell, page)
     option(page, "Steam", "Disable").click()
     page.wait_for_selector("#dlg[open] .ch-phrase")
-    assert next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"] == 0
+    assert steam() == before
     page.keyboard.press("Escape")
     dialog_closed(page)
     settle(page)
-    assert next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"] == 0
+    assert steam() == before

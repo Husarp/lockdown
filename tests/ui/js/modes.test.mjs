@@ -3,10 +3,23 @@ import assert from "node:assert/strict";
 
 // the page modules only touch the DOM in mount() / createEditor(), so their pure helpers import fine in node.
 const { activeSig, modeIcon, normTime, nowView, phaseTitle, startView, untilArg } = await import("../../../src/ui/js/pages/modes.js");
-const { chipsOf, iconOfTarget } = await import("../../../src/ui/js/pages/modes/editor.js");
+const { chipsOf, iconOfTarget, syncWithin } = await import("../../../src/ui/js/pages/modes/editor.js");
 
 const at = (iso) => Date.UTC(...iso.match(/\d+/g).map((n, i) => (i === 1 ? +n - 1 : +n)));
 const NOW = at("2026-10-11T15:42:17");
+
+test("syncWithin: Video and Social are ticked and locked while Distracting is ticked, then get their own tick back", () => {
+  const box = (cat, checked) => ({ dataset: { cat }, checked, disabled: false });
+  const cats = [{ key: "video", within: "distracting" }, { key: "social", within: "distracting" }, { key: "distracting" }];
+  const video = box("video", true), social = box("social", false), dist = box("distracting", true);
+  syncWithin(cats, [video, social, dist]);
+  assert.deepEqual([video.checked, video.disabled, social.checked, social.disabled], [true, true, true, true]);
+  dist.checked = false;
+  syncWithin(cats, [video, social, dist]);
+  assert.deepEqual([video.checked, video.disabled, social.checked, social.disabled], [true, false, false, false]);
+  syncWithin(cats, [video, social, dist]);                                       // (nothing changed: nothing moves)
+  assert.deepEqual([video.checked, social.checked], [true, false]);
+});
 
 test("nowView: nothing on", () => {
   assert.deepEqual(nowView(null, NOW), { name: "No mode", text: "No mode is on.", stop: null, due: NaN });
@@ -15,11 +28,11 @@ test("nowView: nothing on", () => {
 test("nowView: until a time counts down h:mm:ss, then m:ss", () => {
   const a = { id: "work", name: "Work", ends_at: "2026-10-11T17:00:00", locked: false, by_schedule: false, phase: null };
   const v = nowView(a, NOW);
-  assert.equal(v.text, "Until 17:00 - 1:17:43 left");
+  assert.equal(v.text, "Until 17:00 (1:17:43 left)");
   assert.deepEqual(v.stop, { label: "Stop" });
   assert.equal(v.due, at("2026-10-11T17:00:00"));
-  assert.equal(nowView(a, at("2026-10-11T16:30:00")).text, "Until 17:00 - 30:00 left");
-  assert.equal(nowView(a, at("2026-10-11T17:00:05")).text, "Until 17:00 - 0:00 left");        // never negative
+  assert.equal(nowView(a, at("2026-10-11T16:30:00")).text, "Until 17:00 (30:00 left)");
+  assert.equal(nowView(a, at("2026-10-11T17:00:05")).text, "Until 17:00 (0:00 left)");        // never negative
 });
 
 test("nowView: a locked mode says when the lock ends", () => {
@@ -30,10 +43,10 @@ test("nowView: a locked mode says when the lock ends", () => {
 test("nowView: Pomodoro words, round and a phase that is not 'focus'", () => {
   const a = { name: "Focus", ends_at: "2026-10-11T17:52:17", locked: false, by_schedule: false,
     phase: { name: "focus", ends_at: "2026-10-11T16:07:17", round: 1, rounds: 4 } };
-  assert.equal(nowView(a, NOW).text, "Focus - 25:00 left (round 1 of 4)");
+  assert.equal(nowView(a, NOW).text, "Focus: 25:00 left (round 1 of 4)");
   assert.equal(nowView(a, NOW).due, at("2026-10-11T16:07:17"));
   const lb = { ...a, phase: { name: "long break", ends_at: "2026-10-11T17:52:17", round: 4, rounds: 4 } };
-  assert.equal(nowView(lb, at("2026-10-11T17:50:00")).text, "Long break - 2:17 left (round 4 of 4)");
+  assert.equal(nowView(lb, at("2026-10-11T17:50:00")).text, "Long break: 2:17 left (round 4 of 4)");
 });
 
 test("nowView: a mode on by its schedule has no Stop and says until when", () => {

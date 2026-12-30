@@ -19,26 +19,26 @@ import { csec, csecNote, days as dayChips, esc, field, fmt, helpBtn, helpText, i
 export const freshMs = 5000;
 export const events = ["status"];
 
-// What the "What needs the challenge" card lists (the old window's words).
+// The lines of the "Actions that need the challenge" card (the old window's words).
 export const PROTECTS = [
   "Removing a blocked site / app / group, or taking sites or members out of it",
   "Weaker rules: higher or no limits, other blocked hours, a shorter temporary block, gentler app blocking",
   "Switching a protection list off, or allowing a site it blocks",
   "Turning SafeSearch or the blocked-words check off, removing your words, adding exceptions",
   "Emergency unlock: turning it on, a new kind, more uses, longer, a shorter period",
-  "Pausing your blocks (Pause my blocks) - resuming early is always free",
-  "Closing the tray icon and window (tray Exit - blocking keeps running)",
+  "Pausing your blocks (resuming early is always free)",
+  "Closing the tray icon and window with tray Exit (blocking is still on)",
   "Weakening Anti-Bypass itself (these settings)",
 ];
 const KEEPING = [
-  "Tray Exit only closes the icon and the window - blocking, word filters and reminders keep running. If Lockdown is killed (e.g. in Task Manager) it comes back within a minute.",
+  "Tray Exit closes only the icon and the window. Blocking, word filters and reminders still run. Lockdown starts again within a minute after a kill in Task Manager.",
   "The service comes back within a minute if it's stopped.",
   "Changing the Windows clock does nothing; a new time zone counts only after 24 hours.",
-  "Uninstalling Lockdown asks for the challenge too - without your own password and authenticator steps - and keeps your settings for the next install.",
+  "Uninstalling Lockdown needs the challenge, without the password and authenticator steps. Your settings are saved for the next install.",
 ];
 const HELP = {
-  own: "Set a phrase only you know (e.g. a long sentence). You still type it exactly each time - no pasting. With the 3×3 grid it's split into words by the spaces. While it's switched on, the length and the numbers & capitals option don't apply; switched off, it stays saved and a random phrase is asked. Switching it on needs the challenge (a phrase you know is easier than a fresh random one).",
-  wait: "Off, or a time like 10, 1h or 1h30. Passing the challenge starts the wait instead of unlocking at once, and you come back when it ends - an easy phrase plus a long wait stops more than a hard phrase does. The wait is kept in the database, so closing Lockdown or restarting the PC doesn't skip it.",
+  own: "A phrase only you know, for example a long sentence. You type the exact phrase in the challenge, without pasting. The 3×3 grid splits the phrase into words at the spaces. The length and the numbers & capitals option apply only to random phrases. While this is off, your phrase is saved and the challenge uses a random phrase. Turning this on needs the challenge.",
+  wait: "Off, or a time like 10, 1h or 1h30. Passing the challenge starts the wait, and unlocking is possible after the wait. An easy phrase with a long wait stops more than a hard phrase alone. The wait is saved in the database. Closing Lockdown or restarting the PC does not shorten the wait.",
 };
 const REASK_MS = 2000;                    // a countdown that ended but the new state still says the same: ask again after this
 
@@ -59,11 +59,11 @@ export function bannerView(b, nowIso, leftSec) {
       return { tone: "k-block", icon: "lock", title: "Closed right now", lock: false, unlock: false, bar: null,
         text: `Changes like this are only possible ${b.hours}.${b.next_open ? ` Next chance: ${whenText(b.next_open, nowIso)}.` : ""}` };
     case "unlocked":
-      return { tone: "k-ok", icon: "unlock", title: `Unlocked for ${countdownText(left)} - loosening changes are allowed`, lock: true, unlock: false,
+      return { tone: "k-ok", icon: "unlock", title: `Unlocked for ${countdownText(left)}`, lock: true, unlock: false,
         text: "Changes that loosen your blocks are allowed until the timer runs out.",
         bar: b.total_sec ? Math.max(0, Math.min(1, left / b.total_sec)) : 0 };
     case "waiting":
-      return { tone: "k-limit", icon: "hourglass", title: `Passed - unlocks in ${countdownText(left)} (at ${clockOf(b.ends_at)})`, lock: false, unlock: false,
+      return { tone: "k-limit", icon: "hourglass", title: `Unlocks in ${countdownText(left)} (at ${clockOf(b.ends_at)})`, lock: false, unlock: false,
         text: "The unlock opens when the wait ends.",
         bar: b.total_sec ? Math.max(0, Math.min(1, 1 - left / b.total_sec)) : 0 };
     case "locked":
@@ -73,14 +73,14 @@ export function bannerView(b, nowIso, leftSec) {
         text: `${b.summary}${b.ends_at ? ` · until ${clockOf(b.ends_at)}` : ""}` };
     default:
       return { tone: "k-grey", icon: "shield", title: "Anti-Bypass is off", lock: false, unlock: false, bar: null,
-        text: "Turn on a challenge below - then anything that loosens a block will need it first." };
+        text: "Turn on a challenge below. Loosening a block then needs the challenge." };
   }
 }
 
 /** The pause card's one-line state; leftMin = whole minutes left (rounded up). */
 export function pauseNote(p, leftMin) {
   if (!p.running) return "Your blocks are on.";
-  return `Your blocks are paused until ${clockOf(p.until)}${leftMin > 0 ? ` (${fmt(leftMin)} left)` : ""}${p.silent ? " - notifications are silenced." : "."}`;
+  return `Your blocks are paused until ${clockOf(p.until)}${leftMin > 0 ? ` (${fmt(leftMin)} left)` : ""}${p.silent ? ". Notifications are silenced." : "."}`;
 }
 
 /** The status the shell and the pushes carry, boiled down to what this page shows (to tell "something changed"). */
@@ -94,13 +94,11 @@ const sigOfPage = (d) => statusSig({ antibypass: { status: d.status, unlocked_un
 // ---------------------------------------------------------------- the page
 
 const STYLE = `<style>
-.ab .ab-banner { align-items: center; flex-wrap: wrap; border: 1px solid var(--k); }
+.ab .ab-banner { align-items: center; flex-wrap: wrap; }
 .ab .ab-bt { flex: 1 1 calc(240px * var(--s)); min-width: 0; display: grid; gap: 2px; }
 .ab .ab-banner > .ic { margin-top: 0; }
 .ab .ab-bar { flex: 1 1 100%; }
-.ab .btn-red { border-color: var(--k-block); color: var(--k-block); }
-.ab .btn-red:hover { background: var(--k-block-soft); }
-.ab .ab-err { margin: 0; padding: var(--sp-2) var(--sp-5) var(--sp-3); color: var(--k-block); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ab .ab-err { margin: 0; padding: var(--sp-2) var(--sp-5) var(--sp-3); color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .ab .ab-err:empty { display: none; }
 .ab .ab-dim .field-c { opacity: .55; }
 .ab .ab-wins { display: grid; gap: var(--sp-2); align-items: start; }
@@ -108,13 +106,13 @@ const STYLE = `<style>
 .ab .ab-steps { margin: var(--sp-1) var(--sp-5) 0; border: 1px solid var(--line); border-radius: var(--r-md); }
 .ab .ab-savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-5) var(--sp-1); }
 .ab .ab-why { flex: 1 1 calc(180px * var(--s)); min-width: 0; margin: 0; color: var(--text-3); font-size: var(--fs-sm); }
-.ab .ab-why.loose { color: var(--on-brand-soft); }
+.ab .ab-why.loose { color: var(--text); }
 .ab [data-k="px"][hidden] { display: none; }
 .ab .ab-ownrow .field-c { flex: 1 1 calc(300px * var(--s)); flex-wrap: nowrap; }
 .ab .ab-own { flex: 1 1 auto; min-width: 0; width: calc(120px * var(--s)); }
 .ab .ab-box { width: calc(88px * var(--s)); text-align: center; }
 .ab .ab-note { margin: 0; font-weight: var(--fw-semibold); }
-.ab .ab-note.ok { color: var(--ok); }
+.ab .ab-note.ok { color: var(--text); }
 .ab .ab-pause { display: grid; gap: var(--sp-3); }
 .ab .ab-line { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-3); font-weight: var(--fw-semibold); }
 .ab .ab-flash { animation: ab-flash 1.4s var(--ease); }
@@ -150,11 +148,11 @@ export function mount(el_, pg) {
   page = pg;
   root.innerHTML = `${STYLE}<div class="page ab">
     <div class="page-h"><div class="grow"><h1>Anti-Bypass</h1><p class="sub">Tightening a rule is instant. Loosening one asks for the challenge first.</p></div>
-      <button class="btn" type="button" data-act="try" title="Opens the challenge as it would meet you - there is nothing to change. A practice run: passing it unlocks nothing.">${ic("keyboard")}Try the challenge</button></div>
+      <button class="btn" type="button" data-act="try" title="Practice run of the challenge with no unlock and no changes">${ic("keyboard")}Try the challenge</button></div>
     <section class="notice ab-banner k-grey" data-k="banner" role="status">${ic("shield")}
       <div class="ab-bt"><b data-k="b-title"></b><span class="muted small" data-k="b-text"></span></div>
       <button class="btn btn-sm" type="button" data-act="lock" hidden>${ic("lock")}Lock now</button>
-      <button class="btn btn-sm btn-red" type="button" data-act="unlock" hidden>${ic("unlock")}Unlock to edit</button>
+      <button class="btn btn-sm btn-primary" type="button" data-act="unlock" hidden>${ic("unlock")}Unlock to edit</button>
       <div class="meter ab-bar" data-k="b-meter" hidden><i data-k="b-bar" style="width:0%"></i></div></section>
     <div class="grid-2"><div class="stack">${challengeCard()}${alwaysCard()}</div>
       <div class="stack">${supervisedSection()}${pauseCard()}${offCard()}${protectsCard()}${keepingCard()}</div></div></div>`;
@@ -168,16 +166,16 @@ function challengeCard() {
   const k = "k-brand";
   return `<section class="card card-x" data-card="challenges"><header class="card-h">${kic("k-brand", "keyboard")}<h3>Challenges</h3></header>
     <div class="card-b">
-      ${field("Ask a challenge", "Before anything that loosens a block - the steps below, one after another.", sw(false, 'data-k="phrase" aria-label="Ask a challenge"'), "lead")}
+      ${field("Ask a challenge", "Loosening a block needs the steps below, in order.", sw(false, 'data-k="phrase" aria-label="Ask a challenge"'), "lead")}
       ${field("Protect the challenge", "Changing the challenge requires completing it or getting supervisor approval for that specific change.", sw(false, 'data-k="challenge_only" aria-label="Protect the challenge"'))}
-      ${csec(k, "layers", "Steps - done top to bottom", `
+      ${csec(k, "layers", "Steps (top to bottom)", `
         <div class="ab-steps" data-k="steps"></div>
         <div class="ab-savebar"><p class="ab-why" data-k="steps-why" role="status"></p>
           <button class="btn" type="button" data-act="undo-steps" data-k="undo-steps" disabled>Undo</button>
           <button class="btn" type="button" data-act="save-steps" data-k="save-steps" disabled>Save steps</button></div>`)}
       ${csec(k, "type", "Typed phrase", `
-        ${field("Numbers & CAPITALS", "Adds digits and capital letters to a random phrase - harder to type quickly.", sw(false, 'data-k="complex" aria-label="Numbers and capitals"'), "ab-cx")}
-        ${field("3×3 grid", "One word at a time into a random box of a 3×3 grid - you click the box first.", sw(false, 'data-k="grid" aria-label="3 by 3 grid"'))}
+        ${field("Numbers & CAPITALS", "Adds digits and capital letters to random phrases.", sw(false, 'data-k="complex" aria-label="Numbers and capitals"'), "ab-cx")}
+        ${field("3×3 grid", "Words are typed 1 at a time, into random boxes of a 3×3 grid.", sw(false, 'data-k="grid" aria-label="3 by 3 grid"'))}
         ${field("Use my own phrase", "Instead of a random one. Switched off, it stays saved.", sw(false, 'data-k="own" aria-label="Use my own phrase"'))}
         ${field("Your own phrase", "Asked while the switch above is on.",
           `<input class="input ab-own" data-k="custom" maxlength="2000" placeholder="a phrase only you know" autocomplete="off" spellcheck="false" aria-label="Your own phrase">` +
@@ -200,14 +198,14 @@ function challengeCard() {
 }
 
 function pauseCard() {
-  return `<section class="card" data-card="pause"><header class="card-h">${kic("k-grey", "pause")}<h3>Pause my blocks</h3></header>
+  return `<section class="card" data-card="pause"><header class="card-h">${kic("k-grey", "pause")}<h3>Pause blocks</h3></header>
     <div class="card-b ab-pause">
       <p class="ab-note" data-k="p-note"></p>
       <div class="stack-sm" data-k="p-form"><div data-k="p-seg"></div>
         <label class="check"><input type="checkbox" data-k="p-silent"><span>Silence all notifications (warnings, reminders, bedtime and break alerts, pop-ups)</span></label></div>
-      <div class="hstack"><button class="btn btn-primary" type="button" data-act="pause" data-k="p-start">${ic("pause")}Pause my blocks</button>
+      <div class="hstack"><button class="btn btn-primary" type="button" data-act="pause" data-k="p-start">${ic("pause")}Pause blocks</button>
         <button class="btn btn-primary" type="button" data-act="resume" data-k="p-resume" hidden>${ic("play")}Resume blocking</button></div>
-      <p class="small muted">Unblocks every site and app on your list for a while - hours, time limits, opening limits, modes, temporary and permanent blocks. The protection lists, blocked words and SafeSearch keep working. Your time, allowances and openings stay available while paused. The pause ends by itself. When Anti-Bypass is locked, you can pass the challenge, use a supervisor code, or request approval. Resuming early is free. No emergency unlock is used.</p>
+      <p class="small muted">Unblocks your whole list for a while: hours, time limits, opening limits, modes, temporary and permanent blocks. Protection lists, blocked words and SafeSearch are still on. A pause uses no time limit, allowance, opening or emergency unlock. The pause ends automatically, and resuming early is free. While Anti-Bypass is locked, a pause needs the challenge, a supervisor code or an approved request.</p>
     </div></section>`;
 }
 
@@ -215,7 +213,7 @@ function offCard() {
   return `<section class="card" data-card="off"><header class="card-h">${kic("k-block", "power")}<h3>Turn Lockdown off</h3></header>
     <div class="card-b" style="padding:0">
       ${field('<span data-k="o-title">Lockdown is on and enforcing your rules.</span>',
-        "Off means off: no site or app blocking, no time limits, no protection lists, no bedtime, breaks or reminders - as if Lockdown weren't installed. It stays off until you turn it back on. Turning it off needs the challenge; turning it back on never does.",
+        "Off means no site or app blocking, no time limits, no protection lists, no bedtime, breaks or reminders. Lockdown is off until you turn blocking back on. Turning Lockdown off needs the challenge. Turning Lockdown back on is always free.",
         sw(true, 'data-k="lockdown" aria-label="Lockdown is on"'))}
     </div></section>`;
 }
@@ -234,9 +232,9 @@ function alwaysCard() {
 }
 
 function protectsCard() {
-  return `<section class="card"><header class="card-h">${kic("k-block", "ban")}<h3>What needs the challenge</h3></header>
+  return `<section class="card"><header class="card-h">${kic("k-block", "ban")}<h3>Actions that need the challenge</h3></header>
     <div class="card-b stack-sm"><ul class="ab-list small">${PROTECTS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
-      <p class="ab-foot">Making blocks stricter is always instant. Emergency unlocks have their own limit. Changing when limits reset never shortens a limit day. Stopping a locked mode always needs the phrase, even with no challenge turned on here.</p></div></section>`;
+      <p class="ab-foot">Making blocks stricter is always instant. Emergency unlocks have a separate limit. Changing the limit reset time never shortens a limit day. Stopping a locked mode always needs the phrase, even with no challenge turned on here.</p></div></section>`;
 }
 
 // ---------------------------------------------------------------- loading and painting
@@ -341,10 +339,10 @@ function paintStepsBar() {
   const looser = c.phrase ? stepsLooser(c.steps, now, d.challenge) : [];
   const why = q("steps-why");
   why.classList.toggle("loose", looser.length > 0);
-  setText(why, !changed ? "No changes." : looser.length ? `Looser: ${looser.join("; ")}.` : c.phrase ? "Only harder or moved - free." : "Saved for when the challenge is on.");
+  setText(why, !changed ? "No changes." : looser.length ? `Looser: ${looser.join("; ")}.` : c.phrase ? "Only harder or moved. Saving is free." : "Saved for when the challenge is on.");
   const save = q("save-steps");
   save.disabled = !changed;
-  setText(save, looser.length ? "Save - asks the challenge" : "Save steps");
+  setText(save, looser.length ? "Save (needs the challenge)" : "Save steps");
   save.classList.toggle("btn-primary", changed);
   q("undo-steps").disabled = !changed;
   q("px").hidden = !steps.hasPhrase();
@@ -381,8 +379,8 @@ function paintPauseLeft() {
 function paintOff() {
   const off = d.lockdown.off;
   setSwitch(q("lockdown"), !off);
-  q("o-title").style.color = off ? "var(--k-block)" : "var(--ok)";
-  setText(q("o-title"), off ? `Lockdown is OFF - nothing has been enforced since ${d.lockdown.since}.` : "Lockdown is on and enforcing your rules.");
+  q("o-title").classList.toggle("t-bad", off); q("o-title").classList.toggle("t-ok", !off);
+  setText(q("o-title"), off ? `Lockdown is OFF. Nothing has been enforced since ${d.lockdown.since}.` : "Lockdown is on and enforcing your rules.");
 }
 
 // ---------------------------------------------------------------- the clock
@@ -486,7 +484,7 @@ async function save(patch_, confirmed = false) {
 function confirmChange(line) {
   const h = openDialog({
     key: "ab-confirm", title: "Change the Anti-Bypass challenge?",
-    body: `<p>This is what you'll need to loosen a block from now on. Make sure you can actually do it - if you can't, you won't be able to unlock anything.</p><p class="ab-line">${esc(line)}</p>`,
+    body: `<p>Loosening a block needs these steps from now on. Make sure you can pass all of the steps. Unlocking is impossible without them.</p><p class="ab-line">${esc(line)}</p>`,
     buttons: [{ label: "Cancel", value: false }, { label: "Change it", kind: "primary", value: true }],
   });
   return h ? h.done.then((v) => v === true) : Promise.resolve(false);

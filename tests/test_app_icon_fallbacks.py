@@ -7,10 +7,20 @@ that can't be made (or needed a fallback) is in the log once per run.
 Nothing here needs Windows: the ways are fakes, the package folders are made in tmp_path. What only a Windows machine
 proves: SHDefExtractIcon / ExtractIconEx / SHGetFileInfo / DrawIconEx on real programs, and real package manifests."""
 import io
+from types import SimpleNamespace
 
+import pytest
 from PIL import Image
 
 from resident import icons
+
+
+@pytest.fixture(autouse=True)
+def _off_windows(monkeypatch):
+    """icons.py runs as off Windows on any PC: no real extractor, App Paths, PATH or Windows folder of this PC (it reads
+    only sys.platform)."""
+    monkeypatch.setattr(icons, "sys", SimpleNamespace(platform="linux"))
+
 
 PNG = b"\x89PNG\r\n\x1a\nfake-icon"
 

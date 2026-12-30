@@ -74,7 +74,7 @@ def update_state(ctx):
 
 @core.read
 def update_notes(ctx, version):
-    """The changelog lines of the waiting release (the dialog's "What's new"); [] if there are none to show."""
+    """The changelog lines of the waiting release (the dialog's "Release notes"); [] if there are none to show."""
     if not isinstance(version, str):
         raise ApiError("Bad request: text expected.")
     return {"version": version, "items": _flow(ctx).notes(version)}

@@ -88,7 +88,7 @@ def test_preview_ignores_database_ids(setup_db):
         mode["items"] = [item_ids[str(i)] for i in mode["items"]]
         mode["groups"] = [group_ids.get(i, i) for i in mode["groups"]]
     data["settings"][modes.LIST_KEY] = json.dumps(saved_modes)
-    assert backup.diff(setup_db, data) == ["No differences - it matches your current setup."]
+    assert backup.diff(setup_db, data) == ["No differences to your current setup."]
 
 
 def test_preview_detects_changed_mode_targets_with_identical_setting_text(setup_db):
@@ -134,4 +134,4 @@ def test_backup_round_trip_keeps_preview_identical(setup_db):
     setup_db.set_setting("emergency.tiers", "")
     data = json.loads(json.dumps(backup.export(setup_db)))
     backup.restore(setup_db, data)
-    assert backup.diff(setup_db, data) == ["No differences - it matches your current setup."]
+    assert backup.diff(setup_db, data) == ["No differences to your current setup."]

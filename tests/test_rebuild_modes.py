@@ -153,7 +153,7 @@ def test_the_page_shows_a_running_mode_in_the_status_words(ctx, api):
 def test_a_scheduled_mode_shows_its_lines(ctx, api):
     schedule_mode(ctx, "study")
     study = {m["id"]: m for m in data(api.modes_get())["modes"]}["study"]
-    assert study["auto_text"] == "Automatically: Monday–Friday 09:00-17:00"
+    assert study["auto_text"] == "Automatically: Monday to Friday 09:00 to 17:00"
     assert study["windows"] == WEEKDAYS
 
 
@@ -234,7 +234,7 @@ def test_stop_locked_cancelled_changes_nothing(ctx, api):
     ticket = data(api.mode_stop())["ticket"]
     api.challenge_cancel(ticket)
     assert active(ctx)["locked"] is True
-    assert "cancelled" in refused(api.challenge_submit(ticket, "x"))
+    assert "canceled" in refused(api.challenge_submit(ticket, "x"))
 
 
 def test_stop_cannot_end_a_scheduled_mode(ctx, api):

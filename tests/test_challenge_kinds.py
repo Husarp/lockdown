@@ -885,7 +885,7 @@ def test_a_wrong_answer_gives_a_new_puzzle_and_keeps_what_is_done(env):
 def test_too_fast_and_junk_are_wrong_answers_not_errors(env):
     change, ticket, shown = open_it(env)
     got = env.guard.submit(ticket, solve(shown["run"]))                # (answered at once)
-    assert got["ok"] is True and got["data"]["wrong"] is True and "Too fast" in got["data"]["message"]
+    assert got["ok"] is True and got["data"]["wrong"] is True and "That was too fast" in got["data"]["message"]
     shown = got["data"]["next"]
     human(env)
     for junk in (None, [], {"a": 1}, "abc", "", [1, 2], 3.5, True):
@@ -947,10 +947,10 @@ def test_a_phrase_step_keeps_todays_replies(env):
     change, ticket, shown = open_it(env)
     assert shown["mode"] == "phrase" and shown["length"] == len(shown["phrase"]) and shown["run"]["kind"] == PHRASE
     human(env, 0.0)
-    assert env.guard.submit(ticket, shown["phrase"])["error"] == "Too fast - type it yourself."
+    assert env.guard.submit(ticket, shown["phrase"])["error"] == "That was too fast. Type the text by hand."
     human(env)
     got = env.guard.submit(ticket, shown["phrase"][:-1] + "!")
-    assert got["ok"] is False and got["error"] == "That doesn't match - try again."
+    assert got["ok"] is False and got["error"] == "That doesn't match. Try again."
     assert env.guard.submit(ticket, shown["phrase"])["data"]["passed"] is True and change.ran == 1
 
 
@@ -1189,7 +1189,7 @@ def test_the_app_log_names_the_new_sleep_settings():
     base = {**reminders.DEFAULT_SLEEP, "tiers": [{"from": "22:00", "every_sec": 60}]}
     turned_on = {**base, "challenge": True}
     assert applog_changes.describe_setting("reminders.sleep", json.dumps(base), json.dumps(turned_on)) == [
-        ("change", "Reminder - bedtime: challenge before Dismiss turned on")]
+        ("change", "Reminder for bedtime: challenge before Dismiss turned on")]
     lists = {**turned_on, "challenge_steps": [step(MATH, 2, 3, "g")], "challenge_grid": True,
              "tiers": [{"from": "22:00", "every_sec": 60, "challenge_steps": [step(SORT, 1, 2, "o")]}]}
     text = applog_changes.describe_setting("reminders.sleep", json.dumps(turned_on), json.dumps(lists))[0][1]
@@ -1197,4 +1197,4 @@ def test_the_app_log_names_the_new_sleep_settings():
     assert "challenge steps from 22:00: the general list → Sorting Medium x2" in text
     assert "challenge word grid turned on" in text
     assert applog_changes.describe_setting("reminders.sleep", json.dumps(base), json.dumps({**base, "dismiss_wait": 5})) == [
-        ("change", "Reminder - bedtime: Dismiss waits (s) 0 → 5")]
+        ("change", "Reminder for bedtime: Dismiss waits (s) 0 → 5")]

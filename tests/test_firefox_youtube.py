@@ -196,7 +196,7 @@ def test_autoplay_in_full_screen_still_counts_as_youtube(firefox):
 
 
 def test_a_full_screen_firefox_evening_is_counted_blocked_and_closed(tmp_path, monkeypatch, firefox):
-    """Adam's setup (group blocks 21:00-05:00 with 15 minutes allowed, 2 h a day; YouTube 1 h a day), a
+    """Adam's setup (group blocks 21:00 to 05:00 with 15 minutes allowed, 2 h a day; YouTube 1 h a day), a
     playlist in full screen in Firefox from 21:00 - its address bar never readable, a new video every 4 minutes.
     It used to count nothing (no address ever read): no block at all, and nothing for the tab check to see.
     (The group sends its sites back here: one that is only "can't load" is left to the network - 0.84.11,

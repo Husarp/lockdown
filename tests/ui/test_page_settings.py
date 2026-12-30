@@ -20,7 +20,7 @@ from webapi import screentime, settings as api_settings
 def open_page(shell, page, **kw):
     shell(route="settings", **kw)
     page.wait_for_selector('[data-card="emergency"] .set-kind', timeout=8000)
-    page.wait_for_function("document.querySelectorAll('[data-k=swatches] button').length === 9")
+    page.wait_for_function("document.querySelectorAll('[data-k=swatches] button').length === 8 && !!document.querySelector('.set-custom')")
     return page
 
 
@@ -99,12 +99,13 @@ def kind_ui(page):
 def test_the_page_shows_every_part(shell, page, harness):
     open_page(shell, page)
     heads = page.eval_on_selector_all(".set .card-h h3", "els => els.map(e => e.textContent)")
-    assert heads == ["Appearance", "When limits reset", "Categories", "Emergency unlock", "Backup & export", "App log"]
+    assert heads == ["Appearance", "Limit reset time", "Categories", "Block behavior", "Search", "Emergency unlock",
+                     "Backup & export", "App log"]
     text = page.inner_text(".set")
-    for label in ("Theme", "Accent colour", "Interface size", "Daily goal", "Reduce motion", "Download icons for my sites",
+    for label in ("Theme", "Accent color", "Interface size", "Daily goal", "Reduce motion", "Download icons for my sites",
                   "Reset at", "ends ",
                   "Manage categories", "Allow emergency unlocks", "Add another kind", "Export…", "Import…",
-                  "Screen time (CSV)…", "Applies at once - no restart"):
+                  "Screen time (CSV)…", "Applies without a restart"):
         assert label in text, label
     assert page.locator('[data-seg="theme"] button').all_inner_texts() == ["Dark", "AMOLED", "Light", "System"]
     assert page.locator("[data-k=swatches] [data-color]").count() == 8
@@ -116,8 +117,32 @@ def test_the_page_shows_every_part(shell, page, harness):
     assert re.fullmatch(r"\d of 3 left this week · resets \w{3} \d+ \w{3} \d\d:\d\d", page.inner_text(".set-meter"))
     assert page.locator(".set-meter .uses i").count() == 3
     used = page.inner_text('[data-k="k-used"]')                 # (the harness has used this week once: when, from Python)
-    assert re.fullmatch(r"Used( \w{3} \d+ \w{3} \d\d:\d\d–\d\d:\d\d,?)+", used)
+    assert re.fullmatch(r"Used( \w{3} \d+ \w{3} \d\d:\d\d to \d\d:\d\d,?)+", used)
     assert page.locator('[data-k="lock"]').is_hidden()
+
+
+def test_the_search_card_shows_every_cap_as_0_and_saves_a_cap_with_no_challenge(shell, page, harness):
+    lock(harness)
+    open_page(shell, page)
+    card = '[data-card="search"]'
+    page.wait_for_selector(f'{card} [data-k="search-apps"]')
+    boxes = page.locator(f'{card} input[data-k^="search-"]')
+    assert boxes.count() == 5 and [boxes.nth(i).input_value() for i in range(5)] == ["0"] * 5
+    text = page.inner_text(card)
+    for label in ("Search box suggestions", "Pick lists", "Group members: your items and apps", "Group members: built-in sites",
+                  "App browser", "0 shows all matches"):
+        assert label in text, label
+    page.fill(f'{card} [data-k="search-suggest"]', "8")
+    page.press(f'{card} [data-k="search-suggest"]', "Tab")
+    assert eventually(lambda: json.loads(saved(harness, "search.limits") or "{}").get("suggest") == 8)
+    assert not page.is_visible("#dlg[open]")                        # (no challenge although Anti-Bypass is locked)
+    page.fill(f'{card} [data-k="search-apps"]', "abc")
+    page.press(f'{card} [data-k="search-apps"]', "Tab")
+    page.wait_for_selector("#toast:not([hidden])")
+    assert "App browser must be a whole number from 0 to 100000." in page.inner_text("#toast")
+    wait_for(page, """document.querySelector('[data-k="search-apps"]').value === '0'""")
+    assert json.loads(saved(harness, "search.limits")) == {"suggest": 8, "list": 0, "member_items": 0, "member_sites": 0,
+                                                           "apps": 0}
 
 
 def test_the_mocks_invented_settings_are_left_out(shell, page, harness):
@@ -151,11 +176,34 @@ def test_a_custom_accent_gets_the_ring(shell, page, harness):
       i.dispatchEvent(new Event('change', {bubbles: true})); }""")
     wait_for(page, "getComputedStyle(document.documentElement).getPropertyValue('--brand').trim().toUpperCase() === '#10AA77'")
     assert eventually(lambda: saved(harness, "ui.accent") == "#10AA77")
-    custom = page.locator(".set-custom")
-    assert custom.get_attribute("aria-pressed") == "true" and "has" in custom.get_attribute("class")
+    wait_for(page, "document.querySelector('.set-custom').getAttribute('aria-pressed') === 'true'")
+    assert page.input_value('[data-k="accent-hex"]') == "#10AA77"                  # (the hex box shows it as text)
     assert page.locator("[data-color][aria-pressed=true]").count() == 0
     page.click('[data-color="#DB5126"]')
     wait_for(page, "document.querySelector('.set-custom').getAttribute('aria-pressed') === 'false'")
+
+
+def test_custom_is_a_labelled_color_picker_next_to_the_swatches(shell, page, harness):
+    open_page(shell, page)
+    custom = page.locator(".set-custom")
+    assert custom.inner_text().strip() == "Custom" and custom.locator("use").get_attribute("href") == "#i-palette"
+    assert custom.locator('input[type="color"]').count() == 1
+
+
+def test_the_hex_box_applies_a_typed_color_and_refuses_one_that_is_not(shell, page, harness):
+    open_page(shell, page)
+    box = '[data-k="accent-hex"]'
+    assert page.input_value(box) == "#DB5126"                                      # (the default accent)
+    page.fill(box, "7c4ddb")
+    page.press(box, "Enter")
+    wait_for(page, "getComputedStyle(document.documentElement).getPropertyValue('--brand').trim().toUpperCase() === '#7C4DDB'")
+    assert eventually(lambda: saved(harness, "ui.accent") == "#7C4DDB")
+    wait_for(page, "document.querySelector('[data-color=\"#7C4DDB\"]').getAttribute('aria-pressed') === 'true'")   # (Purple is a preset)
+    assert page.input_value(box) == "#7C4DDB"
+    page.fill(box, "#12ZZ34")
+    page.press(box, "Enter")
+    assert page.inner_text('[data-k="accent-err"]') == "Type a color as 6 hex digits, like #2F6FEB."
+    assert page.input_value(box) == "#7C4DDB" and saved(harness, "ui.accent") == "#7C4DDB"
 
 
 def test_interface_size_applies_live_and_scales_the_page(shell, page, harness):
@@ -347,10 +395,11 @@ def test_cancelling_the_challenge_leaves_the_reset_and_the_box_snaps_back(shell,
 
 # ================================================================ categories
 
-def test_categories_are_chips_and_manage_opens_the_editor(shell, page, harness):
+def test_categories_are_listed_with_their_meaning_and_manage_opens_the_editor(shell, page, harness):
     open_page(shell, page)
-    names = page.eval_on_selector_all(".set-cat span", "els => els.map(e => e.textContent)")
-    assert names[:2] == ["Productive", "Neutral"]
+    names = page.eval_on_selector_all(".set-cat b", "els => els.map(e => e.textContent)")
+    assert names[:6] == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting"]
+    assert page.inner_text('.set-cat[data-key="video"] span').startswith("Streaming and video sites.")
     page.click('[data-act="cats"]')
     page.wait_for_selector("#dlg[open]")
     assert "categor" in page.inner_text("#dlg h2").lower()
@@ -362,7 +411,8 @@ def test_the_chips_follow_a_change_made_elsewhere(shell, page, harness):
     open_page(shell, page)
     harness.db.set_setting("stats.categories", json.dumps({"custom": [{"key": "c_kids", "name": "Kids", "color": "#8E6CEF"}]}))
     page.evaluate("window.dispatchEvent(new CustomEvent('ld:categories-changed'))")
-    wait_for(page, "[...document.querySelectorAll('.set-cat span')].some(e => e.textContent === 'Kids')")
+    wait_for(page, "[...document.querySelectorAll('.set-cat b')].some(e => e.textContent === 'Kids')")
+    assert page.locator('.set-cat[data-key="c_kids"] span').count() == 0             # (your own category has no meaning line)
 
 
 # ================================================================ emergency unlock
