@@ -7,6 +7,7 @@ shortcut IconLocation, the real uninstall list and Steam's real files."""
 import io
 import json
 
+import pytest
 from PIL import Image
 
 from monitor import applist, steam
@@ -132,6 +133,12 @@ def test_icons_that_failed_before_the_catalog_loaded_are_tried_again(tmp_path):
 
 
 # ================================================================ the catalog keeps the places
+
+@pytest.fixture(autouse=True)
+def _no_open_windows(monkeypatch):
+    """A catalog made without running_now adds this PC's open windows (catalog._running_windows): none in a test."""
+    monkeypatch.setattr(cat, "_running_windows", lambda: {})
+
 
 def test_the_catalog_keeps_icon_places_and_answers_them(tmp_path):
     apps = [{"name": "A", "exe": "a.exe", "path": "C:\\a.exe", "steam": False, "icons": ["C:\\a.ico,0", "C:\\a.exe"]},

@@ -6,18 +6,18 @@
 // at once), then the heatmap, donut, timeline and streaks right after that frame has been painted. Each step reads
 // the widths of its charts BEFORE it writes anything, so the browser lays the page out at most once for the step, not once
 // per chart. `data-charts` on the tab's element says "pending" until the second step is done (tests wait for "done").
+import { manageCategoriesButton, markLegend, wireCategoryLegend } from "../../category_list.js";
 import { donutChart, heatmapChart, timelineChart, trendChart } from "../../charts.js";
 import { el, esc, ic, setText } from "../../ui.js";
 import { legendItem, legendUpdate, syncRows } from "./kit.js";
 
 const STYLE = `<style>
 .st-ov .card-h .sub-note { color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
-.st-ov .card-h .sub-note.t-ok { color: var(--ok); } .st-ov .card-h .sub-note.t-bad { color: var(--k-block); }
 .st-ov .card-b { display: grid; gap: var(--sp-2); }
 .st-ov .legend span { --k: var(--text-3); }
 .st-ov .legend i { flex: none; }
-.st-ov .legend i.vl { width: 0; height: 12px; border-radius: 0; background: none; border-left: 1px solid var(--k); }
-.st-ov .legend i.vl.strong { border-left-width: 2px; }
+.st-ov .legend i.vl { width: 1px; height: 12px; border-radius: 0; background: var(--k); }
+.st-ov .legend i.vl.strong { width: 2px; }
 .st-ov .legend i.ring { box-sizing: border-box; border: 1.5px solid var(--k); border-radius: 50%; background: var(--surface); }
 .st-donut { display: flex; align-items: center; gap: var(--sp-4); }
 .st-donut .legend { flex-direction: column; gap: var(--sp-1); flex: 1; min-width: 0; }
@@ -46,6 +46,7 @@ const chartOpts = {};                          // chart key -> the options objec
 const chartHost = {};                          // chart key -> the element it draws into
 const widthOf = (key) => chartHost[key].clientWidth;
 let later = null;                              // the second step of the newest render() that has not run yet
+let range = "Today";                           // the range of the last render() (a legend entry's list is for it)
 let frame = 0;
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
 
@@ -59,7 +60,7 @@ export function mount(content) {
     <div class="grid-3" data-k="cards">${CARDS.map(cardHtml).join("")}</div>
     ${section("trend", "Trend")}
     <div class="grid-2">
-      <div class="stack">${section("timeline", "Day timeline", true, true)}${section("heat", "Active hours - last 7 days", false)}</div>
+      <div class="stack">${section("timeline", "Day timeline", true, true)}${section("heat", "Active hours (last 7 days)", false)}</div>
       <div class="stack">${section("donut", "Categories", false)}${section("streaks", "Streaks", false)}</div>
     </div>
   </div>`;
@@ -69,6 +70,8 @@ export function mount(content) {
   body("heat").innerHTML = '<div data-n="chart"></div>';
   body("donut").innerHTML = '<div class="st-donut"><div data-n="chart"></div><div class="legend" data-n="legend"></div></div>';
   body("streaks").innerHTML = '<div data-n="rows"></div>';
+  root.querySelector('[data-card="donut"] .card-h').append(el('<span class="grow"></span>'), manageCategoriesButton());
+  for (const key of ["timeline", "donut"]) wireCategoryLegend(root.querySelector(`[data-card="${key}"] [data-n="legend"]`), () => range);
   const make = (key, build, label) => {
     chartHost[key] = root.querySelector(`[data-card="${key}"] [data-n="chart"]`);
     charts[key] = build(chartHost[key], (chartOpts[key] = { label }));
@@ -107,11 +110,12 @@ function afterPaint(fn) {
 const text = (card, name, value) => setText(root.querySelector(`[data-card="${card}"] [data-n="${name}"]`), value);
 
 function renderLegend(host, rows, valued = false) {
-  syncRows(host, rows, () => legendItem(valued), legendUpdate);
+  syncRows(host, rows, () => legendItem(valued), (node, r) => { legendUpdate(node, r); markLegend(node, r); });
 }
 
 export function render(d) {
   const trendWidth = widthOf("trend");            // (read first: nothing has been written yet)
+  range = d.range || range;
   root.dataset.charts = "pending";                // (the charts below the trend follow in a frame: tests wait for "done")
   for (const c of d.cards) {
     text(c.key, "label", c.label);
@@ -143,7 +147,7 @@ function renderRest(d) {
   // categories (the donut is square: its size doesn't depend on the element)
   list.push(["donut", donutData(d.donut), 0]);
   drawCharts(list);
-  renderLegend(root.querySelector('[data-card="donut"] [data-n="legend"]'), d.donut.parts.map((p) => ({ key: p.key, color: p.color, name: p.name, value: p.time })), true);
+  renderLegend(root.querySelector('[data-card="donut"] [data-n="legend"]'), d.donut.parts.map((p) => ({ key: p.key, color: p.color, name: p.name, about: p.about, value: p.time })), true);
   // streaks
   syncRows(root.querySelector('[data-card="streaks"] [data-n="rows"]'), d.streaks, () => {
     const node = el(`<div class="mini-row st-streak"><span class="kic k-brand"></span><div class="grow"><b></b><span></span></div></div>`);

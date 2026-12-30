@@ -44,9 +44,9 @@ TICKET_TTL_SEC = 900        # more than 15 minutes from the first begin(), acros
 GRACE_SEC = 10              # after a tightening change, this long to undo it (revert only) without the challenge
 SHOWN_CHANGES = 5           # lines listed in the challenge; the rest is "and N more"
 MODES = ("phrase", "grid", "math", "memory", "sort", "captcha", "password", "totp")  # something to answer
-REFUSED_TEXT = {"password": "That isn't the password - try again.",
-                "totp": "That code isn't right (or it was used already) - type the one your app shows now.",
-                "recovery": "That isn't the recovery code - try again."}
+REFUSED_TEXT = {"password": "That isn't the password. Try again.",
+                "totp": "That code is wrong or already used. Type the current code from your app.",
+                "recovery": "That isn't the recovery code. Try again."}
 REFUSED_LOG = {"password": "wrong password", "totp": "wrong authenticator code", "recovery": "wrong recovery code"}
 
 
@@ -282,7 +282,7 @@ class GuardService:
             mode = "closed"
             nxt = antibypass.next_hours(cfg, now)
             data["next_open"] = nxt.isoformat(timespec="seconds") if nxt else None
-            data["hours_text"] = ", ".join(f"{days_text(w['days'])} {w['start']}-{w['end']}" for w in cfg["windows"])
+            data["hours_text"] = ", ".join(f"{days_text(w['days'])} {w['start']} to {w['end']}" for w in cfg["windows"])
         else:
             run = challenges.Run(requirements["steps"], grid=requirements["grid"], complex=requirements["complex"],
                                  own=requirements["own"], rng=self._rng, clock=lambda: self._mono(),
@@ -360,7 +360,7 @@ class GuardService:
                     return fail("Start the challenge first.")
                 approved = self.secrets.check_supervisor(typed["supervisor"])
                 if approved is None:
-                    return fail("Too many wrong tries - wait, then try again.")
+                    return fail("Too many wrong tries. Wait, then try again.")
                 if not approved:
                     applog.record("challenge_failed", self._failed(pending, "wrong supervisor code"), db)
                     return fail("That supervisor code isn't right (or it was used already).")
@@ -388,29 +388,29 @@ class GuardService:
             return ok({"passed": True, "result": (pending.supervisor_action or pending.action)()})
         if result == challenges.MISMATCH:
             applog.record("challenge_failed", self._failed(pending, "what was typed didn't match"), db)
-            return fail("That doesn't match - try again.")
+            return fail("That doesn't match. Try again.")
         if result == challenges.TOO_FAST:
             applog.record("challenge_failed", self._failed(pending, "typed too fast"), db)
-            return fail("Too fast - type it yourself.")
+            return fail("That was too fast. Type the text by hand.")
         if result == challenges.WRONG:
             how = "answered too fast" if run.last_too_fast else "wrong answer"
             applog.record("challenge_failed", self._failed(pending, f"{how} in {challenges.step_label(was)}"), db)
             return ok({"wrong": True, "next": shown,
-                       "message": "Too fast - take a proper look. Here is a new one." if run.last_too_fast
-                       else "Not right - here is a new one."})
+                       "message": "That was too fast. Here is a new one." if run.last_too_fast
+                       else "That wasn't right. Here is a new one."})
         if result == challenges.BUSY:
             wait = max(1, int(-(-self.secrets.wait_left() // 1)))
-            return fail(f"Too many wrong tries - wait {wait} s, then try again.")
+            return fail(f"Too many wrong tries. Wait {wait} s, then try again.")
         if result == challenges.REFUSED:
             what = run.last_refused
             applog.record("challenge_failed", self._failed(pending, REFUSED_LOG.get(what, "wrong answer")), db)
-            return fail(REFUSED_TEXT.get(what, "Not right - try again."))
+            return fail(REFUSED_TEXT.get(what, "That wasn't right. Try again."))
         if result == challenges.RIGHT:
             return ok({"passed": False, "next": shown})
         new_code = {}
         if run.new_code:
             applog.record("antibypass_change", f"Anti-Bypass: recovery code used to pass the challenge "
-                                               f"({self._for(pending)}) - it is used up", db)
+                                               f"({self._for(pending)}), and the code is used up", db)
             applog.record("antibypass_change", "Anti-Bypass: a new recovery code was made and shown once (the old one "
                                                "no longer works)", db)
             new_code = {"recovery_code": run.new_code}
@@ -426,7 +426,7 @@ class GuardService:
             self._run_cancel(pending)               # a cooling-off period: nothing is done now, come back later
             return ok({"passed": True, "waiting_until": waiting.isoformat(timespec="seconds"), **new_code})
         applog.record("challenge_passed", f"Anti-Bypass challenge passed ({self._for(pending)})"
-                                          + (" - only this, nothing else unlocked" if pending.uninstall else ""), db)
+                                          + (" (only this, nothing else unlocked)" if pending.uninstall else ""), db)
         return ok({"passed": True, "result": pending.action(), **new_code})
 
     def _failed(self, pending, how: str) -> str:
@@ -447,7 +447,7 @@ class GuardService:
         with self._lock:
             if not isinstance(ticket, str) or ticket != self._ticket:
                 return ok()
-            pending = self._end_locked("was cancelled")
+            pending = self._end_locked("was canceled")
         self._run_cancel(pending)
         return ok()
 

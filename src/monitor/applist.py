@@ -77,7 +77,7 @@ def program_file(path: str, read=read_shortcut) -> str:
         return found
     if path.lower().endswith(PROGRAM_TYPES):
         return path
-    raise ValueError(f"Lockdown can block {KINDS_TEXT} - not {name}.")
+    raise ValueError(f"{name} can't be blocked. Lockdown can block {KINDS_TEXT}.")
 
 
 def _same_place(a: str, b: str) -> bool:

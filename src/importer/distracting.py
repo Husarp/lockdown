@@ -1,12 +1,16 @@
 """Sites and apps that are Distracting by default: only ones that are purely for fun (games, game stores / launchers,
 streaming video, short-video apps) - not ones many people also use for work or school (YouTube, Reddit, X, Discord,
 Spotify, Pinterest...). Your Steam games go to Games instead (they used to be Distracting, before that category
-existed - seed_games puts the ones you never touched right). Missing defaults are added to your categories;
-anything you already categorised is left alone, and you can change them any time
-on Screen Time - Modes that block "Distracting" follow them."""
+existed, and seed_games moves the ones you never changed). Video and Social sites get those 2 categories (seed_kinds)
+where no block changes. Missing defaults are added to your categories, and your own choices are not changed. Modes
+that block "Distracting" use these categories. Globals: VERSION, SITES, APPS, GAME_SITES, GAME_APPS, video_social,
+seed, seed_kinds, seed_games."""
 
-VERSION = 2
+VERSION = 3
 VERSION_KEY = "categories.defaults"   # the list version already imported
+GAMES_VERSION = 2                     # the version that added Games
+KINDS_OF_LIST = {"Video & streaming": "video", "Social": "social"}   # names of the 2 kinds in the built-in site list
+KINDS_OF_QUICK = {"Streaming": "video", "Social": "social"}          # popular.POPULAR_SITES' names for them
 
 # Games go to Games (the same place your Steam library goes); stores, launchers and streaming stay Distracting,
 # because they are not the game itself.
@@ -29,25 +33,78 @@ APPS = [
 ]
 
 
+def video_social() -> dict[str, str]:
+    """{host: "video" | "social"}: every domain of the built-in site list's Video & streaming and Social sites
+    (assets/sites/sites.json), then the quick-list's Streaming and Social sites (popular.POPULAR_SITES) that the site
+    list does not file under something else."""
+    from importer import popular
+    out, elsewhere = {}, set()
+    for site in popular.load_sites():
+        kind = KINDS_OF_LIST.get(site.get("category"))
+        for host in site.get("domains", []):
+            if kind:
+                out.setdefault(host.lower(), kind)
+            else:
+                elsewhere.add(host.lower())
+    for group, kind in KINDS_OF_QUICK.items():
+        for hosts in popular.POPULAR_SITES.get(group, {}).values():
+            for host in hosts:
+                if host.lower() not in elsewhere:
+                    out.setdefault(host.lower(), kind)
+    return out
+
+
 def seed(db) -> int:
     """Add missing defaults without replacing the owner's choices. Returns how many categories were added or moved.
     Version 2 added the Games category: a game the list had put in Distracting and you never changed moves
-    over, one you did change stays where you put it."""
+    over, and your own choices are not changed. Version 3 added Video and Social (seed_kinds)."""
     was = int(db.get_setting(VERSION_KEY, "0") or 0)
     saved = db.categories()
+    kinds = video_social()
     added = 0
     for kind, names, category in (("site", SITES, "distracting"), ("app", APPS, "distracting"),
                                   ("site", GAME_SITES, "games"), ("app", GAME_APPS, "games")):
         for name in names:
+            if kind == "site" and name in kinds:
+                continue                               # (a Video or Social site: seed_kinds)
             if (kind, name) not in saved:
                 db.set_category(kind, name, category)
                 added += 1
-            elif 0 < was < VERSION and category == "games" and saved[(kind, name)] == "distracting":
+            elif 0 < was < GAMES_VERSION and category == "games" and saved[(kind, name)] == "distracting":
                 db.set_category(kind, name, "games")   # the list put it there before Games existed
                 added += 1
+    added += seed_kinds(db, was, kinds)
     if was < VERSION:
         db.set_setting(VERSION_KEY, str(VERSION))
     return added
+
+
+def seed_kinds(db, was: int, kinds: dict[str, str]) -> int:
+    """Set Video and Social for the sites in `kinds` (video_social) where no block changes: sites this list files as
+    Distracting, and sites on your blocklist with no category. Your other choices are not changed, and a site without
+    a block is left as Not assigned. All moves are checked against the modes and rules (modes.keeps_protection), and
+    no blocklist item may become Distracting through a move (modes.item_category). Returns the number of sites with a
+    new category."""
+    import modes
+    saved, items = db.categories(), db.list_items()
+    blocked = [h.lower() for i in items if i["item_type"] == "site" and not i.get("disabled") for h in i["target"].split()]
+    mode_list, ours, moved = modes.load(db), set(SITES), 0
+    family = modes.category_keys({"distracting"})
+    sites = [i for i in items if i["item_type"] != "category"]
+    for host, kind in sorted(kinds.items()):
+        key = ("site", host)
+        if key not in saved:
+            if host not in ours and not any(host == h or host.endswith("." + h) for h in blocked):
+                continue
+        elif not (saved[key] == "distracting" and host in ours and 0 < was < VERSION):
+            continue
+        after = {**saved, key: kind}
+        joins = any(modes.item_category(i, saved) not in family and modes.item_category(i, after) in family for i in sites)
+        if not joins and modes.keeps_protection(items, mode_list, saved, after):
+            db.set_category("site", host, kind)
+            saved = after
+            moved += 1
+    return moved
 
 
 GAMES_KEY = "categories.steam_games"   # the one-off pass below has run

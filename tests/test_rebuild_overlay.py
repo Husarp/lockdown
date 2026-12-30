@@ -596,7 +596,7 @@ def test_a_lost_break_end_message_cannot_keep_the_cover_up(env, monkeypatch):
     monkeypatch.setattr(overlay_mod, "BREAK_FAILSAFE_SEC", 0.05)
     env.overlay.show("break-run", "Break time", "x", env.now + timedelta(seconds=0.1), [])
     deadline = time.time() + 3
-    while env.overlay.shown and time.time() < deadline:
+    while (env.overlay.shown or env.host.shown) and time.time() < deadline:   # (the timer thread hides the window after it drops the cover)
         time.sleep(0.02)
     assert not env.overlay.shown and not env.host.shown
 

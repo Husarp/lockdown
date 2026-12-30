@@ -1,6 +1,6 @@
 """R05: the shell, headless in Chrome against the real Python Api (see harness.py).
 
-Covers: first paint and the ten pages, theme / accent / size applied live, no horizontal scroll, the router (lazy
+Covers: first paint and the sidebar pages, theme / accent / size applied live, no horizontal scroll, the router (lazy
 pages, dirty flags, skeleton, errors, show_page), the top line / banners / save bar / clock, dialog and menu
 components, the virtual list, and the performance numbers (printed; budgets asserted).
 """
@@ -15,9 +15,9 @@ import pause
 from harness import assert_clean, stub_all_pages
 
 NAV_IDS = ["dashboard", "blocking", "antibypass", "screentime", "netlog", "modes", "reminders", "notifications",
-           "settings", "about"]
+           "requests", "settings", "about"]
 NAV_TITLES = ["Dashboard", "Blocking", "Anti-Bypass", "Screen Time", "Network Log", "Modes", "Reminders",
-              "Notifications", "Settings", "About"]
+              "Notifications", "Requests", "Settings", "About"]
 
 
 def say(capsys, text):
@@ -67,7 +67,7 @@ def visible_host(page):
     return page.evaluate("[...document.querySelectorAll('.page-host')].filter(h => !h.hidden).map(h => h.dataset.page)")
 
 
-# ================================================================ first paint and the ten pages
+# ================================================================ first paint and the sidebar pages
 
 def test_shell_paints_with_no_errors(shell, page, harness):
     stub_all_pages(page)                     # the boot call count is the shell's own, not the dashboard page's
@@ -89,7 +89,8 @@ def test_shell_paints_with_no_errors(shell, page, harness):
     names = sorted(n for _, n, _ in harness.calls)
     assert {"get_status", "get_theme", "ui_ready", "page_ready"} <= set(names) and len(names) == len(set(names))
     assert set(names) <= {"get_status", "get_theme", "ui_ready", "page_ready", "update_opened", "update_state",
-                          "supervisor_requests_has_unread", "supervisor_requests_waiting"}   # (update_* are the shell's own)
+                          "whats_new_claim", "supervisor_requests_has_unread", "supervisor_requests_waiting"}
+    # (update_* and whats_new_claim are the shell's own: js/update.js)
     assert [a for _, n, a in harness.calls if n == "page_ready"] == [["main"]]
     assert page.evaluate("typeof window.ld.call") == "function"
 
@@ -99,7 +100,7 @@ def test_skeleton_is_in_the_html_before_any_script(browser, harness):
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, java_script_enabled=False)
     pg = ctx.new_page()
     pg.goto(harness.url("/index.html"))
-    assert pg.eval_on_selector_all("#nav [data-nav]", "els => els.length") == 10
+    assert pg.eval_on_selector_all("#nav [data-nav]", "els => els.length") == len(NAV_IDS)
     assert pg.is_visible("#boot-skeleton")
     assert pg.is_visible("#nav")
     ctx.close()

@@ -101,7 +101,7 @@ const STYLE = `<style>
 .wl-row { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); }
 .wl-row .check { flex: 1; min-width: 0; height: 100%; }
 .wl-row .w { flex: 1; min-width: 0; }
-.wl-err { color: var(--k-block); font-size: var(--fs-sm); margin: 0; }
+.wl-err { color: var(--text); font-size: var(--fs-sm); margin: 0; }
 .wl-err:empty { display: none; }
 .wl-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-2); font-size: var(--fs-sm); pointer-events: none; }
 .wl-empty[hidden] { display: none; }

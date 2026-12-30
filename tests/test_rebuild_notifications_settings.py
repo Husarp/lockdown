@@ -318,7 +318,7 @@ def test_the_meters_count_from_now(api, ctx, clock):
     emergency.unlock(ctx.db, [], NOW, alerts=True, tier="t1")
     [k] = data(api.settings_get())["emergency"]["kinds"]
     assert (k["left"], k["allowed"]) == (2, 3)
-    assert k["used"] == ["Sun 11 Oct 15:42–16:02"]
+    assert k["used"] == ["Sun 11 Oct 15:42 to 16:02"]
 
 
 def test_get_theme_carries_reduce_motion(api, ctx):

@@ -1,4 +1,4 @@
-// Screen Time > Calendar: one month at a time (‹ ›, "›" off at the current month), each day coloured by its active time
+// Screen Time > Calendar: one month at a time (‹ ›, "›" off at the current month), each day shaded by its active time
 // (levels at 1 / 2 / 4 / 6 hours, future days muted, a dot over the daily goal), four numbers for the month, and the details
 // of the clicked day (its top 10 apps). It has no range: the page hides the range buttons and calls load() for every refresh.
 // Built once (mount): 42 day buttons that are only updated. A month change asks `screentime_month`; a click on a day asks
@@ -11,7 +11,7 @@ import { syncRows } from "./kit.js";
 
 export const usesRange = false;
 
-const HELP = "Each day is coloured by its active screen time (darker = more); days over your daily goal have a red dot. Hover a day for its time.";
+const HELP = "A stronger shade means more active screen time, and days over your daily goal have a dot. The time shows on hover.";
 const HINT = "Click a day to see what you spent time on.";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const CELLS = 42;
@@ -26,11 +26,11 @@ const STYLE = `<style>
 .st-cal .mcal .dc[hidden] { display: none; }
 .st-cal .mcal .dc.blank { visibility: hidden; }
 .st-cal .mcal .dc.fut { background: transparent; border-style: dashed; color: var(--text-3); cursor: default; }
-.st-cal .mcal .dc[data-l="1"] { background: color-mix(in srgb, var(--brand) 22%, var(--surface-3)); }
-.st-cal .mcal .dc[data-l="2"] { background: color-mix(in srgb, var(--brand) 45%, var(--surface-3)); }
-.st-cal .mcal .dc[data-l="3"] { background: color-mix(in srgb, var(--brand) 70%, var(--surface-3)); color: var(--on-brand); }
+.st-cal .mcal .dc[data-l="1"] { background: var(--heat-1); color: var(--on-heat-1); }
+.st-cal .mcal .dc[data-l="2"] { background: var(--heat-2); color: var(--on-heat-2); }
+.st-cal .mcal .dc[data-l="3"] { background: var(--heat-3); color: var(--on-heat-3); }
 .st-cal .mcal .dc[data-l="4"] { background: var(--brand); color: var(--on-brand); }
-.st-cal .mcal .dc[data-l="3"] .t, .st-cal .mcal .dc[data-l="4"] .t { color: var(--on-brand); }
+.st-cal .mcal .dc:is([data-l="1"], [data-l="2"], [data-l="3"], [data-l="4"]) .t { color: inherit; }
 .st-cal .mcal .dc:not(.fut):hover { border-color: var(--line-strong); }
 .st-cal .mcal .dc.sel { outline: 2px solid var(--brand); outline-offset: 1px; }
 .st-cal .mcal .dc[data-l="3"].sel, .st-cal .mcal .dc[data-l="4"].sel { outline-color: var(--text); }
@@ -41,9 +41,9 @@ const STYLE = `<style>
 .st-cal .st-lg { margin-top: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--text-2); font-size: var(--fs-sm); }
 .st-cal .st-lg .lv { display: inline-flex; gap: 3px; }
 .st-cal .st-lg .lv i { width: calc(14px * var(--s)); height: calc(14px * var(--s)); border-radius: 3px; border: 1px solid var(--line); background: var(--surface-3); }
-.st-cal .st-lg .lv i:nth-child(2) { background: color-mix(in srgb, var(--brand) 22%, var(--surface-3)); }
-.st-cal .st-lg .lv i:nth-child(3) { background: color-mix(in srgb, var(--brand) 45%, var(--surface-3)); }
-.st-cal .st-lg .lv i:nth-child(4) { background: color-mix(in srgb, var(--brand) 70%, var(--surface-3)); }
+.st-cal .st-lg .lv i:nth-child(2) { background: var(--heat-1); }
+.st-cal .st-lg .lv i:nth-child(3) { background: var(--heat-2); }
+.st-cal .st-lg .lv i:nth-child(4) { background: var(--heat-3); }
 .st-cal .st-lg .lv i:nth-child(5) { background: var(--brand); }
 .st-cal .st-lg .gd { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-3); }
 .st-cal .st-lg .gd i { flex: none; width: calc(9px * var(--s)); height: calc(9px * var(--s)); border-radius: 50%; background: var(--k-block); }

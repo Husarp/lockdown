@@ -7,6 +7,7 @@ export const REQUEST_CHANGE_STYLE = `.sr-change { display: flex; align-items: fl
 .sr-target-icon { width: calc(32px * var(--s)); height: calc(32px * var(--s)); display: grid; place-items: center;
   flex: none; border-radius: var(--r-sm); background: var(--surface-3); color: var(--brand); }
 .sr-target-icon img { width: calc(24px * var(--s)); height: calc(24px * var(--s)); object-fit: contain; }
+.sr-target-icon.k-brand { background: var(--k-bg); color: var(--k-on); }
 .sr-change ul { display: grid; gap: var(--sp-2); margin: 0; list-style: none; padding: 0; min-width: 0; overflow-wrap: anywhere; }
 .sr-change li + li { border-top: 1px solid var(--line); padding-top: var(--sp-2); }
 .sr-values { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
@@ -20,7 +21,7 @@ const STYLE = `<style>
 .sr-composer .sr-to { display: flex; justify-content: space-between; gap: var(--sp-2); overflow-wrap: anywhere; }
 .sr-composer label { display: grid; gap: var(--sp-1); }
 .sr-composer textarea { min-height: calc(78px * var(--s)); }
-.sr-error { margin: 0; color: var(--k-block); }
+.sr-error { margin: 0; color: var(--text); }
 .sr-error:empty { display: none; }
 ${REQUEST_CHANGE_STYLE}
 </style>`;
@@ -47,7 +48,7 @@ export function requestTargetIcon({ host, app, changes = [] }) {
   const program = typeof app === "string" && /^[^/:\\<>"?*|\x00-\x1f]{1,120}\.exe$/i.test(app);
   const image = program ? iconImg("app", app) : host ? iconImg("site", host)
     : ic(/^(?:app |added app |removed app )/i.test(changes?.[0] || "") ? "gamepad" : "lock");
-  return `<span class="sr-target-icon" aria-hidden="true">${image}</span>`;
+  return `<span class="sr-target-icon${program || host ? "" : " k-brand"}" aria-hidden="true">${image}</span>`;
 }
 
 export function requestChange(changes, host, app) {

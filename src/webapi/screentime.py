@@ -284,15 +284,6 @@ def _goal(db) -> float | None:
     return hours * 3600 or None
 
 
-def _css_color(cat: dict) -> str:
-    """A built-in category keeps the theme's own colour until the owner picks one; their own colours are as chosen."""
-    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)"}
-    defaults = {c[0]: c[2] for c in categories.BUILTIN}
-    if cat["key"] in own and cat["color"] in defaults[cat["key"]] and cat["color_light"] in defaults[cat["key"]]:
-        return own[cat["key"]]
-    return cat["color"]
-
-
 class _Req:
     """Everything one `screentime_get` call shares; each piece is worked out the first time it is asked for."""
 
@@ -353,7 +344,7 @@ class _Cats:
         self.saved = db.categories()
         self.list = categories.load(db)
         self.keys = {c["key"] for c in self.list}
-        self.colors = {c["key"]: _css_color(c) for c in self.list}
+        self.colors = {c["key"]: categories.css_color(c) for c in self.list}
         self.names = {c["key"]: c["name"] for c in self.list}
         self.apps = {i["target"].lower(): i for i in self.items if i["item_type"] == "app"}
         self.hosts = {h for i in self.items if i["item_type"] == "site" for h in i["target"].split()}
@@ -493,7 +484,7 @@ def _trend(req) -> dict:
             note = f"{'▼' if pct < 0 else '▲'} {abs(pct)}% vs last week · {avg_text}"
             tone = "ok" if pct < 0 else "bad"
     goal = req.goal
-    return {"title": f"Trend - last {span} days", "note": note, "tone": tone, "points": points,
+    return {"title": f"Trend over the last {span} days", "note": note, "tone": tone, "points": points,
             "goal": _minutes(goal) if goal else 0, "goal_label": f"{goal / 3600:g} h" if goal else ""}
 
 
@@ -514,11 +505,11 @@ def _timeline(req) -> dict | None:
     if len(segments) > MAX_SEGMENTS:
         segments = sorted(sorted(segments, key=lambda g: -g[1])[:MAX_SEGMENTS])
     used = {kind for _, _, kind in segments}
-    legend = [{"key": c["key"], "name": c["name"], "color": cats.colors[c["key"]]} for c in cats.list
-              if c["key"] in used or c["builtin"]] + [{"key": "idle", "name": "Unclassified", "color": "var(--cat-idle)"}]
+    legend = [{"key": c["key"], "name": c["name"], "color": cats.colors[c["key"]], "about": c["about"]} for c in cats.list
+              if c["key"] in used or c["builtin"]] + [dict(categories.IDLE)]
     return {"segments": [{"start": s, "len": n, "kind": k} for s, n, k in segments],
             "start_hour": min(6, int(rows[0]["minute"][11:13])) if rows else 6,
-            "colors": dict(cats.colors), "names": {**cats.names, "idle": "Unclassified"}, "legend": legend,
+            "colors": dict(cats.colors), "names": {**cats.names, "idle": categories.IDLE["name"]}, "legend": legend,
             "note": f"{DAY_NAMES[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"}
 
 
@@ -530,7 +521,7 @@ def _donut(req, digests: list, active: int) -> dict:
             if a:
                 split[cats.of_row(exe, site)] += a
     shown = [c for c in cats.list if split[c["key"]] or c["builtin"]]
-    parts = [{"key": c["key"], "name": c["name"], "color": cats.colors[c["key"]], "value": split[c["key"]],
+    parts = [{"key": c["key"], "name": c["name"], "color": cats.colors[c["key"]], "about": c["about"], "value": split[c["key"]],
               "time": stats.hm(split[c["key"]]), "tip": f"{c['name']}  {stats.hm(split[c['key']])}"} for c in shown]
     return {"parts": parts, "center": stats.hm(active).replace(" h ", "h").replace(" m", "") if active else "0",
             "caption": "total"}
@@ -692,7 +683,7 @@ SWITCH_SQL = (
     " FROM switch_events WHERE timestamp >= ? AND timestamp < ?) "
     "SELECT CAST(substr(ts, 12, 2) AS INTEGER), exe, site, dur IS NULL, COUNT(*), COALESCE(SUM(dur), 0), "
     "COALESCE(SUM(dur < ?), 0), MIN(ts), MIN(CASE WHEN dur < ? THEN ts END) FROM ev GROUP BY 1, 2, 3, 4")
-VISIT_STYLES = {"checking": ("Short visits - often just checking", "warn"),
+VISIT_STYLES = {"checking": ("Short checking visits", "warn"),
                 "focused": ("Long, focused stretches", "ok"),
                 "mixed": ("Mixed use", "muted")}
 
@@ -753,7 +744,7 @@ def _switches(req) -> dict:
     if n:
         best = max(hours)           # (a tie goes to the hour that had its first switch earliest, as Counter.most_common does)
         hour = min((h for h in range(24) if hours[h] == best), key=lambda h: sw["hour_first"][h])
-        peak = f"Peak between {hour:02d}:00 and {hour + 1:02d}:00 - {best} switch{'es' * (best != 1)}."
+        peak = f"Peak between {hour:02d}:00 and {hour + 1:02d}:00 with {best} switch{'es' * (best != 1)}."
     rows = []
     for (kind, name), count, avg in sw["targets"][:5]:
         text, tone = VISIT_STYLES[stats.visit_style(count, avg)]

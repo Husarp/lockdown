@@ -11,7 +11,7 @@ def test_the_standard_wording_is_used_when_you_write_nothing():
     assert reminders.message("", reminders.BREAK_TEXT, every=45, length=5) == \
         "You've been at the PC for 45 min. Take 5 min away from the screen."
     assert reminders.message("   ", reminders.SLEEP_TEXT, time="23:00") == \
-        "It's 23:00. Sleep well - the screen can wait until tomorrow."
+        "It's 23:00. Time to sleep."
 
 
 def test_your_own_wording_with_the_numbers_filled_in():

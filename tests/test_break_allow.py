@@ -125,12 +125,12 @@ PATHS = {1: LOCKDOWN_PATH, 2: CHROME_PATH, 3: FRAME_PATH, 4: SETTINGS_PATH, 5: r
 def desktop(monkeypatch):
     """A desktop: 11 Lockdown, 12 Chrome, 13 the Settings frame (ApplicationFrameHost.exe pid 3, its content child owned
     by SystemSettings.exe pid 4), 14 the same kind of frame around Calculator, 15 Discord, 16 the uninstaller, 17 the
-    break cover (owned by Lockdown). This process's own pid is not any of them."""
+    break cover. This process (pid 999) owns only the cover, as the agent running a break does."""
     windows = {11: {"pid": 1, "title": "Lockdown"}, 12: {"pid": 2, "title": "Google"},
                13: {"pid": 3, "cls": win.UWP_FRAME, "title": "Settings", "child": 40},
                14: {"pid": 3, "cls": win.UWP_FRAME, "title": "Calculator", "child": 60},
                15: {"pid": 5, "title": "Discord"}, 16: {"pid": 7, "title": "Uninstall Lockdown"},
-               17: {"pid": 1, "title": "Lockdown overlay"}, 40: {"pid": 4}, 60: {"pid": 6}}
+               17: {"pid": 999, "title": "Lockdown overlay"}, 40: {"pid": 4}, 60: {"pid": 6}}
     fake = FakeUser32(windows, front=11)
     monkeypatch.setattr(win, "_user32", fake)
     monkeypatch.setattr(win, "window_pid", lambda hwnd: windows[hwnd]["pid"])
@@ -253,7 +253,7 @@ def test_an_allowed_app_in_front_is_not_sent_down_and_does_not_bring_the_cover_b
     assert covers == [] and notes == []
     tw.exe = "chrome.exe"
     worker.tick()
-    assert covers == [1] and notes == ["Break in progress - 5 min left."]
+    assert covers == [1] and notes == ["The break has 5 min left."]
 
 
 def test_a_user_added_app_is_allowed_and_a_removed_default_is_sent_down(tmp_path):

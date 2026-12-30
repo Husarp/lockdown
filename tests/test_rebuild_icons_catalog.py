@@ -345,7 +345,9 @@ def test_the_letter_route_makes_an_svg_and_escapes_the_text(made):
     assert r.content_type == "image/svg+xml" and b">A<" in r.body and b"<script" not in r.body
     assert made.service.handle("letter/\u0141ukasz.svg", {}).body.count(b"\xc5\x81") == 1
     same = made.service.handle("letter/Spotify.svg", {}).body
-    assert same == made.service.handle("letter/Spotify.svg", {}).body            # (the colour follows the name)
+    assert same == made.service.handle("letter/Spotify.svg", {}).body            # (the same name gives the same tile)
+    other = made.service.handle("letter/Zoom.svg", {}).body
+    assert icons.TILE_COLOR.encode() in same and icons.TILE_COLOR.encode() in other   # (one neutral gray for every name)
     import xml.dom.minidom
     xml.dom.minidom.parseString(r.body)
     assert icons.letter_svg("<&>\"").count(b"<text") == 1 and b"&lt;" not in icons.letter_svg("<&>")
@@ -438,6 +440,12 @@ def test_the_real_thread_runs_the_job_off_the_request(tmp_path):
 
 
 # ================================================================ catalog
+
+@pytest.fixture(autouse=True)
+def _no_open_windows(monkeypatch):
+    """A catalog made without running_now adds this PC's open windows (catalog._running_windows): none in a test."""
+    monkeypatch.setattr(cat, "_running_windows", lambda: {})
+
 
 def make_apps(n=1500, seed=1):
     rng = random.Random(seed)
@@ -577,10 +585,12 @@ def test_running_and_games_filters_and_the_running_mark(tmp_path):
     assert c.search("nonsense", "")["total"] == len(APPS) + 1                        # (an unknown filter shows everything)
 
 
-def test_at_most_sixty_are_returned_and_the_total_says_how_many_matched(tmp_path):
+def test_every_match_unless_a_limit_cuts_and_the_total_says_how_many_matched(tmp_path):
     c = loaded_catalog(tmp_path, make_apps(300))
     r = c.search("all", "")
-    assert len(r["apps"]) == 60 and r["total"] == 300
+    assert len(r["apps"]) == 300 and r["total"] == 300                           # (limit 0, the default: every match)
+    cut = c.search("all", "", limit=60)
+    assert len(cut["apps"]) == 60 and cut["total"] == 300 and cut["apps"] == r["apps"][:60]
     assert len(c.search("all", "a", limit=10)["apps"]) == 10
 
 

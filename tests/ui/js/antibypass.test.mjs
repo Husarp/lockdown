@@ -20,23 +20,23 @@ test("banner: off", () => {
 });
 
 test("banner: closed says the hours and the next chance (a time today, else the day)", () => {
-  const b = { kind: "closed", hours: "Sunday 18:00-20:00", next_open: "2026-10-11T18:00:00" };
+  const b = { kind: "closed", hours: "Sunday 18:00 to 20:00", next_open: "2026-10-11T18:00:00" };
   const v = bannerView(b, NOW, null);
   assert.equal(v.tone, "k-block");
   assert.equal(v.title, "Closed right now");
-  assert.equal(v.text, "Changes like this are only possible Sunday 18:00-20:00. Next chance: 18:00.");
+  assert.equal(v.text, "Changes like this are only possible Sunday 18:00 to 20:00. Next chance: 18:00.");
   assert.match(bannerView({ ...b, next_open: "2026-10-18T18:00:00" }, NOW, null).text, /Next chance: Sun 18 Oct 18:00\./);
-  assert.equal(bannerView({ ...b, next_open: null }, NOW, null).text, "Changes like this are only possible Sunday 18:00-20:00.");
+  assert.equal(bannerView({ ...b, next_open: null }, NOW, null).text, "Changes like this are only possible Sunday 18:00 to 20:00.");
 });
 
 test("banner: unlocked counts down m:ss and the bar drains", () => {
   const b = { kind: "unlocked", total_sec: 300, ends_at: "2026-10-11T15:47:17" };
   const full = bannerView(b, NOW, 300);
-  assert.equal(full.title, "Unlocked for 5:00 - loosening changes are allowed");
+  assert.equal(full.title, "Unlocked for 5:00");
   assert.equal(full.bar, 1);
   assert.deepEqual([full.tone, full.lock, full.unlock], ["k-ok", true, false]);
   const half = bannerView(b, NOW, 150.4);
-  assert.equal(half.title, "Unlocked for 2:31 - loosening changes are allowed");
+  assert.equal(half.title, "Unlocked for 2:31");
   assert.ok(Math.abs(half.bar - 0.5) < 0.01);
   assert.equal(bannerView(b, NOW, -3).bar, 0);                        // past the end: never negative
 });
@@ -44,7 +44,7 @@ test("banner: unlocked counts down m:ss and the bar drains", () => {
 test("banner: waiting says when it opens and the bar fills", () => {
   const b = { kind: "waiting", total_sec: 600, ends_at: "2026-10-11T15:52:17" };
   const v = bannerView(b, NOW, 600);
-  assert.equal(v.title, "Passed - unlocks in 10:00 (at 15:52)");
+  assert.equal(v.title, "Unlocks in 10:00 (at 15:52)");
   assert.equal(v.bar, 0);
   assert.equal(v.tone, "k-limit");
   assert.equal(bannerView(b, NOW, 150).bar, 0.75);
@@ -55,7 +55,7 @@ test("banner: locked offers Unlock to edit, free names the end of the hours", ()
   const locked = bannerView({ kind: "locked", summary: "Loosening a block needs: typing a 60-character phrase" }, NOW, null);
   assert.deepEqual([locked.tone, locked.title, locked.unlock, locked.lock], ["k-block", "Locked", true, false]);
   assert.equal(locked.text, "Loosening a block needs: typing a 60-character phrase");
-  const free = bannerView({ kind: "free", summary: "Loosening a block needs: only Sunday 18:00-20:00", ends_at: "2026-10-11T20:00:00" }, NOW, 1000);
+  const free = bannerView({ kind: "free", summary: "Loosening a block needs: only Sunday 18:00 to 20:00", ends_at: "2026-10-11T20:00:00" }, NOW, 1000);
   assert.deepEqual([free.tone, free.title], ["k-ok", "Free inside the allowed hours"]);
   assert.match(free.text, /· until 20:00$/);
 });
@@ -64,7 +64,7 @@ test("pause note", () => {
   assert.equal(pauseNote({ running: false }, 0), "Your blocks are on.");
   assert.equal(pauseNote({ running: true, until: "2026-10-11T16:42:17", silent: false }, 60), "Your blocks are paused until 16:42 (1 h left).");
   assert.equal(pauseNote({ running: true, until: "2026-10-11T16:12:17", silent: false }, 25), "Your blocks are paused until 16:12 (25 min left).");
-  assert.equal(pauseNote({ running: true, until: "2026-10-11T16:42:17", silent: true }, 0), "Your blocks are paused until 16:42 - notifications are silenced.");
+  assert.equal(pauseNote({ running: true, until: "2026-10-11T16:42:17", silent: true }, 0), "Your blocks are paused until 16:42. Notifications are silenced.");
 });
 
 test("statusSig: the page's data and a status push compare equal when nothing changed", () => {

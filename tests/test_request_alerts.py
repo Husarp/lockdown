@@ -5,6 +5,7 @@ import types
 
 import pytest
 
+import supervisor_requests
 from gui import toast
 from resident.corner import Corner
 from resident.request_alerts import RequestAlerts
@@ -52,7 +53,8 @@ def test_lockdowns_own_card_shows_the_request_and_never_leaves_by_itself(waiting
     _, supervisor, screen, request_id = waiting
     card, = screen.corner.cards()
     assert card["sticky"] and card["guard"] and card["title"] == "Adam asks for your approval"
-    assert card["text"] == "Add 15 minutes to YouTube\n“Please”" and card["since"].startswith(NOW.isoformat())
+    assert card["text"] == "Add 15 minutes to YouTube\n“Please”"
+    assert card["since"] == supervisor_requests._as_utc(NOW).isoformat()      # (the time it was sent, in UTC)
     assert [(b["label"], b["style"]) for b in card["buttons"]] == [
         ("Approve", "primary"), ("Decline", "danger"), ("View request", "outline")]
     assert screen.sounds == [True] and not screen.shown           # (no Windows notification besides)

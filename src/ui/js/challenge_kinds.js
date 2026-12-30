@@ -12,7 +12,7 @@
 //   host.q(sel)                 querySelector inside the dialog body
 //   host.send(value, onError, wrongText)   hands the answer to Python; a right/wrong reply draws the next puzzle itself
 //   host.cancelBtn, host.onlyOk(foot), host.closed()
-import { esc } from "./ui.js";
+import { esc, ic } from "./ui.js";
 
 export const SHORT = { math: "Math", memory: "Memory", sort: "Sorting", phrase: "Phrase", captcha: "Captcha", password: "Password", totp: "Code" };
 const ONCE = new Set(["password", "totp"]);      // asked once, no level: no "×1" / "0/1" on their chip
@@ -58,7 +58,7 @@ export function runHeaderHtml(run) {
   if (!p) return "";
   const line = [p.step && `<b>${esc(p.step)}</b>`, esc(p.label), p.round && `<b>${esc(p.round)}</b>`].filter(Boolean).join(" \u00b7 ");
   const chips = stripModel(run).map((c) =>
-    `<span class="ch-stp ${c.state}">${c.state === "done" ? "\u2713 " : ""}${esc(c.text)}${c.small ? ` <small>${esc(c.small)}</small>` : ""}</span>`).join("");
+    `<span class="ch-stp ${c.state}">${c.state === "done" ? ic("check") : ""}${esc(c.text)}${c.small ? ` <small>${esc(c.small)}</small>` : ""}</span>`).join("");
   return `<div class="ch-prog" aria-live="polite">${line}</div><div class="ch-strip">${chips}</div>`;
 }
 
@@ -100,7 +100,7 @@ export function secretText(kind) {
 export const FORGOTTEN = "Forgotten / lost = only uninstalling Lockdown gets you out (your settings are kept for the next install).";
 
 /** What the recovery code does, said wherever it is shown or typed. */
-export const RECOVERY_DOES = "Typing it passes one whole Anti-Bypass challenge (every step). Then it is used up and a new code is shown to you at once.";
+export const RECOVERY_DOES = "The code passes 1 Anti-Bypass challenge with all steps. Lockdown then shows a new code.";
 
 /** Print a recovery code (a hidden frame; no printer = write it down). */
 export function printCode(code) {
@@ -110,7 +110,7 @@ export function printCode(code) {
   const doc = frame.contentDocument;
   doc.open();
   doc.write(`<!doctype html><meta charset="utf-8"><title>Lockdown recovery code</title><body style="font-family:sans-serif;padding:40px">
-    <h2>Lockdown - Anti-Bypass recovery code</h2><p style="font:600 28px monospace;letter-spacing:.08em">${esc(code)}</p>
+    <h2>Lockdown Anti-Bypass recovery code</h2><p style="font:600 28px monospace;letter-spacing:.08em">${esc(code)}</p>
     <p>${esc(RECOVERY_DOES)} Keep it somewhere safe.</p></body>`);
   doc.close();
   try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (_) { /* no printer: write it down */ }
@@ -265,7 +265,7 @@ export function mountMemory(host, data) {
   function finish(missed) {
     busy = true;
     for (const b of btns) b.disabled = true;
-    if (missed) { msg.textContent = "Missed - a new pattern"; msg.classList.add("err"); }
+    if (missed) { msg.textContent = "Missed. Try this new pattern."; msg.classList.add("err"); }
     const send = () => {
       if (host.closed()) return;
       host.send(taps.slice(), (err, gone) => {
@@ -275,7 +275,7 @@ export function mountMemory(host, data) {
         msg.textContent = err;
         msg.classList.add("err");
         if (gone) host.onlyOk(host.foot());
-      }, missed ? "Missed - a new pattern" : "");
+      }, missed ? "Missed. Try this new pattern." : "");
     };
     if (missed) setTimeout(send, 450); else send();
   }
@@ -360,7 +360,7 @@ export const SECRET_STYLE = `<style>
 .ch-recline { margin: var(--sp-2) 0 0; text-align: left; }
 .ch-forgot { margin: var(--sp-2) 0 0; }
 .ch-newcode { margin: var(--sp-3) 0; padding: var(--sp-3); border: 1px dashed var(--line-strong, var(--line)); border-radius: var(--r-md); text-align: center; font-family: ui-monospace, Consolas, monospace; font-size: calc(24px * var(--s)); font-weight: var(--fw-semibold); letter-spacing: .08em; user-select: all; }
-.ch-rec { padding: 0; border: 0; background: none; color: var(--brand, inherit); font: inherit; font-size: var(--fs-sm); text-decoration: underline; cursor: pointer; }
+.ch-rec { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); text-decoration: underline; cursor: pointer; }
 </style>`;
 
 /** A password / authenticator step. The page never knows whether it is right: Python checks it (challenge_secrets),

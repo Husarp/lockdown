@@ -40,7 +40,7 @@ def hhmm(m: int) -> str:
 
 @core.internal
 def span(a: int, b: int) -> str:
-    return f"{hhmm(a)}–{hhmm(b)}"
+    return f"{hhmm(a)} to {hhmm(b)}"
 
 
 @core.internal
@@ -70,8 +70,8 @@ def _title(dates: list[date]) -> str:
     if len(dates) == 1:
         return f"{DAY_NAMES[first.weekday()]} {first.day:02d} {MONTH_NAMES[first.month - 1]}"
     if first.month == last.month:
-        return f"{first.day:02d} – {last.day:02d} {MONTH_NAMES[first.month - 1]}"
-    return f"{first.day:02d} {MONTH_NAMES[first.month - 1][:3]} – {last.day:02d} {MONTH_NAMES[last.month - 1][:3]}"
+        return f"{first.day:02d} to {last.day:02d} {MONTH_NAMES[first.month - 1]}"
+    return f"{first.day:02d} {MONTH_NAMES[first.month - 1][:3]} to {last.day:02d} {MONTH_NAMES[last.month - 1][:3]}"
 
 
 def _icon(item: dict) -> dict:
@@ -112,16 +112,16 @@ def summarize(rows: list[list[tuple[int, int]]], names: list[str], now_min: int 
         last = at
     top = max(segments, key=lambda s: (s[2], s[1] - s[0]), default=[0, DAY, 0])
     if top[2]:
-        busiest = f"{span(top[0], top[1])} — {top[2]} item{'s' * (top[2] != 1)} blocked" \
+        busiest = f"{span(top[0], top[1])} with {top[2]} item{'s' * (top[2] != 1)} blocked" \
                   + (" together" if top[2] > 1 else "")
     else:
         busiest = f"nothing is blocked {when}"
     gaps = [s for s in segments if s[2] == 0]
     if gaps:
         g = max(gaps, key=lambda s: s[1] - s[0])
-        free = f"{span(g[0], g[1])} — nothing but the lists"
+        free = f"{span(g[0], g[1])} with nothing but the lists"
     else:
-        free = f"none {when} — something is blocked all day"
+        free = f"none {when}: something is blocked all day"
     return {"next": nxt, "busiest": busiest, "free": free}
 
 
@@ -134,8 +134,8 @@ def calendar_get(ctx, start=None, days=1, filter="all"):
     start: "YYYY-MM-DD" (null = today; a week snaps to its Monday). days: 1, 3 or 7. filter: all / sites / apps.
     dates: [{date, label, today}]. rows (by name): {id, name, type, icon, cat, disabled, days: [[[from, to], ...]
     per day] (minutes 0..1440), marks: [[minute, ...] per day] (emergency unlocks) with mark_tips: [[text, ...] per day]
-    (the same marks, "Emergency unlock 14:05–14:25 (YouTube, Reddit)"), sum, sub}. limits: {names,
-    more} of items with a limit that depends on use (not drawn). categories: [{key, name, color, color_light}].
+    (the same marks, "Emergency unlock 14:05 to 14:25 (YouTube, Reddit)"), sum, sub}. limits: {names,
+    more} of items with a limit that depends on use (not drawn). categories: [{key, name, color, color_light, about}].
     summary: {next, busiest, free} in Day view, else null. prev / next: the `start` of the previous / next page."""
     if type(days) is not int or days not in RANGES:
         raise ApiError("Bad request: 1, 3 or 7 days expected.")
@@ -215,5 +215,5 @@ def calendar_get(ctx, start=None, days=1, filter="all"):
             "dates": [{"date": x.isoformat(), "label": DAY_NAMES[x.weekday()][:3] if days == 7 else
                        f"{DAY_NAMES[x.weekday()][:3]} {x.day:02d}", "today": x == today} for x in dates],
             "rows": rows, "limits": {"names": limited[:MAX_LIMIT_NAMES], "more": max(0, len(limited) - MAX_LIMIT_NAMES)},
-            "categories": [{k: c[k] for k in ("key", "name", "color", "color_light")} for c in cats],
+            "categories": [{k: c[k] for k in ("key", "name", "color", "color_light", "about")} for c in cats],
             "summary": summary}

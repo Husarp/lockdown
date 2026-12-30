@@ -541,7 +541,7 @@ def test_a_kind_the_page_invents_is_refused_by_python_and_the_error_is_shown(ov,
     page.evaluate("document.querySelector('.fs .kinds input').value = 'nope'")
     page.click("button[data-action='use']")
     page.wait_for_selector(".fs-err")
-    assert "gone" in ov.text(".fs-err") and ov.answers == []
+    assert "deleted" in ov.text(".fs-err") and ov.answers == []
 
 
 def test_cancel_in_the_emergency_list_during_the_wait_returns_to_the_screen_with_a_fresh_wait(ov, page):

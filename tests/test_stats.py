@@ -18,7 +18,7 @@ def fill(db, start, minutes, exe, site="", active=True):
 
 def test_totals_sessions_focus_timeline(tmp_path):
     db = Database(tmp_path / "t.db")
-    fill(db, at(9), 30, "code.exe")                 # 09:00-09:30 VS Code
+    fill(db, at(9), 30, "code.exe")                 # 09:00 to 09:30 VS Code
     fill(db, at(9, 30), 10, "chrome.exe", "youtube.com")
     fill(db, at(9, 40), 10, "code.exe", active=False)   # passive foreground time
     fill(db, at(11), 20, "code.exe")                # after a break: new session

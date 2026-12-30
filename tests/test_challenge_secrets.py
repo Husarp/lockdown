@@ -368,7 +368,7 @@ def test_wrong_tries_in_a_row_make_the_next_one_wait_also_in_another_run_or_proc
 
 def test_the_first_password_is_free_and_gives_no_recovery_code(ctx, api):
     locked(ctx)
-    assert "same" in error(api.antibypass_password_set(PW, PW + "x"))
+    assert "match" in error(api.antibypass_password_set(PW, PW + "x"))
     assert "At least" in error(api.antibypass_password_set("abc", "abc"))
     out = data(api.antibypass_password_set(PW, PW))
     assert out["secrets"]["password"]["set"] and "recovery_code" not in out
@@ -430,7 +430,7 @@ def test_authenticator_setup_needs_a_current_code_and_replacing_it_the_challenge
     data(api.antibypass_save({"steps": [step("totp", "t"), step("phrase", "s0", 30)]}, True))
     ticket = needs_ticket(api.antibypass_unlock_to_edit())
     assert data(api.challenge_begin(ticket))["mode"] == "totp"
-    assert "isn't right" in error(api.challenge_submit(ticket, code_at(secret, epoch["t"])))
+    assert "already used" in error(api.challenge_submit(ticket, code_at(secret, epoch["t"])))
     api.challenge_cancel(ticket)
     # replacing it: the challenge (which asks the OLD authenticator)
     again = data(api.antibypass_totp_begin())
@@ -529,7 +529,7 @@ def test_the_guard_makes_wrong_tries_wait_and_says_so(ctx, api, epoch):
     data(api.challenge_begin(ticket))
     for _ in range(cs.FREE_TRIES):
         assert "isn't the password" in error(api.challenge_submit(ticket, "nope"))
-    assert "wait 1 s" in error(api.challenge_submit(ticket, PW))
+    assert "Wait 1 s" in error(api.challenge_submit(ticket, PW))
     epoch["t"] += 1
     assert data(api.challenge_submit(ticket, PW))["passed"]
 
@@ -629,7 +629,7 @@ def test_supervisor_is_separate_throttled_and_not_exported(ctx, api, epoch):
     data(api.challenge_begin(ticket))
     for _ in range(cs.FREE_TRIES):
         assert error(api.challenge_submit(ticket, {"supervisor": "bad"}))
-    assert "wait" in error(api.challenge_submit(ticket, {"supervisor": code}))
+    assert "Wait" in error(api.challenge_submit(ticket, {"supervisor": code}))
     secret = cs.load(ctx.db)["supervisor"]["secret"]
     assert secret not in json.dumps(data(api.antibypass_get()))
     assert secret not in json.dumps(backup.export(ctx.db))
@@ -788,7 +788,7 @@ def test_supervisor_slowdown_carries_across_cancel_and_reopen(ctx, api, epoch):
     done = []
     ticket = needs_ticket(ctx.guard.request(["change"], lambda: done.append(1)))
     data(api.challenge_begin(ticket))
-    assert "wait" in error(api.challenge_submit(ticket, {"supervisor": code}))
+    assert "Wait" in error(api.challenge_submit(ticket, {"supervisor": code}))
     assert done == []
     epoch["t"] += 1
     assert data(api.challenge_submit(ticket, {"supervisor": code}))["passed"] and done == [1]

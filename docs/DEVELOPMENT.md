@@ -20,7 +20,8 @@ The page for users is the [README](../README.md).
   app browser with icons, daily limits for apps, groups with shared rules + extra limits per member (on top of the group's)
   and their own way of blocking members (close / minimize / cut internet; can't load / close the tab / go back),
   "N minutes allowed during blocked hours", warnings before blocks + reminders while in use + "block started".
-- **Blocking UI:** five tabs — **Overview** (everything with rules as chips, sortable, Edit/Remove), **Groups** (list + editor), **Add** (pick a site or app,
+- **Blocking UI:** 5 tabs. **Overview** (all items with rules, groups as 1 row with the members under an arrow,
+  sortable, Edit/Remove), **Groups** (a grid of cards + editor), **Add** (pick a site or app,
   tick any number of blockers: hours, time limit, opening limit, permanent, temporary), **Site protection** (always-on
   lists, your own lists, blocked words, allowed-anyway) and **Calendar** (one row per blocked item with its blocked
   stretches as bars; Day / 3 days / Week; emergency unlocks marked; summary cards for the day). Site suggestions while typing,
@@ -38,24 +39,26 @@ The page for users is the [README](../README.md).
   use one; never for permanently-blocked items).
 
 - **Dashboard** (home page) and **Screen Time** (Overview / Apps / Websites / Switches, Today to 30 days) with
-  categories (productive / neutral / distracting + your own, with your colours - click a category to change it). Your Steam games and purely-for-fun sites / apps (game
-  launchers, streaming, short video) start as Distracting.
+  categories (productive / neutral / games / video / social / distracting + your own, with your colors and a
+  chip for changes). Video and Social count as Distracting for blocking. Your Steam games start as Games, game
+  launchers as Distracting, and streaming and social sites as Video and Social if no block changes.
   Hover a chart for details. Themes: Dark, AMOLED, Light, Match Windows + any accent colour (Settings > Appearance).
 - **Protection lists** (Blocking > Protection): always-on community lists of scam, phishing, malware and adult sites
-  (gambling optional; ~4.3M sites from HaGeZi, Block List Project, Phishing Army, URLhaus), updated daily with a
-  download progress, with exceptions and a "check a site" box. Blocked by the service's own DNS filter.
+  (gambling and news optional; ~4.3M sites from HaGeZi, Block List Project, Phishing Army, URLhaus, News Blocklist),
+  updated daily with a download progress, with exceptions and a "check a site" box. Blocked by the service's own DNS
+  filter.
   Also **forced SafeSearch** (Google / Bing / DuckDuckGo, YouTube Restricted Mode) and **blocked words**: the browser
   tab in front is closed (or sent back) when its address or title has a blocked word (ready-made English and Polish
   adult word lists you can open and edit, your own words, exceptions).
 - **Modes** (Phase 6a): Work / Study / Focus (Pomodoro) / Do Not Disturb / Relax + your own - each blocks a
   category plus picked sites/apps while it's on; start for a while, until a time or until stopped (optionally locked),
-  or on a schedule; also from the tray menu.
+  or on a schedule; also from the top bar and the tray menu.
 - **Reminders** (Phase 6b): bedtime overlay, break reminders (optionally forced), your own reminders (interval / set
   times / random) with snooze, "did you really do it?" check and quotes; they wait while you're in a full-screen game.
   At most one interruption every 20 minutes (what falls due in between arrives together), a reminder you keep
   dismissing asks half as often for the rest of the day, and reminders due around a break ride along in it.
   A strict break minimises your windows; apps on your "Allowed during breaks" list (Lockdown + Settings by
-  default) stay usable. **Grey screen during bedtime** (Sleep card, off by default): the whole screen goes grey from
+  default) stay usable. **Gray screen during bedtime** (Sleep card, off by default): the whole screen is gray from
   bedtime until wake-up time - not while an emergency unlock or a silent pause holds the alerts - and the colour
   comes back after; turning it off while bedtime is Important goes through Anti-Bypass.
 - **The window:** a web page in a native window (Edge WebView2; the installer adds the runtime where Windows lacks
@@ -67,7 +70,7 @@ The page for users is the [README](../README.md).
   pasting; optionally word by word in a 3×3 grid of boxes picked at random - macros can't type blindly)
   and/or only during chosen hours; tightening is always instant. The tray app and the service come back
   within a minute if they're closed; a new time zone counts only after 24 hours; uninstalling asks for the challenge.
-- **Pause my blocks (0.84.8):** on the Anti-Bypass page or from the tray ("Pause my blocks..."): every site and app on
+- **Pause blocks (0.84.8):** on the Anti-Bypass page or from the tray ("Pause blocks..."): every site and app on
   your list - items, groups, modes, categories; hours, time limits, opening limits, temporary and permanent blocks -
   is unblocked for 30 min, 1 h, 2 h, 4 h or the rest of the day (until the next reset time), then blocked again by
   itself. Optionally **Silence all notifications** for the same while (warnings, reminders, bedtime and break
@@ -109,10 +112,11 @@ The page for users is the [README](../README.md).
 - Apps are matched by exe name. The service checks running processes 4x per second: an app started while blocked
   is killed at once; one that was already open when its block began is asked to close (like clicking X) and
   force-closed after 10 s. "Minimize" keeps the app running but the tray agent minimizes it whenever it comes to the
-  front; "Grey it" keeps it open too, but the whole screen goes grey while it is in front and the colour comes back
+  front; "Gray it" leaves the app open too, and the whole screen is gray while the app is in front. The color is back
   when you leave it (the tray agent does it with Windows' Magnification API, no admin needed; Windows' own Color
-  filters are a separate setting, never touched - Lockdown only undoes the grey it applied); "Block internet" adds a
-  Windows Firewall rule. "Also close its background processes" (with Close app)
+  filters are a separate setting. Lockdown undoes only its own gray); "Block internet" adds
+  Windows Filtering Platform filters and also applies with Windows Firewall off. "Also close its background
+  processes" (with Close app)
   closes, once the app is gone, what it started and whatever runs from its install folder. Windows' own processes
   can't be blocked.
 - Groups (Blocking > Groups) hold shared rules; members inherit them, and a group daily limit is one total for
@@ -123,8 +127,8 @@ The page for users is the [README](../README.md).
   limit, opening limit, temporary), also one the group itself doesn't have. An app that is closed the moment it
   opens (because it is blocked) doesn't use up the group's openings. Extra limits only tighten - adding or
   tightening one is free, removing or relaxing one goes through Anti-Bypass. Warnings/reminders are set on the Notifications page.
-- **How a group's members are blocked (0.84.11):** the group editor's "How members are blocked" chooses it for all
-  members - apps: Close app (+ its background processes) / Minimize / Grey it / Block internet; sites: Can't load it / Close
+- **Block method for group members (0.84.11):** the group editor's "Block method" applies to all
+  members. Apps: Close app (+ its background processes) / Minimize / Gray it / Block internet; sites: Can't load it / Close
   the tab / Go back. A member's extra-limits window can add to that for that member only (the group's way is
   greyed there - a member can never be weaker than its group). A group with nothing ticked blocks each member the
   way it was set when it was added (every group from before 0.84.11). A block by the item's own rules keeps the
@@ -143,8 +147,9 @@ The page for users is the [README](../README.md).
   doesn't unlock anything; clock changes are logged.
 - Site icons are downloaded once from Google's favicon service and cached in `%LOCALAPPDATA%\Lockdown\icons`
   (a letter icon is shown when offline).
-- The service also listens on `127.0.0.1:80/443`: when a browser tries to open a blocked site, it records which
-  site and why; the tray agent turns that into a notification (configurable on the Notifications page) - only when
+- The service also listens on `127.0.0.1:80/443` and `[::1]:80/443`. When a browser opens a blocked site, the
+  service records the site and the reason. The tray agent shows a notification (configurable on the Notifications
+  page) only when
   a browser window in front (focused, or in front on another monitor) shows that site around then, i.e. you tried
   to open it (0.84.10). Hits from embedded videos, thumbnails, other programs or the DNS filter are recorded
   (network log, Blocked visits) but stay silent.
@@ -152,9 +157,10 @@ The page for users is the [README](../README.md).
   While a full-screen app (a game) is in front Lockdown never draws a window of its own: everything, held
   reminders too, goes out as a normal Windows notification, which Windows may hold in the notification centre.
 - **DNS filter** (protection lists - millions of sites, far too many for the hosts file, which makes Windows' DNS hang):
-  the service runs a small DNS server on `127.0.0.1` / `::1` port 53. Connected network adapters are set to DNS
-  "127.0.0.1, <their own DNS servers>" (+ `::1` for IPv6): listed sites get 127.0.0.1, everything else is passed to
-  the network's DNS. If the service stops, Windows falls back to the network's DNS (internet keeps working, lists
+  the service runs a small DNS server on `127.0.0.1` / `::1` port 53. Connected network adapters, except tunnel
+  and VPN adapters, are set to DNS "127.0.0.1, <their own DNS servers>" (+ `::1` for IPv6): listed sites and their
+  subdomains get 127.0.0.1 (`::1` for IPv6), everything else is passed to the DNS servers of the adapter that carries
+  internet traffic. While the service is stopped, Windows uses the network's DNS (the internet is still available, lists
   not enforced). Original settings are saved and restored on uninstall or with `service.py restore-dns`.
 - Service log: `C:\ProgramData\Lockdown\lockdown.log`.
 - **Data kept:** per-minute screen time, the switch log, blocked visits and reminder answers for 32 days; older days
@@ -264,7 +270,12 @@ are in `assets/fonts`.
 
 ## Known limitations
 
-- The hosts file has no wildcards: blocking `reddit.com` also blocks `www.reddit.com`, but not other subdomains
-  unless they are listed (the quick-list, and typing a known site's domain, include the common ones).
+- The hosts file has no wildcards and blocks only `reddit.com` and `www.reddit.com`. The DNS filter blocks all other
+  subdomains of your sites and of the domains on the protection lists, for lookups that use the filter.
 - Closing open connections works for IPv4 TCP only, and uses the site's IPs as resolved at block time
   (big sites on CDNs may use other IPs too).
+- While the DNS filter is on, WFP filters block DNS (ports 53 and 853) to all other servers, including DNS servers set
+  by hand and the fallback DNS. Stopping the service turns the filter and this block off.
+- Lockdown does not change the DNS settings of tunnel and VPN adapters, and the WFP filters allow the DNS servers of
+  these adapters. Lookups that Windows sends to the DNS servers of a connected VPN skip the DNS filter. The hosts file
+  still blocks the exact names on your list.

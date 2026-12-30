@@ -40,12 +40,17 @@ An emergency unlock is there for when you really need it.
 <details><summary><b>Everything it can do</b></summary>
 
 - **Blocking:** permanent, by hours and weekdays, temporary; single sites and apps or whole groups with shared rules
+- **Site categories:** search by category name, such as news or shopping, and blocks for a whole category
+- **Groups:** duplicates, rules copied between groups, and several apps or a pasted site list added together
+- **Hours:** week view with presets for all day, work hours, evening and night
 - **Limits:** time or number of openings, per day, week or month, with a different amount for each weekday
 - **Ways to block:** close the app, minimise it, turn the screen grey or cut its internet; for sites, don't load, close the tab or go back
-- **Protection lists:** scam, malware and adult sites, updated every day, plus SafeSearch and blocked words
-- **Modes:** work, study, focus with breaks, do not disturb, relax, or your own
+- **Protection lists:** scam, malware and adult sites, updated daily, with an optional news list, SafeSearch and blocked words
+- **Modes:** work, study, focus with breaks, do not disturb, relax and custom modes, with a top bar menu
+- **Batch actions:** disable, enable, move to a group or remove several items together
 - **Reminders:** bedtime, breaks and your own
 - **Screen time:** by app, site and category, with a calendar and export
+- **Categories:** productive, neutral, games, video, social, distracting and custom, with Video and Social included in Distracting blocks
 - **Network log:** which app connected where
 - **On Android:** blocking, time limits, modes, reminders, screen time and widgets
 
@@ -55,7 +60,11 @@ An emergency unlock is there for when you really need it.
 
 - A small Windows service runs in the background and keeps your rules in force, also when the window is closed.
 - **Sites** are blocked for the whole computer, without a browser extension. Pages that are already open lose their connection.
+- **Protection lists** also block all subdomains of listed sites, such as shop.example.com for example.com.
+- **With a VPN** connected, Lockdown sends site lookups through the VPN and does not change the VPN settings. Lookups that Windows sends directly to the VPN are not checked against the protection lists.
 - **Apps** are recognised by their program. One that is open when its block begins is first asked to close, so you can save your work, and closed for you a few seconds later.
+- **Internet blocks for apps** also apply when Windows Firewall is off.
+- **Other DNS servers** are blocked while Lockdown checks site lookups. DNS servers from a connected VPN are allowed.
 - **Limits** count only what is in front of you. Time on sites is counted in Chrome, Edge, Brave and Firefox.
 - **Loosening a rule** asks for the challenge you chose, such as typing a long text or waiting for certain hours.
 

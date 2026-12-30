@@ -38,13 +38,13 @@ MAX_TIMELINE_SEGMENTS = 150            # the timeline draws the longest ones any
 # key -> what the Display settings dialog calls it. This order is the default order of the cards.
 CARDS = {"stats": "Numbers at the top", "today": "Today", "limits": "Limits today", "coming": "Coming up",
          "week": "Last 7 days", "visits": "Blocked visits today", "glance": "At a glance",
-         "active": "Active blocks", "bedtime": "Bedtime", "pause": "Pause my blocks",
+         "active": "Active blocks", "bedtime": "Bedtime", "pause": "Pause blocks",
          "emergency": "Emergency unlocks left", "apps": "Most used apps today"}
 ST_TABS = ("Overview", "Apps", "Websites", "Switches")     # (the Calendar tab is Screen Time's own page)
 ST_RANGES = tuple(stats.RANGES)
 COMING_MAX, VISITS_MAX, ACTIVE_MAX, APPS_MAX = 4, 4, 6, 5
 LOW_LIMIT_SEC = 30 * 60                # "about N minutes of use left" shows from this little left
-GOOD, WARN, BAD = "ok", "warn", "bad"  # the tone of a number: green, amber, red (muted = no tone)
+GOOD, WARN, BAD = "ok", "warn", "bad"  # the tone of a number: ok, warn, bad (the page adds a red dot), muted: none
 
 
 # ---------------------------------------------------------------- Display settings (which cards, in what order)
@@ -362,9 +362,9 @@ def _blocked_stat(d: _Day) -> dict:
     starts = [e for e in d.coming if e["kind"] == "start"]
     nxt = f"Next: {starts[0]['title']} at {when_text(starts[0]['when'], d.now)}" if starts else "Nothing else coming up today"
     if snap.off:    # rules still say "blocked", but nothing acts on them
-        return {"value": f"0 of {total}", "note": "Lockdown is off - not enforced", "tone": BAD, "next": nxt}
+        return {"value": f"0 of {total}", "note": "Lockdown is off", "tone": BAD, "next": nxt}
     if not snap.running:
-        return {"value": f"0 of {total}", "note": "Service stopped - not enforced", "tone": BAD, "next": nxt}
+        return {"value": f"0 of {total}", "note": "The service is stopped", "tone": BAD, "next": nxt}
     return {"value": f"{snap.blocks['count']} of {total}", "note": nxt, "tone": "muted", "next": nxt}
 
 
@@ -400,15 +400,6 @@ def _card_stats(d: _Day) -> dict:
     return {"screen": _screen_stat(d), "blocked": _blocked_stat(d), "switches": _switch_stat(d), "saved": _saved_stat(d)}
 
 
-def _css_color(cat: dict) -> str:
-    """A built-in category keeps the theme's own colour until the owner picks one; their own colours are as chosen."""
-    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)"}
-    defaults = {c[0]: c[2] for c in categories.BUILTIN}
-    if cat["key"] in own and cat["color"] in defaults[cat["key"]] and cat["color_light"] in defaults[cat["key"]]:
-        return own[cat["key"]]
-    return cat["color"]
-
-
 def _card_today(d: _Day) -> dict:
     db = d.db
     saved, cats = db.categories(), categories.load(db)
@@ -426,11 +417,12 @@ def _card_today(d: _Day) -> dict:
         segments = sorted(sorted(segments, key=lambda g: -g[1])[:MAX_TIMELINE_SEGMENTS])
     start_hour = min(6, int(d.rows[0]["minute"][11:13])) if d.rows else 6
     used = {kind for _, _, kind in segments}
-    colors = {c["key"]: _css_color(c) for c in cats}
-    legend = [{"key": c["key"], "name": c["name"], "color": colors[c["key"]]} for c in cats
-              if c["key"] in used or c["builtin"]] + [{"key": "idle", "name": "Unclassified", "color": "var(--cat-idle)"}]
+    colors = {c["key"]: categories.css_color(c) for c in cats}
+    legend = [{"key": c["key"], "name": c["name"], "color": colors[c["key"]], "about": c["about"]} for c in cats
+              if c["key"] in used or c["builtin"]] + [dict(categories.IDLE)]
     return {"segments": [{"start": s, "len": n, "kind": k} for s, n, k in segments], "start_hour": start_hour,
-            "colors": colors, "names": {**{c["key"]: c["name"] for c in cats}, "idle": "Unclassified"}, "legend": legend}
+            "colors": colors, "names": {**{c["key"]: c["name"] for c in cats}, "idle": categories.IDLE["name"]},
+            "legend": legend}
 
 
 def _limit_row(e: dict, now, usage, looks: dict | None = None) -> dict:
@@ -445,7 +437,7 @@ def _limit_row(e: dict, now, usage, looks: dict | None = None) -> dict:
     elif kind == "allowance":    # here period is the end of the blocked stretch, and limit is in seconds
         spare = limit - used
         text = f"{stats.hm(used)} of {stats.hm(limit)} allowed during blocked hours (until {period:%H:%M})"
-        left, label = (f"{stats.hm(spare)} left" if spare > 0 else "used up"), name + " - allowance"
+        left, label = (f"{stats.hm(spare)} left" if spare > 0 else "used up"), name + " (allowance)"
     elif kind == "time":
         words = period_words(period, now, usage.clock)
         when = "" if words == PERIOD_WORDS["day"] else f" {words}"    # ("today" goes without saying here)
@@ -453,7 +445,7 @@ def _limit_row(e: dict, now, usage, looks: dict | None = None) -> dict:
         left, label = (f"{stats.hm(spare)} left" if spare > 0 else "limit reached"), name
     else:
         text = f"{used} opens of {limit} {period_words(period, now, usage.clock)}"
-        left, label = (f"{limit - used} left" if used < limit else "limit reached"), name + " - opens"
+        left, label = (f"{limit - used} left" if used < limit else "limit reached"), name + " (opens)"
     row = {"key": f"{label}|{kind}", "name": label, "icon": icon, "left": left, "text": text, "tone": tone,
            "frac": round(min(max(frac, 0.0), 1.0), 4), "blocked": bool(e["blocked"])}
     if look:
@@ -567,7 +559,7 @@ def _card_glance(d: _Day) -> dict:
         span = range(hours[0], hours[-1] + 1)
         quiet = min(span, key=lambda h: summary["per_hour"].get(h, 0))
         n = summary["per_hour"].get(quiet, 0)
-        entries.append({"label": "Quietest hour", "main": f"{quiet:02d}:00 - {quiet + 1:02d}:00",
+        entries.append({"label": "Quietest hour", "main": f"{quiet:02d}:00 to {quiet + 1:02d}:00",
                         "extra": f"{n} switch{'es' * (n != 1)}"})
     goal = d.goal
     streak = _streaks(d, goal)

@@ -5,6 +5,7 @@
 //   when blocked     the ways for its kind (js/ways.js): Close app / Minimize / Block internet, Can't load it / Close the tab /
 //                    Go back, a program file: Close or Minimize only
 //   blockers         the rail of R19 (js/rules/rail.js): By time, Time limit, Opening limit, Permanent, Temporary
+//   group            the group for the new items (add_group.js), with no blocker required
 // Enter in the search box or the name submits. Several picked targets get the same blockers (one Api call each, one notice).
 //
 // Python does all the judging (webapi/blocking_edit.py): this page sends what was typed and ticked as FORMS, never rule dicts
@@ -17,9 +18,10 @@ import { draftCall, FAILED } from "../../draft.js";
 import { iconImg } from "../../appicon.js";
 import { createPicker, fileName, isHosted, keyOf, labelOf, normalizeHost } from "../../targetpicker.js";
 import { createWays, defaultWays, groupOf, GROUPS, waysProblem } from "../../ways.js";
-import { esc, ic, setText, skCard, toast } from "../../ui.js";
+import { esc, ic, kic, setText, skCard, toast } from "../../ui.js";
 import { createEditHead, groupsLine, title as editTitle } from "./edit.js";
 import { blockNow, mergeBlockNow } from "./block_now.js";
+import { createGroupField } from "./add_group.js";
 import "../../suggest.js";           // (needed by targetpicker.js: named here too, so it is fetched in the same round as the files above)
 
 export const freshMs = 60_000;
@@ -28,11 +30,11 @@ export const freshMs = 60_000;
 // editors and stylesheet - the biggest part of this tab) is fetched, from the moment this file runs, while the tab is built.
 // The list comes first on screen; the rail takes its place a moment later.
 const started = typeof document !== "undefined";
-let earlyList = started ? ld.call("suggest", "", "all", 60) : null;
+let earlyList = started ? ld.call("suggest_counted", "", "all", "list") : null;
 if (earlyList) earlyList.catch(() => {});          // (never "unhandled": the picker that takes it sees the error)
 const railModule = started ? import("../../rules/rail.js") : null;
 const ADD_TITLE = "Add a site, app or category";
-const HINT = "Tick apps and sites on the left, or type a website and press Enter. You can add many at once - they all get the same blockers.";
+const HINT = "Choose apps and sites on the left, or type a website and press Enter. All of your picks get the same blockers.";
 
 // ---------------------------------------------------------------- plain helpers (tested in node)
 
@@ -61,12 +63,12 @@ export function noticeOf(done) {
 /** What a request that went through the challenge stands for (Python's own words don't come back after it). */
 export const passedResult = (t, what) => ({
   result: what, name: t.name || t.target,
-  notice: what === "merged" ? `${t.name || t.target} was already on the list - blockers merged` : `${t.name || t.target} saved`,
+  notice: what === "merged" ? `${t.name || t.target} was already on the list. Blockers merged` : `${t.name || t.target} saved`,
 });
 
 // ---------------------------------------------------------------- state
 
-let tab = null, root = null, picker = null, rail = null, ways = null, head = null;
+let tab = null, root = null, picker = null, rail = null, ways = null, head = null, groupField = null;
 let railReady = null, pendingRules = null;           // the rail comes a moment after the rest: its promise, and rules to show once it is here
 let mode = "add", item = null, busy = false, navSeq = 0, clock = null;
 let pillSig = "", lastSingle = "", warmed = false;
@@ -78,7 +80,6 @@ const STYLE = `<style>
 .ad { flex: none; display: grid; gap: var(--sp-4); align-content: start; }
 .ad-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); }
 .ad-head h2 { flex: 1 1 auto; min-width: 0; }
-.ad-bar { width: 3px; height: calc(24px * var(--s)); border-radius: 2px; background: var(--brand); flex: none; }
 .ad-editacts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ad-info { margin: 0; }
 .ad-top { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(calc(300px * var(--s)), 1fr); gap: var(--sp-4); align-items: start; }
@@ -88,6 +89,7 @@ const STYLE = `<style>
 .ad-pills .pill { max-width: 100%; }
 .ad-pills .pill .ellip { max-width: calc(260px * var(--s)); }
 .ad-name { display: grid; gap: var(--sp-1); }
+.ad-group { display: grid; gap: var(--sp-1); justify-items: start; }
 .ad-err { margin: 0; }
 .ad-actions { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
@@ -95,7 +97,7 @@ const STYLE = `<style>
 </style>`;
 
 const pillOf = (t) => {
-  const icon = t.kind === "category" ? `<span class="aic aic-sm" style="--c:var(--brand);--fg:var(--on-brand)">${ic("layers")}</span>`
+  const icon = t.kind === "category" ? `<span class="aic aic-sm k-brand">${ic("layers")}</span>`
     : `<span class="aic aic-sm">${iconImg(t.kind, t.target)}</span>`;
   return `<span class="pill" title="${esc(t.target)}">${icon}<span class="ellip">${esc(labelOf(t))}</span>` +
     `<button class="icon-btn icon-btn-sm x" type="button" data-remove="${esc(t.key)}" aria-label="Remove ${esc(labelOf(t))}">${ic("x")}</button></span>`;
@@ -174,6 +176,8 @@ function resetAdd(read = true) {
   picker.reset(read);
   pillSig = lastSingle = "";
   els.name.value = "";
+  groupField.reset();
+  groupField.el.hidden = false;
   for (const g of GROUPS) { touched[g] = false; ways.set(g, defaultWays(g)); }
   pendingRules = null;
   if (rail) rail.load([]);
@@ -199,13 +203,14 @@ function fillEdit(data, note = "") {
   els.info.hidden = !line;
   els.name.value = data.name;
   els.namewrap.hidden = false;
+  groupField.el.hidden = true;
   const t = targets()[0];
   const g = groupOf(t);
   for (const x of GROUPS) touched[x] = true;
   ways.set(g, data.ways);
-  els.pills.innerHTML = `<span class="pill"><span class="aic aic-sm">${data.kind === "category" ? ic("layers") : iconImg(data.kind, data.target)}</span><span class="ellip">${esc(data.kind === "category" ? `category · ${data.name}` : data.targets.join(", "))}</span></span>`;
+  els.pills.innerHTML = `<span class="pill"><span class="aic aic-sm${data.kind === "category" ? " k-brand" : ""}">${data.kind === "category" ? ic("layers") : iconImg(data.kind, data.target)}</span><span class="ellip">${esc(data.kind === "category" ? `category · ${data.name}` : data.targets.join(", "))}</span></span>`;
   pillSig = "";
-  setText(els.seltitle, "What is blocked");
+  setText(els.seltitle, "Editing");
   els.hint.hidden = true;
   if (rail) rail.load(data.rules); else pendingRules = data.rules;
   paint();
@@ -231,7 +236,7 @@ async function applyPrefill(p) {
   let found = null;
   try { found = await ld.call("item_get", null, t.target); } catch (_) { /* then it is added as new */ }
   if (my !== navSeq) return;
-  if (found) { fillEdit(found, `${found.name} is already on the list - its blockers are loaded, change them and Save.`); return; }
+  if (found) { fillEdit(found, `${found.name} is already on the list. Change the loaded blockers, then save.`); return; }
   resetAdd();
   picker.add({ key: keyOf(t.kind, t.target), kind: t.kind, target: t.target, name: t.name, path: t.path, picked: t.kind === "app", steam: false, steamKnown: t.kind === "site",
     file: t.kind === "app" && isHosted(t.target), mine: false });
@@ -241,7 +246,7 @@ async function applyPrefill(p) {
 
 const specOf = (t, forms, single) => ({
   mode: "new", kind: t.kind, target: t.target, name: single ? els.name.value.trim() : t.name || "", picked: !!t.picked, app_path: t.path || null,
-  ways: ways.values(groupOf(t)), rules: forms,
+  ways: ways.values(groupOf(t)), rules: forms, group_id: groupField.value() ? groupField.value().id : null,
 });
 
 /** Python's answer had mistakes: rule ones go under their fields in the rail, the rest in the line over the buttons. */
@@ -287,7 +292,7 @@ async function submitAdd() {
     setBusy(false);
   }
   if (opened) return openEdit(opened.id, opened.notice);
-  if (stop === "cancelled") toast("Not saved - the challenge wasn't passed, so nothing changed.");
+  if (stop === "cancelled") toast("The challenge wasn't passed. Nothing was saved.");
   if (stop) { if (done.length) tab.confirm(noticeOf(done)); return; }
   finish(noticeOf(done) || "Nothing to add");
 }
@@ -305,7 +310,7 @@ async function submitEdit() {
   } finally {
     setBusy(false);
   }
-  if (r === CANCELLED) return toast("Not saved - the challenge wasn't passed, so nothing changed.");
+  if (r === CANCELLED) return toast("The challenge wasn't passed. Nothing was saved.");
   if (r === FAILED) {                                         // (it may be gone: expired, or removed in another window)
     try { await ld.call("item_get", item.id); } catch (_) { resetAdd(); tab.go("overview"); }
     return;
@@ -337,7 +342,7 @@ export function mount(host, t) {
   tab = t;
   root = host;
   host.innerHTML = `${STYLE}<div class="ad">
-    <div class="card ad-head"><span class="ad-bar"></span><h2 data-k="ad-title">${ADD_TITLE}</h2></div>
+    <div class="card ad-head">${kic("k-brand", "plus")}<h2 data-k="ad-title">${ADD_TITLE}</h2></div>
     <p class="small muted ad-info" data-k="ad-info" hidden></p>
     <div class="ad-top" data-k="ad-top">
       <div data-k="ad-pickhost"></div>
@@ -345,6 +350,7 @@ export function mount(host, t) {
         <div class="pills ad-pills" data-k="ad-pills"></div>
         <p class="small muted" data-k="ad-hint">${esc(HINT)}</p>
         <label class="ad-name" data-k="ad-namewrap" hidden><span class="cap">Display name</span><input class="input" data-k="ad-name" placeholder="Display name (optional)" maxlength="80" autocomplete="off" spellcheck="false"></label>
+        <div data-k="ad-grouphost"></div>
         <div data-k="ad-wayshost"></div>
       </div></div>
     </div>
@@ -369,6 +375,8 @@ export function mount(host, t) {
   });
   q("pickhost").replaceWith(picker.el);
   q("wayshost").replaceWith(ways.el);
+  groupField = createGroupField({ onChange: clearError });
+  q("grouphost").replaceWith(groupField.el);
   railReady = railModule.then(({ createRail }) => {
     rail = createRail({ name: currentName, now: trustedNow, onChange: clearError });
     q("railhost").replaceWith(rail.el);
