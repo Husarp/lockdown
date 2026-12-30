@@ -231,3 +231,49 @@ def _cover_glue_reads_only(monkeypatch):
         return
     real = overlay._user32
     monkeypatch.setattr(overlay, "_user32", lambda: _ReadOnlyUser32(real()))
+
+
+# --------------------------------------------------------------------------- the window notes, on Windows too
+# resident/diag.py writes to %TEMP%\lockdown-newui.log, the file of the installed Lockdown. In tests the notes are
+# written to the test data folder.
+@pytest.fixture(autouse=True)
+def _window_notes_in_test_folder(monkeypatch):
+    try:
+        from resident import diag
+    except Exception:
+        return
+    folder = os.environ["LOCKDOWN_DATA_DIR"]
+    monkeypatch.setattr(diag, "path", lambda: diag.Path(folder) / diag.FILE_NAME)
+
+
+# --------------------------------------------------------------------------- tray icons, on Windows
+# pystray registers a window class with the icon's name and id(). A test icon that never runs leaves the class
+# registered, and a later icon at the same address fails with "Class already exists".
+@pytest.fixture(autouse=True)
+def _tray_classes_released(monkeypatch):
+    try:
+        from pystray import _win32
+    except Exception:
+        yield
+        return
+    if not IS_WINDOWS:
+        yield
+        return
+    made, released = [], set()
+    register, unregister = _win32.Icon._register_class, _win32.Icon._unregister_class
+
+    def registered(icon):
+        atom = register(icon)
+        made.append((icon, atom))
+        return atom
+
+    def unregistered(icon, atom):
+        unregister(icon, atom)
+        released.add(id(icon))
+
+    monkeypatch.setattr(_win32.Icon, "_register_class", registered)
+    monkeypatch.setattr(_win32.Icon, "_unregister_class", unregistered)
+    yield
+    for icon, atom in made:
+        if id(icon) not in released and not icon._running:     # (a running icon still has its window)
+            unregister(icon, atom)

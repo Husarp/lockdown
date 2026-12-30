@@ -152,8 +152,14 @@ def edit_via_overview(page, name):
     row = page.locator(f'.vl-row:not([hidden]):has(.name b:text-is("{name}"))').first
     if row.get_attribute("data-t") == "member":                  # (a member of a group: its line opens it)
         row.click()
-    else:
-        row.locator('[data-act="edit"]').click()
+    else:                                                        # (Edit is in the row's ⋯ menu)
+        row.locator('[data-act="more"]').click()
+        page.get_by_role("menuitem", name="Edit", exact=True).click()
+        page.wait_for_function("""() => (document.querySelector('[data-k="ad-title"]')?.textContent || '').includes('Edit')
+            || [...document.querySelectorAll('#menu:not([hidden]) button')].some((b) => b.textContent.includes('Edit its blockers'))""")
+        own = page.get_by_role("menuitem", name="Edit its blockers")
+        if own.count():                                          # (an item that is also in a group: its own blockers)
+            own.click()
     page.wait_for_selector('[data-k="ad-title"]:has-text("Edit")')
 
 
@@ -543,7 +549,7 @@ def test_a_sites_close_the_tab_and_go_back_exclude_each_other(shell, page, env):
     for flag in ("dns", "back"):
         page.uncheck(f'[data-g="site"] [data-flag="{flag}"]')
     submit(page)
-    assert error_shown(page) == "Tick at least one of Can't load it / Close the tab / Go back."
+    assert error_shown(page) == "Tick at least one of Can't load it / Close the tab / Go back / Minimize."
 
 
 def test_an_app_is_added_with_its_ways_and_the_path_from_the_list(shell, page, env):

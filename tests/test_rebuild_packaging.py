@@ -2,6 +2,7 @@
 (a missing runtime is downloaded; a failure is only a warning). Nothing is built; the spec is read as text."""
 import importlib.util
 from contextlib import nullcontext
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,9 @@ def setup(monkeypatch, tmp_path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(module, "INSTALL_DIR", tmp_path / "Lockdown")          # (not the Lockdown installed on this PC)
+    heartbeats = count()
+    monkeypatch.setattr(module, "service_heartbeat", lambda: str(next(heartbeats)))   # (a service that beats on every read)
     return module
 
 
