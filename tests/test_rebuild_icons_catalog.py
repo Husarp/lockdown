@@ -439,6 +439,12 @@ def test_the_real_thread_runs_the_job_off_the_request(tmp_path):
 
 # ================================================================ catalog
 
+@pytest.fixture(autouse=True)
+def _no_open_windows(monkeypatch):
+    """A catalog made without running_now adds this PC's open windows (catalog._running_windows): none in a test."""
+    monkeypatch.setattr(cat, "_running_windows", lambda: {})
+
+
 def make_apps(n=1500, seed=1):
     rng = random.Random(seed)
     words = ["adobe", "discord", "disk", "cleanup", "chrome", "firefox", "steam", "game", "studio", "visual", "code", "tool",

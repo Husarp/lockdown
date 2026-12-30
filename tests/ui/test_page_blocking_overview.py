@@ -857,11 +857,16 @@ def test_item_menu_disable_and_enable_uses_the_existing_draft_flow(shell, page, 
 def test_item_menu_disable_keeps_the_locked_challenge(shell, page, harness):
     autosave(harness, True)
     lock(harness)
+
+    def steam():
+        return next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"]
+    before = steam()                 # (an item never paused stores NULL: the column has no default)
+    assert not before
     open_page(shell, page)
     option(page, "Steam", "Disable").click()
     page.wait_for_selector("#dlg[open] .ch-phrase")
-    assert next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"] == 0
+    assert steam() == before
     page.keyboard.press("Escape")
     dialog_closed(page)
     settle(page)
-    assert next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"] == 0
+    assert steam() == before
