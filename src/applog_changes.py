@@ -41,7 +41,7 @@ NOTIFY = {   # notify.* -> (label, kind)
 }
 EXACT = {"antibypass", "protection", "words", "modes.list", "modes.active", "pause.blocks", "app.off", "agent.exited",
          "stats.categories", "limits.reset", "emergency.tiers", "reminders.sleep", "reminders.break",
-         "reminders.custom", *SIMPLE}
+         "reminders.custom", "search.limits", *SIMPLE}
 IGNORED = {"notify.last_alert"}   # (a timestamp the program keeps)
 
 
@@ -469,13 +469,25 @@ def _reminder_defaults(name: str) -> dict:
     return getattr(reminders, name)
 
 
+# ---- Settings > Search
+
+def _search_limits(old, new):
+    import search_limits
+
+    def shown(cap):
+        return cap or "all matches"
+    a, b = search_limits.parse(old), search_limits.parse(new)
+    return [("change", f"Setting changed: Search ({label}) {shown(a[f])} {ARROW} {shown(b[f])}")
+            for f, label in search_limits.LABELS.items() if a[f] != b[f]]
+
+
 HANDLERS = {
     "antibypass": _antibypass, "protection": _protection, "words": _words, "modes.list": _modes_list,
     "modes.active": _modes_active, "pause.blocks": _pause, "app.off": _off, "agent.exited": _exited,
     "stats.categories": _categories, "limits.reset": _reset, "emergency.tiers": _emergency_tiers,
     "reminders.sleep": lambda o, n: _reminder_named("bedtime", SLEEP_LABELS, _reminder_defaults("DEFAULT_SLEEP"), o, n),
     "reminders.break": lambda o, n: _reminder_named("breaks", BREAK_LABELS, _reminder_defaults("DEFAULT_BREAK"), o, n),
-    "reminders.custom": _custom,
+    "reminders.custom": _custom, "search.limits": _search_limits,
 }
 
 

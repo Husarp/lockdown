@@ -583,10 +583,12 @@ def test_running_and_games_filters_and_the_running_mark(tmp_path):
     assert c.search("nonsense", "")["total"] == len(APPS) + 1                        # (an unknown filter shows everything)
 
 
-def test_at_most_sixty_are_returned_and_the_total_says_how_many_matched(tmp_path):
+def test_every_match_unless_a_limit_cuts_and_the_total_says_how_many_matched(tmp_path):
     c = loaded_catalog(tmp_path, make_apps(300))
     r = c.search("all", "")
-    assert len(r["apps"]) == 60 and r["total"] == 300
+    assert len(r["apps"]) == 300 and r["total"] == 300                           # (limit 0, the default: every match)
+    cut = c.search("all", "", limit=60)
+    assert len(cut["apps"]) == 60 and cut["total"] == 300 and cut["apps"] == r["apps"][:60]
     assert len(c.search("all", "a", limit=10)["apps"]) == 10
 
 

@@ -17,12 +17,12 @@ import { ld } from "./bridge.js";
 import { iconKey, iconUrl, wireIconReady } from "./appicon.js";
 import { confirmDialog } from "./dialog.js";
 import { openMenu } from "./menu.js";
-import { createSuggest } from "./suggest.js";
+import { moreText } from "./searchcap.js";
+import { createSuggest, siteCount } from "./suggest.js";
 import { el, ic, seg, setText } from "./ui.js";
 import { createVList } from "./vlist.js";
 
 export const SEARCH_MS = 120;
-export const LIST_MAX = 60;
 export const KINDS = [["all", "All"], ["apps", "Installed apps"], ["sites", "Websites"], ["files", "Program files"]];
 export const HOSTED_EXT = [".jar", ".class", ".py", ".pyw", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf"];
 // The App browser and the categories are only needed when their button is pressed (or the apps filter is chosen): loaded then, so
@@ -70,8 +70,11 @@ export function classify(text) {
 
 export const keyOf = (kind, target) => `${kind}:${target}`;
 
-/** A list row for a suggestion from Python ({kind: site | app, ...}). */
+/** A list row for a suggestion from Python ({kind: site | app | category, ...}). */
 export function rowOf(m) {
+  if (m.kind === "category") {
+    return { key: keyOf("category", m.key), kind: "category", target: m.key, name: m.name, sub: siteCount(m.count), badge: "category", icon: ["category", m.key] };
+  }
   if (m.kind === "app") {
     return { key: keyOf("app", m.exe), kind: "app", target: m.exe, name: m.name, sub: m.exe + (m.steam ? " · Steam" : ""), badge: m.running ? "running" : m.steam ? "Steam" : "app",
       path: m.path || null, steam: !!m.steam, file: isHosted(m.exe), icon: ["app", m.exe] };
@@ -145,8 +148,9 @@ export function createPicker({ onChange = () => {}, onEnter = () => {}, notify =
 
   function createRow() {
     const n = el(`<label class="row row-sm member-row check ad-row" role="option"><span class="check"><input type="checkbox"></span>` +
-      `<span class="aic"><img alt="" decoding="async" draggable="false"></span><span class="name"><b></b><span></span></span><span class="chip chip-soft"></span></label>`);
+      `<span class="aic"><img alt="" decoding="async" draggable="false">${ic("layers", "sg-tile")}</span><span class="name"><b></b><span></span></span><span class="chip chip-soft"></span></label>`);
     n._in = n.querySelector("input");
+    n._aic = n.querySelector(".aic");
     n._img = n.querySelector("img");
     n._b = n.querySelector("b");
     n._sub = n.querySelector(".name span");
@@ -162,6 +166,8 @@ export function createPicker({ onChange = () => {}, onEnter = () => {}, notify =
     n._sub.hidden = !row.sub;
     setText(n._badge, row.badge);
     n.setAttribute("aria-selected", String(sel.has(row.key)));
+    n._aic.classList.toggle("tile", row.kind === "category");
+    if (row.kind === "category") { delete n._img.dataset.icon; return; }
     const key = iconKey(row.icon[0], row.icon[1]);
     if (n._img.dataset.icon !== key) { n._img.dataset.icon = key; n._img.src = iconUrl(row.icon[0], row.icon[1]); }
   }
@@ -179,11 +185,13 @@ export function createPicker({ onChange = () => {}, onEnter = () => {}, notify =
         const r = await ld.call("apps_list", "all", query);
         loading = r.loading;
         list = r.apps.map((a) => rowOf({ kind: "app", ...a }));
-        note = (await appBrowser()).countText(r.total, r.apps.length, r.loading);
+        note = (await appBrowser()).countText(r.total, r.apps.length, r.loading, !!query);
       } else {
-        const asked = kind === "all" && !query && early ? early : ld.call("suggest", query, kind === "sites" ? "sites" : "all", LIST_MAX);
+        const asked = kind === "all" && !query && early ? early : ld.call("suggest_counted", query, kind === "sites" ? "sites" : "all", "list");
         early = null;                                // (only the very first read can use it)
-        list = (await asked).map(rowOf);
+        const r = await asked;
+        list = r.rows.map(rowOf);
+        note = moreText(r.more, !!query);
       }
     } catch (err) {
       if (my === seq) { setText(foot, (err && err.message) || "The list isn't available."); }

@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 import block_method
 import modes
 import pause
+import site_categories
 import json
 
 from blocker.apps import (PROTECTED, app_folder, exe_name, in_folder, interpreter, is_hosted, kills, list_processes,
@@ -100,7 +101,8 @@ def items_in_use(exe: str | None, url: str | None, idle: bool, items: list[dict]
 def used_categories(exe: str | None, url: str | None, idle: bool, used: list[dict],
                     categories: dict[tuple[str, str], str]) -> set[str]:
     """The categories the thing in front belongs to - what you set on Screen Time for this exe / site, and the
-    category of any blocklist item it matched (those count as Distracting unless you said otherwise)."""
+    category of any matching blocklist item (Distracting by default), and the built-in site list's category of the
+    site (site_categories.py)."""
     out = {modes.item_category(i, categories) for i in used}
     if exe:
         out.add(categories.get(("app", exe.lower()), ""))
@@ -113,6 +115,7 @@ def used_categories(exe: str | None, url: str | None, idle: bool, used: list[dic
             for (kind, name), cat in categories.items():
                 if kind == "site" and (name == host or host.endswith("." + name)):
                     out.add(cat)
+            out.add(site_categories.key_of_host(host) or "")         # (its category of the built-in site list)
     return out - {""}
 
 

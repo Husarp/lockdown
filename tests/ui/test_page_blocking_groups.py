@@ -27,9 +27,9 @@ class FakeCatalog:
     def __init__(self, apps):
         self.apps = apps
 
-    def search(self, kind="all", query="", limit=60):
+    def search(self, kind="all", query="", limit=0):          # (limit 0 = every match, as resident/catalog.py)
         found = [a for a in self.apps if query.lower() in (a["name"] + " " + a["exe"]).lower() and (kind != "games" or a["steam"])]
-        return {"apps": found[:limit], "total": len(found), "loading": False}
+        return {"apps": found[:limit] if limit else found, "total": len(found), "loading": False}
 
 
 @pytest.fixture(autouse=True)
@@ -475,6 +475,21 @@ def test_a_website_typed_in_the_box_can_be_added_and_a_listed_one_cannot_be_adde
     sites = {i["target"]: i for i in harness.db.list_items()}
     assert "example.org" in sites and sites["example.org"]["item_type"] == "site"
     assert item_id(harness, "Example") in group(harness)["members"]               # (named the way the Add tab names it)
+
+
+def test_typing_a_category_name_finds_the_category_and_ticking_it_makes_one_member(shell, page, harness):
+    open_fun(shell, page)
+    page.fill('[data-k="g-search"]', "news")
+    wait_for(page, "[...document.querySelectorAll('[data-k=\"g-mlist\"] > .vl-row:not([hidden]) .name b')].some(b => b.textContent === 'News')")
+    row = member_row(page, "News")
+    assert row.locator(".name span").inner_text().startswith("category · ") and "tile" in row.locator(".ge-ic").get_attribute("class").split()
+    row.locator("input").check()
+    assert page.inner_text('[data-k="g-mcount"]') == "4 members"
+    page.click('.ge-top button:has-text("Done")')
+    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    news = next(i for i in harness.db.list_items() if i["target"] == "list:news")
+    assert (news["item_type"], news["display_name"], news["block_type"]) == ("category", "News", "dns")
+    assert news["id"] in group(harness)["members"]
 
 
 def open_add_menu(page):

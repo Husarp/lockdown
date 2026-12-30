@@ -9,6 +9,8 @@ inline, no console errors, and the numbers (first open, typing, nothing running 
 
 What can only be proven on Windows: the real Open dialog behind "Browse for a file..." (its path is faked here), real icons,
 and the page inside WebView2 (this is Chrome)."""
+import re
+
 import pytest
 
 import antibypass as ab
@@ -205,10 +207,27 @@ def test_typing_shows_suggestions_one_frame_after_the_debounce(shell, page, env,
     assert 100 <= got <= 120 + 130                                  # the debounce, the call and one frame (a busy machine: slack)
     assert page.inner_text(".sg-h").lower() == "suggestions · “redd”"
     names = page.eval_on_selector_all(".sg-row:not([hidden]) b", "els => els.map(e => e.textContent)")
-    assert names[0] == "Reddit" and len(names) <= 8
+    assert names[0] == "Reddit" and page.locator(".sg-more").is_hidden()          # (no cap set: every match shows)
     assert page.inner_text(".sg-row .chip") == "site"
     assert "Steam games sit under Steam" in page.inner_text(".sg-f")
     assert not page.is_visible("[data-clear]")                       # (no "mine" entry shows)
+
+
+def test_with_no_cap_every_match_shows_and_the_dropdown_scrolls(shell, page, env):
+    open_add(shell, page)
+    type_in_search(page, "e")
+    page.wait_for_function("document.querySelectorAll('.sg:not([hidden]) .sg-row:not([hidden])').length > 8")
+    assert page.evaluate("(() => { const l = document.querySelector('.sg-list'); return l.scrollHeight > l.clientHeight; })()")
+    assert page.locator(".sg-more").is_hidden()
+
+
+def test_a_cap_of_settings_search_cuts_the_suggestions_and_says_how_many_more_match(shell, page, env):
+    env.db.set_setting("search.limits", '{"suggest": 2}')
+    open_add(shell, page)
+    type_in_search(page, "e")
+    page.wait_for_selector(".sg:not([hidden]) .sg-more:not([hidden])")
+    assert page.locator(".sg-row:not([hidden])").count() == 2
+    assert re.fullmatch(r"\d+ more matches not shown\. Typing more narrows the list\.", page.inner_text(".sg-more"))
 
 
 def test_my_own_sites_show_clear_my_suggestions_and_it_is_ungated(shell, page, env):
@@ -265,6 +284,27 @@ def test_picking_a_suggestion_selects_it_and_shows_its_ways_and_name(shell, page
     assert page.is_visible('[data-g="site"]') and not page.is_visible('[data-g="app"]')
     page.click(".ad-pills [data-remove]")                              # the pill's x
     assert pills(page) == [] and not page.is_visible('[data-g="site"]')
+
+
+def test_typing_a_category_name_shows_the_category_first_and_adding_it_blocks_its_sites(shell, page, env):
+    from importer import popular
+    news = {d for s in popular.load_sites() if s.get("category") == "News" for d in s["domains"]}
+    count = sum(1 for s in popular.load_sites() if s.get("category") == "News")
+    open_add(shell, page)
+    type_in_search(page, "news")
+    page.wait_for_selector(".sg:not([hidden]) .sg-row")
+    first = page.locator(".sg-row:not([hidden])").first
+    assert first.locator("b").inner_text() == "News" and first.locator(".chip").inner_text() == "category"
+    assert first.locator(".sg-name span").inner_text() == f"{count} sites"
+    first.click()
+    assert pills(page) == ["category · News"] and ticked_ways(page, "site") == ["dns"]
+    assert page.is_visible('[data-g="site"]') and not page.is_visible('[data-g="category"]')
+    tick(page, "permanent")
+    submit(page)
+    on_overview(page)
+    item = items(env)["News"]
+    assert (item["item_type"], item["target"], item["block_type"]) == ("category", "list:news", "dns")
+    assert news <= set(env.db.blocked_hostnames())
 
 
 # ================================================================ adding

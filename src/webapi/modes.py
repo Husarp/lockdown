@@ -29,6 +29,7 @@ import applog
 import applog_changes
 import block_method
 import modes
+import site_categories
 import supervisor_actions
 from blocker import hosts
 from blocker.apps import PROTECTED, block_flags, exe_name, in_folder, is_hosted, make_block_type, typed_path
@@ -514,6 +515,10 @@ def _build_extra(spec: dict, cats: dict | None = None) -> dict:
     name = _text(spec.get("name"), "Display name", MAX_EXTRA_NAME)
     if kind == "category":
         key = text.strip()
+        listed = site_categories.find(key)        # a category of the built-in site list: its sites, blocked as a site is
+        if listed:
+            return {"kind": "category", "name": name or listed["name"], "targets": [key], "block_type": _site_way(spec),
+                    "app_path": None}
         if not cats or key not in cats:
             raise ApiError("Pick one of your categories.")
         flags = _ways(spec.get("ways"), WAYS_APP, ("close",))
@@ -527,14 +532,10 @@ def _build_extra(spec: dict, cats: dict | None = None) -> dict:
                 "app_path": None}
     if kind == "site":
         host = _site_target(text)
-        flags = _ways(spec.get("ways"), WAYS_SITE, ("dns",))
-        if not flags:
-            raise ApiError(CHOOSE_WAY)
-        if {"close", "back"} <= flags:
-            raise ApiError("Close the tab and Go back do the same thing: pick one.")
+        block_type = _site_way(spec)
         entry = _popular(host)
         return {"kind": "site", "name": name or _guess_name(host), "targets": list(entry[1]) if entry else [host],
-                "block_type": make_site_block_type(flags), "app_path": None}
+                "block_type": block_type, "app_path": None}
     if kind != "app":
         raise ApiError("Bad request: a site or an app.")
     path = spec.get("app_path")
@@ -585,13 +586,24 @@ def _category_names(ctx) -> dict:
     return {c["key"]: c["name"] for c in categories.load(ctx.db)}
 
 
+def _site_way(spec: dict) -> str:
+    """The ways ticked for a site or a category of the built-in site list -> its block_type. Raises ApiError."""
+    flags = _ways(spec.get("ways"), WAYS_SITE, ("dns",))
+    if not flags:
+        raise ApiError(CHOOSE_WAY)
+    if {"close", "back"} <= flags:
+        raise ApiError("Close the tab and Go back do the same thing: pick one.")
+    return make_site_block_type(flags)
+
+
 def _recheck_extra(e: dict, cats: dict) -> dict:
     """A new or changed entry of the "also block" list, checked again as if it had just been typed."""
     kind, targets = e.get("kind"), e.get("targets")
     if kind not in ("site", "app", "category") or not isinstance(targets, list) or not targets or not isinstance(targets[0], str):
         raise ApiError("Bad request: a site, an app or a category.")
     way = e.get("block_type") if isinstance(e.get("block_type"), str) or e.get("block_type") is None else None
-    ways = sorted(site_flags(way) if kind == "site" else block_flags(way))
+    site = kind == "site" or (kind == "category" and site_categories.is_list(targets[0]))
+    ways = sorted(site_flags(way) if site else block_flags(way))
     built = _build_extra({"kind": kind, "text": targets[0], "name": e.get("name"), "app_path": e.get("app_path"),
                           "ways": ways}, cats)
     if kind == "site" and len(targets) > 1:

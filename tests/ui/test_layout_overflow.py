@@ -258,7 +258,7 @@ def test_the_site_suggestions_open_inside_the_visible_area(shell, page, harness,
     page.evaluate("""() => { document.querySelector('[data-k="a-host"]').scrollIntoView({block: 'end'});
       for (const p of document.querySelectorAll('.bk-pane, .view')) p.scrollTop = p.scrollHeight; }""")
     page.click('[data-k="a-host"]')
-    page.keyboard.type("o")                                      # (many matches: a full dropdown of 8 rows)
+    page.keyboard.type("o")                                      # (many matches: 8 rows show and the rest scroll)
     page.wait_for_function("document.querySelectorAll('.sg:not([hidden]) .sg-row:not([hidden])').length >= 6")
     ok, text = inside(page, dd, ".view")
     assert ok, text

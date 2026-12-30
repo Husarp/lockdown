@@ -17,13 +17,15 @@ import { iconKey, iconUrl, wireIconReady } from "../../appicon.js";
 import { ld } from "../../bridge.js";
 import { CANCELLED, parseNaive } from "../../challenge.js";
 import { openCustomizeMember, openMemberWay } from "../../customize_member.js";
-import { createWays, wayText } from "../../ways.js";
+import { createWays, isListCategory, wayText } from "../../ways.js";
 import { draftCall, FAILED } from "../../draft.js";
 import { openMenu } from "../../menu.js";
 import { autoIcon, chipHtml, openLookPicker, paint } from "../../groupicons.js";
 import { createRail } from "../../rules/rail.js";
 import { blockNow, mergeBlockNow } from "./block_now.js";
 import * as S from "../../rules/summary.js";
+import { moreOf, moreText } from "../../searchcap.js";
+import { siteCount } from "../../suggest.js";
 import { confirmButton, el, empty, ic, setText, toast } from "../../ui.js";
 import { createVList } from "../../vlist.js";
 import { chipsHtml } from "./overview.js";
@@ -79,12 +81,16 @@ export function memberOfItem(item) {
     targets: item.targets || [], hosted: !!item.hosted, itemWay: item.item_way || null, way: null, overrides: {}, target: null };
 }
 
-/** The member for something new: {kind: "app"|"site"|"category", name (exe / host / category key), display, path}. A category
- *  is blocked like an app (`kind` "app"), its `type` says what it is. */
+/** The gray line of a category of the built-in site list: "category · 55 sites". */
+export const categorySub = (c) => `category · ${siteCount(c.count || 0)}`;
+
+/** The member for a new target: {kind: "app"|"site"|"category", name (exe / host / category key), display, path, count}. A
+ *  Screen Time category is blocked like an app (`kind` "app"), a category of the built-in site list like a site. `type` is
+ *  the kind of target. */
 export function memberOfTarget(t) {
-  const site = t.kind === "site", category = t.kind === "category";
-  return { key: `n:${t.kind}:${t.name}`, id: null, name: t.display || t.name, kind: category ? "app" : t.kind, type: t.kind, icon: { k: t.kind, n: t.name },
-    sub: category ? "category · everything in it" : `${t.kind} · ${t.name}`, targets: t.hosts && t.hosts.length ? t.hosts : [t.name], hosted: !site && !category && isHosted(t.name), itemWay: null, way: null, overrides: {},
+  const site = t.kind === "site", category = t.kind === "category", listed = isListCategory({ kind: t.kind, target: t.name });
+  return { key: `n:${t.kind}:${t.name}`, id: null, name: t.display || t.name, kind: category ? (listed ? "site" : "app") : t.kind, type: t.kind, icon: { k: t.kind, n: t.name },
+    sub: listed ? categorySub(t) : category ? "category · everything in it" : `${t.kind} · ${t.name}`, targets: t.hosts && t.hosts.length ? t.hosts : [t.name], hosted: !site && !category && isHosted(t.name), itemWay: null, way: null, overrides: {},
     target: { kind: t.kind, name: t.name, display: t.display || t.name, path: t.path || null } };
 }
 
@@ -102,6 +108,7 @@ export function memberRows(members, query, found) {
   }
   if (!found) return [];
   const rows = found.items.map((item) => ({ key: `c:i:${item.id}`, k: "item", item }));
+  for (const cat of found.categories || []) rows.push({ key: `c:n:category:${cat.key}`, k: "category", cat });    // (a category of the site list leads its sites)
   if (found.site) rows.push({ key: `c:n:site:${found.site.host}`, k: "site", site: found.site });
   for (const site of found.sites || []) rows.push({ key: `c:n:site:${site.host}`, k: "site", site });       // (popular sites of the bundled list: friendly name, all host names)
   for (const app of found.apps) rows.push({ key: `c:n:app:${app.exe}`, k: "app", app });
@@ -428,6 +435,7 @@ function renderMemberRow(node, row) {
   let name, sub, icon, on;
   if (row.k === "member") { ({ name, sub, icon } = row.m); on = true; node.dataset.key = row.m.key; }
   else if (row.k === "item") { ({ name, sub, icon } = row.item); node.dataset.key = `i:${row.item.id}`; on = members.has(node.dataset.key); }
+  else if (row.k === "category") { name = row.cat.name; sub = categorySub(row.cat); icon = { k: "category", n: row.cat.key }; node.dataset.key = `n:category:${row.cat.key}`; on = members.has(node.dataset.key); }
   else if (row.k === "site") { name = row.site.name || row.site.host; sub = row.site.name ? siteSub(row.site) : "Add this website"; icon = { k: "site", n: row.site.host }; node.dataset.key = `n:site:${row.site.host}`; on = members.has(node.dataset.key); }
   else { name = row.app.name; sub = row.app.exe + (row.app.steam ? " · Steam" : ""); icon = { k: "app", n: row.app.exe }; node.dataset.key = `n:app:${row.app.exe}`; on = members.has(node.dataset.key); }
   r.box.checked = on;
@@ -463,7 +471,8 @@ function showMembers(keep = false) {
   } else {
     els.mlist.style.height = `${Math.min(rows.length, VISIBLE_ROWS) * vl.rowHeight}px`;       // (the list needs a height to place its rows in)
   }
-  els.mhint.textContent = query ? "Showing everything that matches - tick to add." : "Only ticked members are shown. Type to find more.";
+  const left = moreOf(found);                     // (matches the caps of Settings > Search left out)
+  els.mhint.textContent = query ? (left ? moreText(left) : "Showing everything that matches - tick to add.") : "Only ticked members are shown. Type to find more.";
   vl.setRows(rows, { keepScroll: keep });
 }
 
@@ -518,6 +527,8 @@ function onTick(node, box) {
     ed.members.delete(key);
   } else if (row.k === "item") {
     if (!addMember(memberOfItem(row.item))) box.checked = false;
+  } else if (row.k === "category") {
+    if (!addMember(memberOfTarget({ kind: "category", name: row.cat.key, display: row.cat.name, count: row.cat.count }))) box.checked = false;
   } else if (row.k === "site") {
     if (!addMember(memberOfTarget({ kind: "site", name: row.site.host, display: row.site.name || row.site.host, hosts: row.site.hosts }))) box.checked = false;
   } else if (!addMember(memberOfTarget({ kind: "app", name: row.app.exe, display: row.app.name, path: row.app.path }))) box.checked = false;

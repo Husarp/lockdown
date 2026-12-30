@@ -236,6 +236,15 @@ def test_simple_settings_say_what_they_were_and_what_they_are(db):
         "Setting changed: Auto-save turned off"]
 
 
+def test_search_caps_say_which_list_changed_and_what_it_shows(db):
+    db.set_setting("search.limits", json.dumps({"suggest": 8}))
+    db.set_setting("search.limits", json.dumps({"suggest": 0, "apps": 60}))
+    a = applog_changes.ARROW
+    assert lines(db) == [f"Setting changed: Search (Search box suggestions) all matches {a} 8",
+                         f"Setting changed: Search (Search box suggestions) 8 {a} all matches",
+                         f"Setting changed: Search (App browser) all matches {a} 60"]
+
+
 def test_notification_settings(db):
     db.set_setting("notify.warn.minutes", "10")
     db.set_setting("notify.warn.enabled", "0")

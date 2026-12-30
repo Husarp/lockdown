@@ -40,6 +40,7 @@ An emergency unlock is there for when you really need it.
 <details><summary><b>Everything it can do</b></summary>
 
 - **Blocking:** permanent, by hours and weekdays, temporary; single sites and apps or whole groups with shared rules
+- **Site categories:** search by category name, such as news or shopping, and blocks for a whole category
 - **Limits:** time or number of openings, per day, week or month, with a different amount for each weekday
 - **Ways to block:** close the app, minimise it, turn the screen grey or cut its internet; for sites, don't load, close the tab or go back
 - **Protection lists:** scam, malware and adult sites, updated daily, with an optional news list, SafeSearch and blocked words

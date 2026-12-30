@@ -3,15 +3,16 @@
 //   browse  Screen Time: a list to look through; right-click an app for its menu (category, block it, add to a group ...)
 //   pick    Add / Groups / Modes: clicking an app (or Enter) picks it - onPick({name, exe, path}) - and "Pick a program
 //           file..." chooses any .exe / .jar / script / shortcut in Windows' Open dialog (checked in Python)
-// The list comes from the agent's cached catalog (Api `apps_list`, at most 60 best matches + the total), so the dialog opens
-// at once and a search is one small call; the search waits 120 ms after the last key. While the catalog is still loading the
-// dialog says so and fills in when the `apps_ready` push arrives. Rows are a virtual list with the real icons.
+// The list is from the agent's cached catalog (Api `apps_list`: the best matches up to the App browser's cap of Settings >
+// Search, 0 = all matches, and the total). A search is 1 small call, 120 ms after the last key. While the catalog is
+// loading, the dialog shows a note, and the `apps_ready` push fills the list. Rows are a virtual list with the app icons.
 import { ld } from "./bridge.js";
 import { openDialog, closeDialog } from "./dialog.js";
 import { createVList } from "./vlist.js";
 import { iconUrl, iconKey, wireIconReady } from "./appicon.js";
 import { openAppMenu } from "./appmenu.js";
 import { ensureCss } from "./categories.js";
+import { moreText } from "./searchcap.js";
 import { el, ic, seg } from "./ui.js";
 
 export const SEARCH_DELAY_MS = 120;
@@ -19,11 +20,12 @@ const KEY = "appbrowser";
 const FILTERS = [["all", "All"], ["running", "Running"], ["games", "Games"]];
 let saved = { query: "", filter: "all" };       // where the owner was, for when the dialog opens again after a challenge
 
-/** "12 apps" / "1 500 apps - first 60 shown, type to narrow down" - the line above the list. Plain, tested in node. */
-export function countText(total, shown, loading) {
+/** The line above the list: "12 apps", or "1502 apps · 1442 more matches not shown. Typing narrows the list." with a
+ *  cap of Settings > Search. `typed`: the search box has text. Plain, tested in node. */
+export function countText(total, shown, loading, typed = false) {
   if (loading) return "Loading apps…";
   const n = `${total} app${total === 1 ? "" : "s"}`;
-  return total > shown ? `${n} · first ${shown} shown - type to narrow down` : n;
+  return total > shown ? `${n} · ${moreText(total - shown, typed)}` : n;
 }
 
 export function openAppBrowser(opts = {}) {
@@ -105,7 +107,7 @@ export function openAppBrowser(opts = {}) {
     list.setRows(r.apps);
     empty.textContent = "No apps found.";
     empty.hidden = r.apps.length > 0;
-    setCount(countText(r.total, r.apps.length, false));
+    setCount(countText(r.total, r.apps.length, false, !!state.query));
   }
 
   function later() {
