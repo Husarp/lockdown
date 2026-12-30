@@ -42,8 +42,9 @@ The page for users is the [README](../README.md).
   launchers, streaming, short video) start as Distracting.
   Hover a chart for details. Themes: Dark, AMOLED, Light, Match Windows + any accent colour (Settings > Appearance).
 - **Protection lists** (Blocking > Protection): always-on community lists of scam, phishing, malware and adult sites
-  (gambling optional; ~4.3M sites from HaGeZi, Block List Project, Phishing Army, URLhaus), updated daily with a
-  download progress, with exceptions and a "check a site" box. Blocked by the service's own DNS filter.
+  (gambling and news optional; ~4.3M sites from HaGeZi, Block List Project, Phishing Army, URLhaus, News Blocklist),
+  updated daily with a download progress, with exceptions and a "check a site" box. Blocked by the service's own DNS
+  filter.
   Also **forced SafeSearch** (Google / Bing / DuckDuckGo, YouTube Restricted Mode) and **blocked words**: the browser
   tab in front is closed (or sent back) when its address or title has a blocked word (ready-made English and Polish
   adult word lists you can open and edit, your own words, exceptions).

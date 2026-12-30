@@ -15,10 +15,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from blocker import list_seals
 from paths import DATA_DIR
 
 HAGEZI = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/{}-onlydomains.txt"
 BLP = "https://blocklistproject.github.io/Lists/alt-version/{}-nl.txt"
+URLHAUS = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt"   # malware-filter's URLhaus build
+NEWS = "https://raw.githubusercontent.com/ruairidhflint/news-blocklist/main/lists/wildcard/news.txt"
 # key: (name, what it blocks, [(url, blocks subdomains too)], on by default)
 LISTS = {
     "scam": ("Scam", "fake shops, fake support, crypto and other scams (Block List Project + HaGeZi)",
@@ -27,13 +30,18 @@ LISTS = {
                  [(BLP.format("phishing"), False), ("https://phishing.army/download/phishing_army_blocklist.txt", False)],
                  True),
     "malware": ("Malware", "viruses, malware, crypto-miners and other threats (HaGeZi Threat Intelligence + URLhaus)",
-                [(HAGEZI.format("tif"), True), ("https://urlhaus.abuse.ch/downloads/hostfile/", False)], True),
+                [(HAGEZI.format("tif"), True), (URLHAUS, False)], True),
     "adult": ("Adult", "porn and other adult sites (Block List Project + HaGeZi)",
               [(BLP.format("porn"), False), (HAGEZI.format("nsfw"), True)], True),
     "gambling": ("Gambling", "betting and casino sites (HaGeZi)", [(HAGEZI.format("gambling"), True)], False),
     "anime": ("Manga & anime", "unofficial manga, manhwa, anime and other pirate streaming / download sites "
               "(HaGeZi Anti-Piracy)", [(HAGEZI.format("anti.piracy"), True)], False),
+    "news": ("News", "news and current-affairs sites, from CNN, NBC and BBC to local papers (News Blocklist)",
+             [(NEWS, True)], False),
 }
+# source names for a failed download (other addresses show the host)
+_SOURCE_NAMES = ((HAGEZI.split("{}")[0], "HaGeZi"), (BLP.split("{}")[0], "Block List Project"),
+                 ("https://phishing.army/", "Phishing Army"), (URLHAUS, "URLhaus"), (NEWS, "News Blocklist"))
 LIST_DIR = DATA_DIR / "protection"
 SETTINGS_KEY = "protection"   # JSON {"enabled": [keys], "allowed": [domains], "info": {key: {count, updated}},
 #                                     "update_now": timestamp, "custom": [{key, name, url}] (your own lists),
@@ -178,31 +186,60 @@ def _open(url: str, timeout: int):
     return _opener.open(urllib.request.Request(url, headers={"User-Agent": "Lockdown/1.0"}), timeout=timeout)
 
 
-def download(key: str, folder: Path = LIST_DIR, progress=None, lists: dict = LISTS) -> int:
+def source_name(url: str) -> str:
+    """The name a list source is shown with when its download fails: a built-in source by name, any other by its host."""
+    return next((name for prefix, name in _SOURCE_NAMES if url.startswith(prefix)), urlsplit(url).hostname or url)
+
+
+def _error_text(e: Exception) -> str:
+    """What a failed source shows: urllib's own "HTTP Error 410: Gone", else the exception's type and text."""
+    return (str(e) if isinstance(e, urllib.error.HTTPError) else f"{type(e).__name__}: {e}")[:120]
+
+
+def download(key: str, folder: Path = LIST_DIR, progress=None, lists: dict = LISTS, missing: list | None = None) -> int:
     """Fetch a list's sources into folder/<key>.txt, streamed line by line (the big ones are ~50 MB).
-    progress(part, parts, done_bytes, total_bytes) is called as it goes. Returns how many domains."""
+    With a `missing` list, failed sources are left out and noted there as {"source", "error"}, and the download fails
+    only when all sources fail. Without the list, any failed source fails the download."""
     folder.mkdir(parents=True, exist_ok=True)
     tmp = list_path(key, folder).with_suffix(".tmp")
     name, _what, sources, _default = lists[key]
-    count = 0
-    with open(tmp, "w", encoding="utf-8") as out:
-        for part, (url, wildcard) in enumerate(sources, 1):
-            with _open(url, 60) as response:
-                total, done = int(response.headers.get("Content-Length") or 0), 0
-                for raw in response:
-                    done += len(raw)
-                    if done > MAX_DOWNLOAD:
-                        raise ValueError(f"{name} list is unexpectedly big")
-                    entries = parse_entries([raw.decode("utf-8", errors="ignore")])
-                    out.writelines(("*." if (wild if wildcard is None else wildcard) else "") + d + "\n"
-                                   for d, wild in entries)
-                    count += len(entries)
-                    if progress:
-                        progress(part, len(sources), done, total)
-    if not count:
-        tmp.unlink()
-        raise ValueError(f"{name} list came back empty")
+    count, failures = 0, []
+    try:
+        with open(tmp, "w", encoding="utf-8") as out:
+            for part, (url, wildcard) in enumerate(sources, 1):
+                start, found = out.tell(), 0
+                try:
+                    with _open(url, 60) as response:
+                        total, done = int(response.headers.get("Content-Length") or 0), 0
+                        for raw in response:
+                            done += len(raw)
+                            if done > MAX_DOWNLOAD:
+                                raise ValueError(f"{name} list is unexpectedly big")
+                            entries = parse_entries([raw.decode("utf-8", errors="ignore")])
+                            out.writelines(("*." if (wild if wildcard is None else wildcard) else "") + d + "\n"
+                                           for d, wild in entries)
+                            found += len(entries)
+                            if progress:
+                                progress(part, len(sources), done, total)
+                except Exception as e:
+                    if missing is None:
+                        raise
+                    out.seek(start)   # the lines this source wrote before it failed are cut off again
+                    out.truncate()
+                    failures.append((e, {"source": source_name(url), "error": _error_text(e)}))
+                    continue
+                count += found
+        if failures and len(failures) == len(sources):
+            raise failures[0][0]
+        if not count:
+            raise ValueError(f"{name} list came back empty")
+        list_seals.record(folder, key, tmp)
+    except BaseException:
+        tmp.unlink(missing_ok=True)   # (a failed download leaves no half-written file behind)
+        raise
     tmp.replace(list_path(key, folder))
+    if missing is not None:
+        missing.extend(note for _e, note in failures)
     return count
 
 
@@ -248,17 +285,20 @@ def preview(url: str, limit: int = MAX_DOWNLOAD) -> tuple[int, list[str]]:
 
 def due(cfg: dict, key: str, now: datetime) -> bool:
     """Needs downloading: never downloaded, older than the update interval (while automatic updates are on), its
-    sources changed (a Lockdown update) or "Update now" pressed since - but after a failed try, wait an hour."""
+    "Update now" is pressed after it. A list saved without 1 of the sources is due again an hour later (while
+    automatic updates are on)."""
     info = cfg["info"].get(key, {})
     lists = all_lists(cfg)
     if not lists[key][2]:   # a hand-made list has no source to download
         return False
     updated, failed, asked = _time(info, "updated"), _time(info, "failed"), _time(cfg, "update_now")
-    if failed and (not updated or failed > updated) and now - failed < RETRY_AFTER:
+    if failed and (not updated or failed > updated) and now - failed < RETRY_AFTER and not (asked and asked > failed):
         return False
     if asked and (not updated or asked > updated) or updated and info.get("sources") != sources(key, lists):
         return True
     if not updated:
+        return True
+    if cfg.get("auto", True) and info.get("missing") and now - updated >= RETRY_AFTER:
         return True
     return cfg.get("auto", True) and now - updated >= timedelta(hours=cfg.get("every_hours", 24))
 
@@ -277,10 +317,13 @@ class Protection:
     """The service's view: which list (if any) blocks a host. Tables are rebuilt only for lists whose file changed;
     "allowed anyway" applies at once (checked on every lookup)."""
 
-    def __init__(self, folder: Path = LIST_DIR):
+    def __init__(self, folder: Path = LIST_DIR, verify=None):
         self.folder = folder
         self.tables: dict[str, tuple[float, array, array]] = {}   # key -> (file time, exact hashes, wildcard hashes)
         self.allowed: frozenset[str] = frozenset()
+        self.verify = verify            # verify(folder, key) -> False when a changed list file doesn't match its seal
+        self.rejected: dict[str, float] = {}    # key -> the file time of a change that was refused
+        self.tampered: set[str] = set()         # refused after the last take_tampered() call
 
     def refresh(self, cfg: dict) -> bool:
         """Load changed / newly enabled lists, drop disabled ones. Returns True when anything a lookup depends on
@@ -305,6 +348,14 @@ class Protection:
             stamp = path.stat().st_mtime if path.exists() else 0
             if key in self.tables and self.tables[key][0] == stamp:
                 tables[key] = self.tables[key]
+                continue
+            if stamp and (self.rejected.get(key) == stamp or self.verify is not None
+                          and self.verify(self.folder, key) is False):
+                if self.rejected.get(key) != stamp:
+                    self.rejected[key] = stamp
+                    self.tampered.add(key)
+                if key in self.tables:
+                    tables[key] = self.tables[key]      # the copy from before the change is still used
                 continue
             exact, wild = [], []
             if stamp:
@@ -337,6 +388,23 @@ class Protection:
     def count(self) -> int:
         return sum(len(e) + len(w) for _s, e, w in self.tables.values())
 
+    def take_tampered(self) -> list[str]:
+        """The lists refused since the last call, changed against their seal."""
+        keys, self.tampered = sorted(self.tampered), set()
+        return keys
+
+
+def _report_missing(db, name: str, missing: list, before: list, retried: bool, log=None, key: str = ""):
+    """Log each source a download left out; the App log says it once per source, not every hour it keeps failing."""
+    import applog
+    for m in missing:
+        if log:
+            log.warning("Protection list %s: source %s not downloaded: %s", key, m["source"], m["error"])
+        if not any(b.get("source") == m["source"] for b in before):
+            applog.record("list_failed", f"Protection list {name}: the {m['source']} source could not be downloaded "
+                          f"({m['error']}). The list is in use without the sites of that source"
+                          + (", and the next try is in 1 hour" if retried else ""), db)
+
 
 def update_due_lists(db, now: datetime, folder: Path = LIST_DIR, log=None) -> bool:
     """Download what's due (runs in a background thread of the service). Returns True if a list changed."""
@@ -354,13 +422,18 @@ def update_due_lists(db, now: datetime, folder: Path = LIST_DIR, log=None) -> bo
                 last = time.monotonic()
                 db.set_setting(PROGRESS_KEY, json.dumps({"key": key, "part": part, "parts": parts, "done": done,
                                                          "total": total}))
+        missing = []
         try:
-            count = download(key, folder, progress, lists)
+            count = download(key, folder, progress, lists, missing)
+            before = cfg["info"].get(key, {}).get("missing", [])
             cfg["info"][key] = {"count": count, "updated": now.isoformat(timespec="seconds"),   # (clears "failed")
                                 "sources": sources(key, lists)}
             changed = True
             if log:
                 log.info("Protection list %s updated: %d domains", key, count)
+            if missing:
+                cfg["info"][key]["missing"] = missing
+                _report_missing(db, lists[key][0], missing, before, cfg.get("auto", True), log, key)
         except Exception as e:   # offline, site down: keep the old copy, try again in an hour
             if "failed" not in cfg["info"].get(key, {}):     # (the App log says it once, not every hour it keeps failing)
                 import applog

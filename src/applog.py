@@ -61,6 +61,7 @@ KINDS = {
     "challenge_passed": "Anti-Bypass challenge passed", "challenge_failed": "Anti-Bypass challenge failed",
     "antibypass_change": "Anti-Bypass settings changed", "off": "Lockdown switched off", "on": "Lockdown switched on",
     "pause": "Pause my blocks", "emergency": "Emergency unlock used",
+    "list_tampered": "A protection list was changed outside Lockdown",
 }
 CHIPS = {
     "changes": ("change", "mode", "backup_import", "antibypass_change"),

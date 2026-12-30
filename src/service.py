@@ -33,13 +33,13 @@ import alerts
 import antibypass
 import applog
 import enforcement_wake
-from blocker import apps, browser_policy, connections, dnsfilter, firewall, hosts, netlog, pause_request, protection, site_block
+from blocker import apps, browser_policy, connections, data_acl, dnsfilter, firewall, hosts, list_seals, netlog, pause_request, protection, site_block
 from blocker import dns_adapters, firewall_legacy
 import keywords
 from blocker.listener import BlockListener
 from db import Database
 from monitor.usage import COUNTED_KEY, MAX_GAP_SEC, MEMBERS_KEY
-from paths import APP_DIR, DATA_DIR, LOG_PATH
+from paths import APP_DIR, DATA_DIR, HOSTS_BACKUP_PATH, LOG_PATH
 import pause
 from trusted_time import LAST_TRUSTED_KEY, OFFSET_KEY, ZONE_KEY, TrustedClock, utc_offset, zone_name, zone_step
 
@@ -166,7 +166,7 @@ class Enforcer:
         self.dns_answers = set()
         self.policy_reported = False
         self.cache_status = {}
-        self.protection = protection.Protection()   # always-on scam / phishing / malware / adult lists
+        self.protection = protection.Protection(verify=list_seals.check_or_seal)   # always-on scam / phishing / malware / adult lists
 
     def update_clock(self) -> datetime:
         """Trusted now; publishes the offset to the system clock and logs clock changes."""
@@ -315,6 +315,8 @@ class Enforcer:
     def update_hosts(self):
         if hosts.apply(sorted(self.dns_blocks)):
             log.info("Hosts file updated: %d hostnames blocked", len(self.dns_blocks))
+            for problem in data_acl.lock_new(HOSTS_BACKUP_PATH):     # (made by the first hosts change)
+                log.warning("Data folder permissions: %s", problem)
             self.flush_at, self.flush_delay = time.monotonic(), INTERVAL_SEC
             if hosts.repaired:
                 log.warning("The hosts file was edited by something else - Lockdown's entries were put back")
@@ -926,6 +928,7 @@ def dns_loop(enforcer: Enforcer, stop=None):
                     log.info("Protection lists loaded: %d domains", enforcer.protection.count())
                     if hosts.flush_dns() is False:
                         log.warning("DNS filter: Windows may still hold cached protection-list answers")
+                list_seals.restore_tampered(enforcer.protection, db, log)
                 kw = keywords.settings(db)
                 off = antibypass.is_off(db)
                 safe["search"], safe["youtube"] = not off and kw["safesearch"], not off and kw["youtube"]
@@ -1032,6 +1035,8 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
         return 0
     log.info("Service started")
     firewall_legacy.migrate(enforcer.db)
+    for problem in data_acl.lock_service_files(DATA_DIR):
+        log.warning("Data folder permissions: %s", problem)
     from version import VERSION
     applog.set_source("service")
     applog.install_crash_hooks()

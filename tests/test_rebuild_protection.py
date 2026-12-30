@@ -742,3 +742,13 @@ def test_the_watcher_joins_the_agents_workers(env, tmp_path):
     before = len(pool.workers)
     watcher = protection_watch.attach(pool, lambda *a, **k: None, lambda: True)
     assert pool.workers[-1] is watcher and len(pool.workers) == before + 1
+
+
+def test_a_list_saved_without_one_source_names_it(env):
+    missing = [{"source": "URLhaus", "error": "HTTP Error 410: Gone"}]
+    set_cfg(env, enabled=["malware"], info={"malware": {"count": 2917, "updated": "2026-10-11T15:00:00", "missing": missing}})
+    row = {r["key"]: r for r in data(env, "protection_get")["lists"]}["malware"]
+    assert row["state"] == "partial" and row["count"] == 2917 and row["updated"] == "2026-10-11T15:00:00"
+    assert row["missing"] == missing and row["retry"] is True
+    scam = {r["key"]: r for r in data(env, "protection_get")["lists"]}["scam"]
+    assert scam["missing"] == [] and scam["retry"] is False

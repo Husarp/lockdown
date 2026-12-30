@@ -29,11 +29,15 @@ export function agoText(updatedIso, nowMs) {
   return minutes < 2 ? "just now" : minutes < 120 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
 }
 
+/** "URLhaus failed (HTTP Error 410: Gone)" for each source a partial download left out. */
+export const missingText = (missing) => (missing || []).map((m) => `${m.source} failed (${m.error})`).join("; ");
+
 /** What a list row says: {count, text} for the state Python worked out (the old window's 5-condition table). */
 export function listStatus(row, nowMs) {
   switch (row.state) {
     case "downloading": return { count: "…", text: `downloading ${row.text}` };
     case "updated": return { count: countFormat(row.count), text: `updated ${agoText(row.updated, nowMs)}` };
+    case "partial": return { count: countFormat(row.count), text: `${missingText(row.missing)}${row.retry ? " · retrying in 1 h" : ""}` };
     case "update_failed": return { count: countFormat(row.count), text: "update failed · retrying in 1 h" };
     case "failed": return { count: "–", text: "download failed · retrying in 1 h" };
     case "waiting": return { count: "–", text: "waiting for the service" };
