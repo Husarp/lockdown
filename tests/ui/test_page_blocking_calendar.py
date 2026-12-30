@@ -93,6 +93,17 @@ def test_day_view_header_rows_strips_and_cards(shell, page, harness):
     assert [t for t in page.eval_on_selector_all(".cal-axis span", "e => e.map(x => x.textContent)")] == [f"{h:02d}" for h in range(0, 24, 2)]
 
 
+def test_the_now_key_in_the_legend_is_a_thin_bar_in_the_now_lines_color(shell, page, harness):
+    """The legend's now key draws as the 3px bar of its own rule, in the color of the now-line on today's strip."""
+    open_calendar(shell, page)
+    key = page.eval_on_selector('.cal [data-k="legend"] .cal-nowkey', """el => {
+      const s = getComputedStyle(el), line = getComputedStyle(document.querySelector('.cal-now'));
+      return { w: s.width, h: s.height, r: s.borderTopLeftRadius, bg: s.backgroundColor, line: line.backgroundColor };
+    }""")
+    assert (key["w"], key["h"], key["r"]) == ("3px", "12px", "0px")
+    assert key["bg"] == key["line"] != "rgba(0, 0, 0, 0)"
+
+
 def test_every_day_view_strip_edits_its_own_row_not_the_last_one(shell, page, harness, three):
     """The old window opened the LAST row's item from every strip (the loop variable was captured late)."""
     open_calendar(shell, page)
