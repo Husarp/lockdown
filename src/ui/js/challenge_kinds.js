@@ -100,7 +100,7 @@ export function secretText(kind) {
 export const FORGOTTEN = "Forgotten / lost = only uninstalling Lockdown gets you out (your settings are kept for the next install).";
 
 /** What the recovery code does, said wherever it is shown or typed. */
-export const RECOVERY_DOES = "Typing it passes one whole Anti-Bypass challenge (every step). Then it is used up and a new code is shown to you at once.";
+export const RECOVERY_DOES = "The code passes 1 Anti-Bypass challenge with all steps. Lockdown then shows a new code.";
 
 /** Print a recovery code (a hidden frame; no printer = write it down). */
 export function printCode(code) {
@@ -110,7 +110,7 @@ export function printCode(code) {
   const doc = frame.contentDocument;
   doc.open();
   doc.write(`<!doctype html><meta charset="utf-8"><title>Lockdown recovery code</title><body style="font-family:sans-serif;padding:40px">
-    <h2>Lockdown - Anti-Bypass recovery code</h2><p style="font:600 28px monospace;letter-spacing:.08em">${esc(code)}</p>
+    <h2>Lockdown Anti-Bypass recovery code</h2><p style="font:600 28px monospace;letter-spacing:.08em">${esc(code)}</p>
     <p>${esc(RECOVERY_DOES)} Keep it somewhere safe.</p></body>`);
   doc.close();
   try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (_) { /* no printer: write it down */ }
@@ -265,7 +265,7 @@ export function mountMemory(host, data) {
   function finish(missed) {
     busy = true;
     for (const b of btns) b.disabled = true;
-    if (missed) { msg.textContent = "Missed - a new pattern"; msg.classList.add("err"); }
+    if (missed) { msg.textContent = "Missed. Try this new pattern."; msg.classList.add("err"); }
     const send = () => {
       if (host.closed()) return;
       host.send(taps.slice(), (err, gone) => {
@@ -275,7 +275,7 @@ export function mountMemory(host, data) {
         msg.textContent = err;
         msg.classList.add("err");
         if (gone) host.onlyOk(host.foot());
-      }, missed ? "Missed - a new pattern" : "");
+      }, missed ? "Missed. Try this new pattern." : "");
     };
     if (missed) setTimeout(send, 450); else send();
   }

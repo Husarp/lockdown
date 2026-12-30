@@ -34,7 +34,7 @@ let earlyList = started ? ld.call("suggest_counted", "", "all", "list") : null;
 if (earlyList) earlyList.catch(() => {});          // (never "unhandled": the picker that takes it sees the error)
 const railModule = started ? import("../../rules/rail.js") : null;
 const ADD_TITLE = "Add a site, app or category";
-const HINT = "Tick apps and sites on the left, or type a website and press Enter. You can add many at once - they all get the same blockers.";
+const HINT = "Choose apps and sites on the left, or type a website and press Enter. All of your picks get the same blockers.";
 
 // ---------------------------------------------------------------- plain helpers (tested in node)
 
@@ -63,7 +63,7 @@ export function noticeOf(done) {
 /** What a request that went through the challenge stands for (Python's own words don't come back after it). */
 export const passedResult = (t, what) => ({
   result: what, name: t.name || t.target,
-  notice: what === "merged" ? `${t.name || t.target} was already on the list - blockers merged` : `${t.name || t.target} saved`,
+  notice: what === "merged" ? `${t.name || t.target} was already on the list. Blockers merged` : `${t.name || t.target} saved`,
 });
 
 // ---------------------------------------------------------------- state
@@ -211,7 +211,7 @@ function fillEdit(data, note = "") {
   ways.set(g, data.ways);
   els.pills.innerHTML = `<span class="pill"><span class="aic aic-sm">${data.kind === "category" ? ic("layers") : iconImg(data.kind, data.target)}</span><span class="ellip">${esc(data.kind === "category" ? `category · ${data.name}` : data.targets.join(", "))}</span></span>`;
   pillSig = "";
-  setText(els.seltitle, "What is blocked");
+  setText(els.seltitle, "Editing");
   els.hint.hidden = true;
   if (rail) rail.load(data.rules); else pendingRules = data.rules;
   paint();
@@ -237,7 +237,7 @@ async function applyPrefill(p) {
   let found = null;
   try { found = await ld.call("item_get", null, t.target); } catch (_) { /* then it is added as new */ }
   if (my !== navSeq) return;
-  if (found) { fillEdit(found, `${found.name} is already on the list - its blockers are loaded, change them and Save.`); return; }
+  if (found) { fillEdit(found, `${found.name} is already on the list. Change the loaded blockers, then save.`); return; }
   resetAdd();
   picker.add({ key: keyOf(t.kind, t.target), kind: t.kind, target: t.target, name: t.name, path: t.path, picked: t.kind === "app", steam: false, steamKnown: t.kind === "site",
     file: t.kind === "app" && isHosted(t.target), mine: false });
@@ -293,7 +293,7 @@ async function submitAdd() {
     setBusy(false);
   }
   if (opened) return openEdit(opened.id, opened.notice);
-  if (stop === "cancelled") toast("Not saved - the challenge wasn't passed, so nothing changed.");
+  if (stop === "cancelled") toast("The challenge wasn't passed. Nothing was saved.");
   if (stop) { if (done.length) tab.confirm(noticeOf(done)); return; }
   finish(noticeOf(done) || "Nothing to add");
 }
@@ -311,7 +311,7 @@ async function submitEdit() {
   } finally {
     setBusy(false);
   }
-  if (r === CANCELLED) return toast("Not saved - the challenge wasn't passed, so nothing changed.");
+  if (r === CANCELLED) return toast("The challenge wasn't passed. Nothing was saved.");
   if (r === FAILED) {                                         // (it may be gone: expired, or removed in another window)
     try { await ld.call("item_get", item.id); } catch (_) { resetAdd(); tab.go("overview"); }
     return;

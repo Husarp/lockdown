@@ -218,7 +218,7 @@ def _mode_view(mode: dict, names: dict, held: bool) -> dict:
             "describe": modes.describe(mode, names) + (" · mutes notifications" if mode.get("mute") else ""),
             "pomodoro_text": _pomodoro_text(p) if p else "",
             "run_min": int(modes.pomodoro_length(p).total_seconds() // 60) if p else 0,
-            "auto_text": "Automatically: " + "; ".join(f"{days_text(w['days'])} {w['start']}-{w['end']}"
+            "auto_text": "Automatically: " + "; ".join(f"{days_text(w['days'])} {w['start']} to {w['end']}"
                                                        for w in windows) if windows else "",
             "held": held}
 
@@ -391,7 +391,7 @@ def mode_stop(ctx):
     if state is None:
         return _page(ctx)
     if state["scheduled"]:
-        raise ApiError(f"{state['mode']['name']} is on by its schedule - change its times to turn it off.")
+        raise ApiError(f"{state['mode']['name']} is on by its schedule. Change the schedule to turn the mode off.")
 
     def stop(force):
         d, n = ctx.db, ctx.now()
@@ -545,7 +545,7 @@ def _build_extra(spec: dict, cats: dict | None = None) -> dict:
     exe = exe_name(text)
     hosted = is_hosted(exe)
     if not exe or not (exe.endswith(".exe") or hosted):
-        raise ApiError("Write the program's file name, like discord.exe - or use Browse apps.")
+        raise ApiError("Write the program's file name, like discord.exe, or use Browse apps.")
     if exe in PROTECTED or (hosted and in_folder(path, str(APP_DIR).lower())):
         raise ApiError(f"{exe} is part of Windows (or Lockdown) and can't be blocked.")
     flags = _ways(spec.get("ways"), WAYS_APP, ("close",))
@@ -717,7 +717,7 @@ def mode_save(ctx, mode):
     if mode_id:
         old = next((m for m in mode_list if m["id"] == mode_id), None) if isinstance(mode_id, str) else None
         if old is None:
-            raise ApiError("That mode was deleted - close this and start again.")
+            raise ApiError("That mode was deleted. Close this and start again.")
     known = {c["key"] for c in categories.load(db)}
     new = _mode_from_page(ctx, mode, old, known)
 
@@ -729,7 +729,7 @@ def mode_save(ctx, mode):
             current.append(new)
         else:
             if not any(m["id"] == new["id"] for m in current):
-                raise ApiError("That mode was deleted - close this and start again.")
+                raise ApiError("That mode was deleted. Close this and start again.")
             current = [new if m["id"] == new["id"] else m for m in current]
         modes.save(d, current)
         _poke(ctx)

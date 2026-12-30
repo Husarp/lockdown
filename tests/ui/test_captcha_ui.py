@@ -31,7 +31,7 @@ def test_captcha_picture_blocks_paste_and_submits_once(shell, page, harness, lev
     page.wait_for_function("document.querySelector('#dlg .ch-msg').classList.contains('err')")
     assert server_run(harness).done == 0 and not req.ran
     assert server_run(harness).puzzle.view["captcha_image"] != old_image
-    assert page.inner_text("#dlg .ch-msg") == "Not right - here is a new one."
+    assert page.inner_text("#dlg .ch-msg") == "That wasn't right. Here is a new one."
     for done in range(2):
         secret = server_run(harness).puzzle.answer.lower()
         clock.advance()

@@ -70,7 +70,7 @@ def test_all_day_sets_00_00_to_00_00_and_pressing_it_again_puts_back_the_times(p
     assert times(page) == ["00:00", "00:00"] and pressed(page) == ["All day"]
     assert bar(page) == {"h": [[0, "00:00"], [1440, "24:00"]], "f": [[0, 100]]}
     assert page.locator(f"{ED} [data-next]").is_hidden()
-    assert summary_of(page, "scheduled") == "Allowed only 00:00-00:00 Every day"
+    assert summary_of(page, "scheduled") == "Allowed only 00:00 to 00:00 Every day"
     assert js(page, "() => rail.forms()[0].windows") == [{"days": [0, 1, 2, 3, 4, 5, 6], "start": "00:00", "end": "00:00"}]
     preset(page, "All day")
     assert times(page) == ["09:00", "17:00"] and pressed(page) == ["Work hours"]
@@ -92,7 +92,7 @@ def test_work_hours_evening_and_night_set_their_times_and_an_overnight_window_wr
     assert times(page) == ["17:00", "22:00"] and pressed(page) == ["Evening"] and nxt.is_hidden()
     preset(page, "Work hours")
     assert times(page) == ["09:00", "17:00"] and pressed(page) == ["Work hours"]
-    assert summary_of(page, "scheduled") == "Allowed only 09:00-17:00 Every day"
+    assert summary_of(page, "scheduled") == "Allowed only 09:00 to 17:00 Every day"
     page.click(f"{ED} [data-add]")                                           # a new window gets its own range control
     assert bar(page, 1)["h"] == [[540, "09:00"], [1020, "17:00"]] and pressed(page, 1) == ["Work hours"]
     preset(page, "Night", 1)                                                # a preset fills the selected window only
@@ -109,7 +109,7 @@ def test_dragging_a_handle_or_pressing_on_the_track_moves_in_15_minute_steps(pag
     page.mouse.down()
     page.mouse.move(x(367), y, steps=4)                                      # 06:07 snaps to 06:00
     page.mouse.up()
-    assert times(page) == ["06:00", "17:00"] and summary_of(page, "scheduled") == "Allowed only 06:00-17:00 Every day"
+    assert times(page) == ["06:00", "17:00"] and summary_of(page, "scheduled") == "Allowed only 06:00 to 17:00 Every day"
     assert page.evaluate("document.activeElement.dataset.h") == "start"
     page.mouse.move(x(1020), y)                                              # the To handle at 17:00, dragged past the right end
     page.mouse.down()
@@ -144,7 +144,7 @@ def test_arrow_page_and_home_end_keys_move_a_focused_handle(page, editors):
     assert times(page)[1] == "23:00"
     h = page.locator(f"{ED} .hb-h[data-h=end]")
     assert (h.get_attribute("role"), h.get_attribute("aria-label"), h.get_attribute("aria-valuetext")) == ("slider", "To", "23:00")
-    assert summary_of(page, "scheduled") == "Allowed only 00:00-23:00 Every day"
+    assert summary_of(page, "scheduled") == "Allowed only 00:00 to 23:00 Every day"
 
 
 def test_typing_a_time_moves_the_bar_and_a_half_typed_time_hides_its_fills(page, editors):

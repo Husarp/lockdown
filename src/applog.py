@@ -60,7 +60,7 @@ KINDS = {
     "clock_changed": "The Windows clock or time zone changed", "list_failed": "A protection list could not be downloaded",
     "challenge_passed": "Anti-Bypass challenge passed", "challenge_failed": "Anti-Bypass challenge failed",
     "antibypass_change": "Anti-Bypass settings changed", "off": "Lockdown switched off", "on": "Lockdown switched on",
-    "pause": "Pause my blocks", "emergency": "Emergency unlock used",
+    "pause": "Pause blocks", "emergency": "Emergency unlock used",
     "list_tampered": "A protection list was changed outside Lockdown",
 }
 CHIPS = {

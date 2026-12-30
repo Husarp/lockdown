@@ -317,13 +317,13 @@ export function mount(host, t) {
     <p class="small muted gp-intro">A group shares its rules with all members, e.g. "Night schedule" blocks its apps and sites at night; "Games" gives all games 2 h a day together.</p>
     <div class="gp-list">
       <div class="gp-cards" data-k="g-cards" style="display:grid;gap:var(--sp-3)"></div>
-      <div class="gp-none" data-k="g-none" hidden>${empty("k-sched", "layers", "No groups yet.", "A group shares one set of rules - for example one daily limit for all your games.")}</div>
+      <div class="gp-none" data-k="g-none" hidden>${empty("k-sched", "layers", "No groups yet.", "Groups share 1 set of rules, for example 1 daily limit for all your games.")}</div>
       <button class="card card-click group-card gp-card gp-new" type="button" data-k="g-new">${ic("plus", "ic-lg")}<b>New group</b></button>
     </div>
     <div class="gp-right">
       <div class="card gp-blank" data-k="g-blank">${ic("layers", "ic-lg")}<h3>No group open</h3><p>Pick a group on the left to edit its rules and members, or make a new one.</p><button class="btn" type="button" data-k="g-new2">${ic("plus")}New group</button></div>
       <section class="ge" data-k="g-editor" hidden aria-label="Group editor">
-        <div class="card ge-top"><header class="card-h"><button class="kic gp-look hue-orange" type="button" data-k="g-look" aria-haspopup="dialog" aria-label="Group icon and colour" title="Choose the icon and colour">${ic("folder")}</button><h2 data-k="g-title">New group</h2><span class="grow"></span>
+        <div class="card ge-top"><header class="card-h"><button class="kic gp-look hue-orange" type="button" data-k="g-look" aria-haspopup="dialog" aria-label="Group icon and color" title="Choose the icon and color">${ic("folder")}</button><h2 data-k="g-title">New group</h2><span class="grow"></span>
           <span data-k="g-removeslot"></span>
           <button class="btn" type="button" data-k="g-block-now">Block now</button>
           <button class="btn" type="button" data-k="g-disable">Disable</button>
@@ -333,7 +333,7 @@ export function mount(host, t) {
         <p class="small" data-k="g-extra-today" hidden></p>
         <div class="ge-copy" data-k="g-copyrow" hidden><button class="btn btn-sm" type="button" data-k="g-copy" aria-haspopup="menu" aria-expanded="false">${ic("copy")}Copy rules from</button></div>
         <div data-k="g-rail"></div>
-        <section class="card"><header class="card-h"><h3>How members are blocked</h3></header><div class="card-b">
+        <section class="card"><header class="card-h"><h3>Block method</h3></header><div class="card-b">
           <div class="ge-wcols"><div><h4>Apps</h4><div data-k="g-wapp"></div></div><div><h4>Sites</h4><div data-k="g-wsite"></div></div></div>
           <p class="small muted ge-wnote" data-k="g-wnote"></p></div></section>
         <section class="card"><header class="card-h"><h3>Members</h3><span class="small muted" data-k="g-mcount"></span>

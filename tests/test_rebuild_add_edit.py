@@ -296,12 +296,12 @@ def test_a_program_file_can_only_be_closed_or_minimised(env):
 
 def test_ways_are_checked_for_the_kind(env):
     cases = [
-        ({"kind": "app", "target": "foo.exe", "ways": []}, "Tick at least one of Close app / Minimize / Grey it / Block internet."),
-        ({"kind": "app", "target": "foo.exe", "ways": ["background"]}, "Tick at least one of Close app / Minimize / Grey it / Block internet."),
+        ({"kind": "app", "target": "foo.exe", "ways": []}, "Choose at least 1 of Close app, Minimize, Gray it and Block internet."),
+        ({"kind": "app", "target": "foo.exe", "ways": ["background"]}, "Choose at least 1 of Close app, Minimize, Gray it and Block internet."),
         ({"kind": "app", "target": "foo.exe", "ways": ["close", "minimize"]}, "Close app and Minimize do the same thing: pick one."),
         ({"kind": "site", "target": "example.org", "ways": []}, "Tick at least one of Can't load it / Close the tab / Go back / Minimize."),
         ({"kind": "site", "target": "example.org", "ways": ["close", "back"]}, "Close the tab and Go back do the same thing: pick one."),
-        ({"kind": "category", "target": "games", "ways": []}, "Tick at least one of Close app / Minimize / Grey it / Block internet."),
+        ({"kind": "category", "target": "games", "ways": []}, "Choose at least 1 of Close app, Minimize, Gray it and Block internet."),
     ]
     for spec, message in cases:
         got = new(env, {**spec, "rules": [PERMANENT]})
@@ -474,7 +474,7 @@ def test_a_cancelled_merge_leaves_the_old_rule_and_no_pending_edit(reddit):
 def test_a_merge_into_a_disabled_item_says_so(reddit):
     reddit.db.update_item(reddit.reddit, "Reddit", ["reddit.com"], None, [{"rule_type": "permanent"}], None, None, True)
     got = new(reddit, {"kind": "site", "target": "reddit.com", "rules": [hours("22:00", "23:00")]})
-    assert got["result"] == "merged" and "enable it" in got["notice"]
+    assert got["result"] == "merged" and "(disabled)" in got["notice"]
 
 
 def test_an_app_already_listed_is_found_by_its_exe(env):

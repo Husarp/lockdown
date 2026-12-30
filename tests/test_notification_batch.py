@@ -53,7 +53,7 @@ def test_rule_events_keep_different_reasons_and_end_times():
               for i, reason, end in [(items[0], "limit", now.replace(hour=21)),
                                       (items[1], "temporary", now.replace(hour=22))]]
     messages = w.check(items, [], no_usage, now, set(), DEFAULTS, active_blocks=blocks)
-    assert messages == ["YouTube is now blocked until 21:00 - time limit reached.",
+    assert messages == ["YouTube is now blocked until 21:00 (time limit reached).",
                         "Instagram is now blocked until 22:00 (temporary block)."]
 
 

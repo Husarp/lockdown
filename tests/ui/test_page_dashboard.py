@@ -51,7 +51,7 @@ def test_every_card_renders_in_every_theme(shell, page, harness, theme):
     assert page.locator('[data-card="limits"] .lim-row').count() >= 3
     assert page.locator('[data-card="emergency"] .low-row').count() == 1
     assert page.inner_text('[data-card="bedtime"] [data-n="off"]').startswith("The bedtime reminder is off")
-    assert page.inner_text('[data-card="pause"] [data-n="on"] .btn') == "Pause my blocks"
+    assert page.inner_text('[data-card="pause"] [data-n="on"] .btn') == "Pause blocks"
     assert "daily goal 5 h" in page.inner_text('[data-card="week"]')
     sub = page.inner_text('[data-k="sub"]')
     assert sub.startswith("Sunday, 11 October") and "tracking since" in sub
@@ -104,7 +104,7 @@ def test_customise_opens_the_list_of_every_card_and_the_cards_have_no_edit_tools
     assert page.locator(".dash [data-move], .dash [data-hide], .dash .card-tools").count() == 0
     page.click('[data-k="customise"]')
     page.wait_for_selector("#dlg[open] .cust-row")
-    assert page.inner_text("#dlg h2") == "Customise Dashboard"
+    assert page.inner_text("#dlg h2") == "Customize Dashboard"
     assert cust_rows(page) == [[k, k != "glance"] for k in ALL_CARDS]
     assert page.inner_text('#dlg [data-card="apps"] .name') == "Most used apps today"
     assert page.locator('#dlg [data-card="stats"] [data-cust="up"]').is_disabled()
@@ -357,7 +357,7 @@ def test_the_emergency_card_and_the_glance_say_when_it_was_used_and_the_week_bar
     harness.db.add_unlock([1], ["x"], start, start + timedelta(minutes=20))
     page.evaluate("window.ld.push([['mode_changed', {}]])")
     wait_for(page, "document.querySelector('[data-card=\"emergency\"] [data-n=\"used\"]').textContent !== ''")
-    assert page.inner_text('[data-card="emergency"] [data-n="used"]') == "Used today 14:05–14:25"
-    assert "used today 14:05–14:25" in page.inner_text('[data-card="glance"]')
+    assert page.inner_text('[data-card="emergency"] [data-n="used"]') == "Used today 14:05 to 14:25"
+    assert "used today 14:05 to 14:25" in page.inner_text('[data-card="glance"]')
     tips = page.evaluate("() => [...document.querySelectorAll('[data-card=\"week\"] .ch-hit')].map(n => n.dataset.tip)")
-    assert tips[-1].endswith("\nEmergency unlock 14:05–14:25") and "Emergency unlock" not in tips[0]
+    assert tips[-1].endswith("\nEmergency unlock 14:05 to 14:25") and "Emergency unlock" not in tips[0]

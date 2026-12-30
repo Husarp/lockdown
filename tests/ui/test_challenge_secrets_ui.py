@@ -70,7 +70,7 @@ def test_setting_a_password_warns_and_gives_no_recovery_code(shell, page, harnes
     page.fill('#dlg [data-k="sx-p1"]', PW)
     page.fill('#dlg [data-k="sx-p2"]', PW + "!")
     page.click("#dlg .dlg-f .btn-primary")
-    assert "not the same" in page.inner_text('#dlg [data-k="sx-err"]')
+    assert "don't match" in page.inner_text('#dlg [data-k="sx-err"]')
     page.fill('#dlg [data-k="sx-p2"]', PW)
     page.press('#dlg [data-k="sx-p2"]', "Enter")
     dialog_closed(page)                                            # (no recovery code comes with it)
@@ -107,7 +107,7 @@ def test_secret_rows_have_no_level_or_times_and_cant_be_saved_unset(shell, page,
     page.click('[data-act="sl-add"]')
     row = '[data-step]:nth-child(2)'
     page.select_option(f"{row} [data-f=kind]", "password")
-    assert page.inner_text(f'{row} [data-k="sl-fixed"]') == "Not set up yet - set it up below"
+    assert page.inner_text(f'{row} [data-k="sl-fixed"]') == "Not set up yet. The setup is below."
     assert not page.query_selector(f"{row} [data-f=level]") and not page.query_selector(f"{row} .stepper")
     page.click('[data-act="save-steps"]')
     page.wait_for_function("document.querySelector('[data-k=\"err\"]').textContent.includes('Set up your password first')")
@@ -152,7 +152,7 @@ def test_a_recovery_code_is_made_on_purpose_shown_once_and_removed_for_free(shel
     assert page.inner_text('[data-act="sx-rec-new"]') == "Make a recovery code"
     page.click('[data-act="sx-rec-new"]')
     page.wait_for_selector("#dlg[open]")
-    assert "passes one whole Anti-Bypass challenge" in page.inner_text("#dlg")
+    assert "passes 1 Anti-Bypass challenge" in page.inner_text("#dlg")
     page.click("#dlg .dlg-f .btn-primary")
     code = close_recovery(page)
     assert CODE_RE.match(code), code
@@ -178,7 +178,7 @@ def test_the_recovery_code_passes_the_whole_challenge_and_the_new_one_is_shown_o
     page.wait_for_selector('#dlg [data-act="ch-userec"]')          # offered at the start of the run
     page.click('#dlg [data-act="ch-userec"]')
     page.wait_for_selector("#dlg input.ch-sec.rec")
-    assert "passes one whole Anti-Bypass challenge" in page.inner_text("#dlg")
+    assert "passes 1 Anti-Bypass challenge" in page.inner_text("#dlg")
     page.type("#dlg .ch-sec.rec", "AAAABBBBCCCCDDDD")
     page.click("#dlg .dlg-f .btn-primary")
     page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes(\"isn't the recovery code\")")
@@ -187,7 +187,7 @@ def test_the_recovery_code_passes_the_whole_challenge_and_the_new_one_is_shown_o
     page.wait_for_selector('#dlg [data-k="ch-newcode"]')
     new = page.inner_text('#dlg [data-k="ch-newcode"]').strip()
     assert CODE_RE.match(new) and new != code
-    assert "the old one no longer works" in page.inner_text("#dlg")
+    assert "This new code replaces the old one" in page.inner_text("#dlg")
     page.keyboard.press("Escape")                                  # (Esc can't lose it)
     assert page.evaluate("document.getElementById('dlg').open") and page.query_selector('#dlg [data-k="ch-newcode"]')
     assert page.evaluate("window.__res === undefined")

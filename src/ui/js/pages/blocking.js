@@ -82,7 +82,7 @@ export function confirm(text, immediate = false) {
 export function lockView(a) {
   if (!a || !a.status || a.status === "free") return null;
   const closed = a.status === "closed";
-  return { closed, text: closed ? "- only during the allowed hours" : "- changes that loosen a block need the challenge" };
+  return { closed, text: closed ? "loosening a block is possible only during the allowed hours" : "changes that loosen a block need the challenge" };
 }
 
 function renderLock() {
@@ -224,7 +224,7 @@ export function mount(h, p) {
   host.innerHTML = `${STYLE}<div class="page page-fill bk">
     <div class="page-h"><h1>Blocking</h1><span class="bk-notice small" data-k="notice" role="status" hidden></span></div>
     <div class="tabs" role="tablist">${TABS.map(([id, label]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === "overview"}">${label}</button>`).join("")}</div>
-    <div class="banner k-block bk-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button">Unlock to edit</button></div>
+    <div class="banner k-block bk-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked:</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button">Unlock to edit</button></div>
     <div class="bk-panes">${TABS.map(([id]) => `<div class="bk-pane" data-pane="${id}" ${id === "overview" ? "" : "hidden"}></div>`).join("")}</div>
   </div>`;
   noticeEl = q("notice");

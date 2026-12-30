@@ -348,7 +348,7 @@ function wireRequests(root) {
   function paintDetail() {
     if (!drawer?.el.open) return;
     const row = rows.find((entry) => rowKey(entry) === selected);
-    const markup = row ? requestDetail(row, row.direction === "incoming") : '<p class="muted">This request is no longer available.</p>';
+    const markup = row ? requestDetail(row, row.direction === "incoming") : '<p class="muted">This request is not in the list.</p>';
     if (markup !== lastDetail) {
       drawer.body.innerHTML = `<article class="sr-detail">${markup}<p class="sr-error" role="alert"></p></article>`;
       lastDetail = markup;

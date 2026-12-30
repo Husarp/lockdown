@@ -20,12 +20,12 @@ export const RANGES = [["1", "Day"], ["3", "3 days"], ["7", "Week"]];
 export const FILTERS = [["all", "Everything"], ["sites", "Sites"], ["apps", "Apps"]];
 const DAY = 1440;
 const TYPE_WORDS = { site: "Site", app: "App", category: "Category" };
-const EMPTY = "Nothing is blocked by a clock rule in this range - time / opening limits and temporary blocks aren't tied to a clock time.";
+const EMPTY = "Nothing is blocked by a clock rule in this range. Time limits, opening limits and temporary blocks aren't tied to a clock time.";
 
 // ---------------------------------------------------------------- plain helpers (tested in node)
 
 export const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-export const span = (a, b) => `${hhmm(a)}–${hhmm(b)}`;
+export const span = (a, b) => `${hhmm(a)} to ${hhmm(b)}`;
 
 /** The SVG of one day's strip: 2 h ticks (Day view only) and one bar per blocked stretch, each with its "HH:MM-HH:MM" tooltip.
  *  The viewBox is minutes (0..1440) and stretches to the strip's width, so the markup does not depend on the screen size. */
@@ -55,7 +55,7 @@ export function limitsText(limits) {
   return `Time and opening limits depend on use, so they are listed by name, not drawn: ${limits.names.join(", ")}${more}.`;
 }
 
-export const hintText = (days) => (days === 1 ? "Click a bar to edit that item" : "Each cell is one day, midnight → midnight · click a day to open it in Day view");
+export const hintText = (days) => (days === 1 ? "Choose a bar to edit the item" : "Cells show 1 day, from midnight to midnight. Choose a day for Day view.");
 
 // ---------------------------------------------------------------- state
 
@@ -234,7 +234,7 @@ function paintCards() {
   els.cards.hidden = !s;
   if (!s) return;
   const n = s.next;
-  els.next.innerHTML = n.at ? `<b>${esc(n.at)}</b> — <span class="${NEXT[n.kind]}">${esc(n.text)}</span>` : esc(n.text);
+  els.next.innerHTML = n.at ? `<span class="${NEXT[n.kind]}">${esc(n.text)}</span> at <b>${esc(n.at)}</b>` : esc(n.text);
   setText(els.busiest, s.busiest);
   setText(els.free, s.free);
 }

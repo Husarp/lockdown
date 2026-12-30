@@ -346,7 +346,7 @@ function onClick(e) {
 
 // ---------------------------------------------------------------- the toolbar
 
-const HELP = "A group is one box: its rules at the top, its members underneath - click a member to open its own blockers, or Edit to change the group. A rule is red while it is blocking, orange while it is about to, green while it isn't. Status is what is enforced right now; \"Not applied\" means the change is still waiting for Save changes.";
+const HELP = "Groups are 1 box, with the rules at the top and the members below. Choose a member to see the member's own blockers, or Edit to change the group. Rules are red while blocking, orange shortly before a block and green otherwise. Status shows the rules enforced now. \"Not applied\" marks changes waiting for Save changes.";
 
 function openHelp() {
   openDialog({ key: "bo-help", title: "How to read this list", body: `<p>${esc(HELP)}</p>`, buttons: [{ label: "OK", kind: "primary" }] });
@@ -420,7 +420,7 @@ export function mount(host, t) {
       <div id="bo-list" data-k="list"></div>
       <div class="bo-empty" data-k="nomatch" hidden>${empty("k-grey", "search", "Nothing matches", "Try another word, or pick All.")}</div>
     </div>
-    <div class="card bo-empty" data-k="empty" hidden>${empty("k-block", "ban", "Nothing blocked yet", "Nothing blocked yet - use + Add to block a site, an app or a whole category.", `<button class="btn btn-primary" type="button" data-k="add2">${ic("plus")}Add</button>`)}</div>
+    <div class="card bo-empty" data-k="empty" hidden>${empty("k-block", "ban", "Nothing blocked yet", "Use + Add to block a site, an app or a whole category.", `<button class="btn btn-primary" type="button" data-k="add2">${ic("plus")}Add</button>`)}</div>
   </div>`;
   for (const k of ["toolbar", "search", "count", "sort", "emergency", "title", "list", "nomatch", "empty", "card"]) els[k] = q(k);
   list = els.list;

@@ -33,7 +33,7 @@ test("Grey it excludes Close and Minimize (they cover it) and goes with the inte
   assert.deepEqual(ways.toggleWay("site", ["dns"], "grey", true), ["dns"]);
   assert.equal(ways.waysProblem("app", ["grey"]), "");
   assert.equal(ways.waysProblem("category", ["grey", "internet"]), "");
-  assert.equal(ways.wayText("app", "grey,internet"), "Grey it + Block internet");
+  assert.equal(ways.wayText("app", "grey,internet"), "Gray it + Block internet");
   assert.match(ways.APP_WAYS.find((w) => w[0] === "grey")[2], /Color filters/);
 });
 
@@ -65,7 +65,7 @@ test("the group of a target and the problems with its ways, in Python's words", 
   assert.equal(ways.groupOf({ kind: "app", file: true }), "file");
   assert.equal(ways.groupOf({ kind: "app", file: false }), "app");
   assert.equal(ways.waysProblem("app", ["close"]), "");
-  assert.equal(ways.waysProblem("app", ["background"]), "Tick at least one of Close app / Minimize / Grey it / Block internet.");
+  assert.equal(ways.waysProblem("app", ["background"]), "Choose at least 1 of Close app, Minimize, Gray it and Block internet.");
   assert.equal(ways.waysProblem("file", ["internet"]), "Tick Close app or Minimize.");
   assert.equal(ways.waysProblem("site", []), "Tick at least one of Can't load it / Close the tab / Go back / Minimize.");
   assert.equal(ways.enabled("app", ["minimize"], "background"), false);
@@ -171,9 +171,9 @@ test("one notice for what was done to one or several targets", () => {
   assert.equal(add.noticeOf([]), "");
   assert.equal(add.noticeOf([added("Reddit")]), "Reddit blocker added");
   assert.equal(add.noticeOf([added("Reddit"), added("Twitch")]), "Reddit, Twitch blockers added");
-  assert.equal(add.noticeOf([added("Reddit"), { result: "merged", name: "Twitch", notice: "Twitch was already on the list - blockers merged" }]),
-    "Reddit blocker added · Twitch was already on the list - blockers merged");
-  assert.match(add.passedResult({ name: "Reddit" }, "merged").notice, /already on the list - blockers merged/);
+  assert.equal(add.noticeOf([added("Reddit"), { result: "merged", name: "Twitch", notice: "Twitch was already on the list. Blockers merged" }]),
+    "Reddit blocker added · Twitch was already on the list. Blockers merged");
+  assert.match(add.passedResult({ name: "Reddit" }, "merged").notice, /Reddit was already on the list\. Blockers merged/);
   assert.equal(add.passedResult({ target: "x.com" }, "saved").notice, "x.com saved");
 });
 
@@ -187,5 +187,5 @@ test("the edit bar's words", () => {
   assert.equal(edit.groupsLine({ groups: [{ id: 1, name: "Fun", chose: false }, { id: 2, name: "Night", chose: false }] }),
     "Also in groups: Fun, Night (edit those in the Groups tab)");
   assert.equal(edit.groupsLine({ groups: [{ id: 1, name: "Fun", chose: true }] }),
-    "Also in groups: Fun (edit those in the Groups tab) - when Fun blocks it, that group's way of blocking applies");
+    "Also in groups: Fun (edit those in the Groups tab). The block method of Fun applies during that group's blocks");
 });

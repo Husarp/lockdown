@@ -56,7 +56,7 @@ The page for users is the [README](../README.md).
   At most one interruption every 20 minutes (what falls due in between arrives together), a reminder you keep
   dismissing asks half as often for the rest of the day, and reminders due around a break ride along in it.
   A strict break minimises your windows; apps on your "Allowed during breaks" list (Lockdown + Settings by
-  default) stay usable. **Grey screen during bedtime** (Sleep card, off by default): the whole screen goes grey from
+  default) stay usable. **Gray screen during bedtime** (Sleep card, off by default): the whole screen is gray from
   bedtime until wake-up time - not while an emergency unlock or a silent pause holds the alerts - and the colour
   comes back after; turning it off while bedtime is Important goes through Anti-Bypass.
 - **The window:** a web page in a native window (Edge WebView2; the installer adds the runtime where Windows lacks
@@ -68,7 +68,7 @@ The page for users is the [README](../README.md).
   pasting; optionally word by word in a 3×3 grid of boxes picked at random - macros can't type blindly)
   and/or only during chosen hours; tightening is always instant. The tray app and the service come back
   within a minute if they're closed; a new time zone counts only after 24 hours; uninstalling asks for the challenge.
-- **Pause my blocks (0.84.8):** on the Anti-Bypass page or from the tray ("Pause my blocks..."): every site and app on
+- **Pause blocks (0.84.8):** on the Anti-Bypass page or from the tray ("Pause blocks..."): every site and app on
   your list - items, groups, modes, categories; hours, time limits, opening limits, temporary and permanent blocks -
   is unblocked for 30 min, 1 h, 2 h, 4 h or the rest of the day (until the next reset time), then blocked again by
   itself. Optionally **Silence all notifications** for the same while (warnings, reminders, bedtime and break
@@ -110,7 +110,7 @@ The page for users is the [README](../README.md).
 - Apps are matched by exe name. The service checks running processes 4x per second: an app started while blocked
   is killed at once; one that was already open when its block began is asked to close (like clicking X) and
   force-closed after 10 s. "Minimize" keeps the app running but the tray agent minimizes it whenever it comes to the
-  front; "Grey it" keeps it open too, but the whole screen goes grey while it is in front and the colour comes back
+  front; "Gray it" leaves the app open too, and the whole screen is gray while the app is in front. The color is back
   when you leave it (the tray agent does it with Windows' Magnification API, no admin needed; Windows' own Color
   filters are a separate setting. Lockdown undoes only its own gray); "Block internet" adds
   Windows Filtering Platform filters and also applies with Windows Firewall off. "Also close its background
@@ -125,8 +125,8 @@ The page for users is the [README](../README.md).
   limit, opening limit, temporary), also one the group itself doesn't have. An app that is closed the moment it
   opens (because it is blocked) doesn't use up the group's openings. Extra limits only tighten - adding or
   tightening one is free, removing or relaxing one goes through Anti-Bypass. Warnings/reminders are set on the Notifications page.
-- **How a group's members are blocked (0.84.11):** the group editor's "How members are blocked" chooses it for all
-  members - apps: Close app (+ its background processes) / Minimize / Grey it / Block internet; sites: Can't load it / Close
+- **Block method for group members (0.84.11):** the group editor's "Block method" applies to all
+  members. Apps: Close app (+ its background processes) / Minimize / Gray it / Block internet; sites: Can't load it / Close
   the tab / Go back. A member's extra-limits window can add to that for that member only (the group's way is
   greyed there - a member can never be weaker than its group). A group with nothing ticked blocks each member the
   way it was set when it was added (every group from before 0.84.11). A block by the item's own rules keeps the

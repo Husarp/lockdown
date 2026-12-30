@@ -146,7 +146,7 @@ def suggest(ctx, query, kind="all", limit=None):
     if limit is None:
         limit = search_limits.cap(ctx.db, "suggest")
     elif type(limit) is not int or not 0 <= limit <= search_limits.MOST:
-        raise ApiError("Bad request: how many.")
+        raise ApiError("Bad request: a number expected.")
     return _suggest(ctx, query, kind, limit)[0]
 
 
@@ -263,11 +263,11 @@ def _app_way(flags: set, hosted: bool) -> str:
         if not flags & {"close", "minimize"}:
             raise _bad("Tick Close app or Minimize.", "ways")
     elif not flags - {"background"}:
-        raise _bad("Tick at least one of Close app / Minimize / Grey it / Block internet.", "ways")
+        raise _bad("Choose at least 1 of Close app, Minimize, Gray it and Block internet.", "ways")
     if {"close", "minimize"} <= flags:
         raise _bad("Close app and Minimize do the same thing: pick one.", "ways")
     if "grey" in flags and flags & {"close", "minimize"}:
-        raise _bad("Grey it can't go with Close app or Minimize (they cover it): pick one.", "ways")
+        raise _bad("Gray it can't be combined with Close app or Minimize.", "ways")
     if "close" not in flags:
         flags = flags - {"background"}           # (the background processes go with Close app)
     return make_block_type(flags)
@@ -290,7 +290,7 @@ def _clean_path(path: str | None) -> str | None:
     on_drive = len(drive) == 2 and drive[1] == ":" and drive[0].isascii() and drive[0].isalpha()
     on_share = drive.startswith("\\\\") and drive.count("\\") == 3 and drive[2] not in "?."
     if not (on_drive or on_share) or not rest.startswith("\\"):
-        raise _bad("Write the program's full path, like C:\\Games\\Foo\\Foo.exe - or just its file name.")
+        raise _bad("Write the program's full path, like C:\\Games\\Foo\\Foo.exe, or only the file name.")
     if any(c in '<>"|?*:' or ord(c) < 32 for c in rest):
         raise _bad("That path has a character a file name can't have.")
     return shared.long_path(drive + rest)
@@ -337,7 +337,7 @@ def _new_target(ctx, spec: dict) -> dict:
         path = None                          # (a path of some other file says nothing about this one)
     hosted = is_hosted(exe)
     if not exe or not (exe.endswith(".exe") or hosted):
-        raise _bad("Write the program's file name, like discord.exe - or use Browse apps.")
+        raise _bad("Write the program's file name, like discord.exe, or use Browse apps.")
     if exe in PROTECTED or in_folder(path, str(APP_DIR).lower()):
         raise _bad(f"{exe} is part of Windows (or Lockdown) and can't be blocked.")
     return {"kind": "app", "targets": [exe], "name": name or exe.rsplit(".", 1)[0].title(),
@@ -408,14 +408,14 @@ def _add(d, spec: dict, target: dict, rules: list[dict], group: dict | None = No
         name = existing["display_name"]
         if not rules and not group:       # nothing ticked: open it for editing, its blockers loaded
             return {"result": "opened_existing", "id": existing["id"], "name": name,
-                    "notice": f"{name} is already on the list - its blockers are loaded, change them and Save."}
+                    "notice": f"{name} is already on the list. Change the loaded blockers, then save."}
         joined = _join(d, group, existing["id"]) if group else False
         if not rules:
             return {"result": "grouped", "id": existing["id"], "name": name,
                     "notice": f"{name} {'added to' if joined else 'is already in'} {group['name']}"}
         current = d.find_item(target["targets"][0])        # (with Auto-save the join saved it: its id may be the real one now)
         d.set_rules(current["id"], _merge(current["rules"], rules))
-        note = " (it is disabled - enable it to apply them)" if existing.get("disabled") else ""
+        note = " (disabled)" if existing.get("disabled") else ""
         also = f". Group: {group['name']}" if joined else ""
         return {"result": "merged", "id": current["id"], "name": name,
                 "notice": f"{name} was already on the list{note}. Blockers merged{also}"}

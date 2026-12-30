@@ -10,32 +10,32 @@
 // (webapi/blocking_edit.py) - nothing here is trusted.
 import { el, esc, ic } from "./ui.js";
 
-const GREY_HELP = "It stays open, but the whole screen goes grey while it is in front; the colour comes back when you leave it. Windows may also have its own Color filters (Settings > Accessibility): Lockdown's grey is separate, and goes away when Lockdown gives the colour back.";
+const GREY_HELP = "The app is still open, and the whole screen is gray while the app is in front. Windows has separate Color filters under Settings > Accessibility. Lockdown's gray does not change the Windows filters.";
 export const APP_WAYS = [
-  ["close", "Close app", "Asked to close first (10 s to save), then force-closed; started while blocked: closed at once."],
+  ["close", "Close app", "The app has 10 s to save and close, then is force-closed. Apps started while blocked are closed without the wait."],
   ["background", "Also close its background processes", "Once the app is closed: what it started and what runs from its install folder."],
   ["minimize", "Minimize", "Keeps it running (e.g. a browser with many tabs) but minimizes it whenever it's opened."],
-  ["grey", "Grey it", GREY_HELP],
+  ["grey", "Gray it", GREY_HELP],
   ["internet", "Block internet", "It can't connect to the internet."],
 ];
 const wayOf = (flag) => APP_WAYS.find((w) => w[0] === flag);
 export const FILE_WAYS = [wayOf("close"), wayOf("minimize")];
 export const SITE_WAYS = [
-  ["dns", "Can't load it", "The address goes nowhere, in every browser - what Lockdown has always done."],
+  ["dns", "Can't load it", "The address can't load in any browser."],
   ["close", "Close the tab", "If you open it anyway, the tab is closed (a browser with one tab gets a fresh tab first)."],
   ["back", "Go back", "The browser goes back instead; if that doesn't leave the page, the tab is closed."],
   ["minimize", "Minimize", "Minimizes any browser window showing the blocked site in its selected tab, even behind another window. Close the tab and Go back take priority in the foreground."],
 ];
-export const HOSTED_NOTE = "A Java game or a script runs inside javaw.exe / python / cmd / PowerShell, which other programs use too: Lockdown closes or minimises this one only - found by its file name, wherever the file is (a renamed copy is not). It can't cut its internet: that would cut every Java / Python program's.";
+export const HOSTED_NOTE = "Java games and scripts run inside javaw.exe, python, cmd or PowerShell. Lockdown closes or minimizes only programs with this file name, in any folder. A renamed copy is not found. Block internet is not available here and would apply to all Java or Python programs.";
 
 /** The groups of ways: app, category (its apps), file (a program file), site. */
 export const GROUPS = ["app", "category", "file", "site"];
 const LISTS = { app: APP_WAYS, category: APP_WAYS, file: FILE_WAYS, site: SITE_WAYS };
 const TITLES = { app: "Apps", category: "Category (its apps)", file: "Program files", site: "Websites" };
 const HINTS = {
-  app: "Tick one or more; Close, Minimize and Grey it exclude each other.",
-  category: "How every app in the category is dealt with; Close, Minimize and Grey it exclude each other.",
-  file: "Close or Minimize - the file is found by its name.",
+  app: "Choose 1 or more. Close, Minimize and Gray it can't be combined.",
+  category: "For all apps in the category. Close, Minimize and Gray it can't be combined.",
+  file: "Close or Minimize. The file is found by name.",
   site: "Tick one or more; Close the tab and Go back exclude each other.",
 };
 
@@ -78,7 +78,7 @@ export const enabled = (group, flags, flag) => flag !== "background" || flags.in
 export function waysProblem(group, flags) {
   if (group === "site") return flags.length ? "" : "Tick at least one of Can't load it / Close the tab / Go back / Minimize.";
   if (group === "file") return flags.some((f) => f === "close" || f === "minimize") ? "" : "Tick Close app or Minimize.";
-  return flags.some((f) => f !== "background") ? "" : "Tick at least one of Close app / Minimize / Grey it / Block internet.";
+  return flags.some((f) => f !== "background") ? "" : "Choose at least 1 of Close app, Minimize, Gray it and Block internet.";
 }
 
 // ---------------------------------------------------------------- the boxes
@@ -106,7 +106,7 @@ const section = (g, compact, lists) => `<section class="ways-g" data-g="${g}" hi
   (g === "file" && !compact ? `<p class="small muted ways-note">${esc(HOSTED_NOTE)}</p>` : "") + `</section>`;
 
 /**
- * The one set of "When blocked" tick boxes (the Add / Edit tab, a group's "How members are blocked", a member's own way).
+ * The one set of "When blocked" tick boxes (the Add / Edit tab, a group's Block method, a member's own way).
  *   createWays({onChange, groups, locked, compact}) -> {el, section(group), show(groups), values(group), value(group), set(group, flags), problem(group)}
  *   groups    which groups to draw at once (default: all four, hidden until show([...]) names the ones needed)
  *   locked    {group: [flags]} ways that already apply (the group's, for a site member's own way): shown ticked and greyed,

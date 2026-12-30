@@ -42,8 +42,8 @@ MAX_MEMBERS = 500
 MAX_PENDING = 100
 MAX_NAMES = 8                                   # member names on a list card, then "and N more" (the page adds it)
 NEW_WAYS = {"app": "close", "site": "dns"}      # a new group starts as an item does (close the app / can't load the site)
-APP_WORDS = (("close", "closed"), ("background", "background processes"), ("minimize", "minimised"),
-             ("grey", "greyed"), ("internet", "internet cut"))
+APP_WORDS = (("close", "closed"), ("background", "background processes"), ("minimize", "minimized"),
+             ("grey", "grayed"), ("internet", "internet cut"))
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -115,7 +115,7 @@ def _status(b, group: dict) -> dict:
     if d.is_group_unsaved(group["id"]):
         return {"k": "unsaved", "text": "Not applied (unsaved)"}
     if group.get("disabled"):
-        return {"k": "disabled", "text": "Disabled - nothing is enforced"}
+        return {"k": "disabled", "text": "Disabled (nothing is enforced)"}
     status = b.group_status(group)
     if status["k"] == "blocked":
         own = [blocking._group_rule(group, r) for r in group["rules"]]
@@ -276,7 +276,7 @@ def _way(kind: str, value, who: str, own: bool = False, hosted: bool = False):
     if kind == "site":
         return block_method.merge("site", site_block.make_site_block_type(flags))
     if hosted and flags & {"internet", "background", "grey"}:
-        raise ApiError(f"{who}: a program file is closed or minimised only.")
+        raise ApiError(f"{who}: a program file is closed or minimized only.")
     if "close" in flags:
         flags -= {"minimize", "grey"}
     else:
@@ -284,7 +284,7 @@ def _way(kind: str, value, who: str, own: bool = False, hosted: bool = False):
         if "minimize" in flags:
             flags.discard("grey")
     if own and not flags:
-        raise ApiError(f"{who}: tick Close app, Minimize, Grey it or Block internet for its own way.")
+        raise ApiError(f"{who}: choose Close app, Minimize, Gray it or Block internet.")
     return make_block_type(flags) or None
 
 
@@ -367,7 +367,7 @@ def _look(value) -> dict | None:
     if value is None:
         return None
     if not isinstance(value, dict) or set(value) - {"icon", "color"}:
-        raise ApiError("Bad request: the look must say an icon and a colour.")
+        raise ApiError("Bad request: the look needs an icon and a color.")
     out = {}
     for field, allowed in (("icon", group_look.KEYS), ("color", group_look.HUES)):
         if field in value:
@@ -421,8 +421,8 @@ def draft_set_group(ctx, group_id, name, rules, members, ways, pending_targets=N
         forms = [_keep_stored(f, end) for f in rules] if isinstance(rules, list) else rules
         group_rules, rule_errors = rule_forms.check_forms(forms, True, now, True)
         errors += rule_errors
-        app_way = _way("app", ways.get("app_block"), "How apps are blocked")
-        site_way = _way("site", ways.get("site_block"), "How sites are blocked")
+        app_way = _way("app", ways.get("app_block"), "Block method for apps")
+        site_way = _way("site", ways.get("site_block"), "Block method for sites")
         chosen, targets, member_ways = {}, [], {}          # item id -> overrides; new ones; item id / key -> own way
 
         def check_member(label, kind, hosted, entry_overrides, entry_way, item_id=None):
@@ -434,7 +434,7 @@ def draft_set_group(ctx, group_id, name, rules, members, ways, pending_targets=N
                 raise ApiError("Bad request: a member must be an object.")
             item = d.items.get(_id(entry.get("id"), "member"))
             if item is None:
-                raise ApiError("One of the members isn't on your list any more - close the editor and open it again.")
+                raise ApiError("1 of the members was removed from your list. Reopen the editor.")
             if item["id"] in chosen:
                 errors.append({"rule_type": None, "field": "members", "message": f"{item['display_name']} is in this group twice.",
                                "member": item["display_name"]})

@@ -253,7 +253,7 @@ def test_an_allowed_app_in_front_is_not_sent_down_and_does_not_bring_the_cover_b
     assert covers == [] and notes == []
     tw.exe = "chrome.exe"
     worker.tick()
-    assert covers == [1] and notes == ["Break in progress - 5 min left."]
+    assert covers == [1] and notes == ["The break has 5 min left."]
 
 
 def test_a_user_added_app_is_allowed_and_a_removed_default_is_sent_down(tmp_path):

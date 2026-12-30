@@ -406,7 +406,7 @@ def test_the_allowance_notice_names_the_allowance_that_limits_it():
     # each member 30 min a night from the group, YouTube 5 of its own - one counter (same end), 5 limit it
     groups = _fun([_night("22:00", "07:00", 30, shared=0)], {"scheduled": _night("22:00", "07:00", 5)})
     notes = BlockWatcher()._allowance_notices([YOUTUBE], groups, Usage({}), at(23), {1})
-    assert notes == ["YouTube is blocked now - you have 5 min of your 5 min allowance left (until 07:00)."]
+    assert notes == ["YouTube is blocked now. You have 5 min of your 5 min allowance left (until 07:00)."]
 
 
 def test_the_dashboard_limit_warning_is_the_limit_with_least_left():

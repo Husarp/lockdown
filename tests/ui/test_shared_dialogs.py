@@ -224,7 +224,7 @@ def test_a_whole_interpreter_is_asked_about_first(ready, monkeypatch):
     open_browser(page, "pick")
     page.click("[data-file]")
     page.wait_for_selector(".ab-warn:not([hidden])")
-    assert "blocks every one" in page.inner_text(".ab-warn") and page.evaluate("window.__ev") == []
+    assert "blocks all programs run by" in page.inner_text(".ab-warn") and page.evaluate("window.__ev") == []
     page.click(".ab-warn [data-no]")
     assert not page.is_visible(".ab-warn")
     page.click("[data-file]")
@@ -252,7 +252,7 @@ def test_right_click_on_a_protected_exe_shows_the_disabled_line(ready):
     search(page, "local security")
     right_click_row(page, "Local Security")
     texts = menu_texts(page)
-    assert "Part of Windows - can't be blocked" in texts
+    assert "Can't be blocked (part of Windows)" in texts
     assert not any(t.startswith("Block it") or t.startswith("Add to group") for t in texts)
     line = page.locator("#menu button", has_text="Part of Windows")
     assert line.is_disabled() and line.is_visible()

@@ -22,7 +22,7 @@ SIMPLE = {   # key -> (label, how a value reads)
     "icons.download": ("Download icons for my sites", "onoff_default_on"),
     "updates.auto": ("Check for updates automatically", "onoff_default_on"),
     "updates.notify": ("Tell me when a new version is found", "onoff_default_on"),
-    "ui.theme": ("Theme", "text"), "ui.accent": ("Accent colour", "text"), "ui.scale": ("Interface size", "scale"),
+    "ui.theme": ("Theme", "text"), "ui.accent": ("Accent color", "text"), "ui.scale": ("Interface size", "scale"),
     "ui.reduce_motion": ("Reduce motion", "onoff"), "ui.autosave": ("Auto-save", "onoff_default_on"),
     "digest.enabled": ("Weekly summary", "onoff"), "digest.day": ("Weekly summary day", "text"),
     "digest.time": ("Weekly summary time", "text"),
@@ -151,7 +151,8 @@ def describe_setting(key: str, old, new) -> list[tuple[str, str]]:
         return _simple(key, old, new)
     if key in NOTIFY:
         label, how = NOTIFY[key]
-        return [("change", _simple_text("Notifications - " + label, how, old, new, default=_default_notify(key)))]
+        return [("change", _simple_text(label, how, old, new, default=_default_notify(key),
+                                        head="Notification setting changed"))]
     if key.startswith("notify.msg."):
         return [("change", f"Notifications: the message for \"{key.split('.', 2)[2]}\" was changed")]
     if key.startswith("notify.enabled."):
@@ -172,15 +173,15 @@ def _simple(key, old, new):
     return [("change", _simple_text(label, how, old, new, default=DEFAULT_OF.get(key)))]
 
 
-def _simple_text(label: str, how: str, old, new, default=None) -> str:
+def _simple_text(label: str, how: str, old, new, default=None, head: str = "Setting changed") -> str:
     if how.startswith("onoff"):
         on_by_default = how == "onoff_default_on" or default == "1"
         value = (lambda v: (v if v is not None else ("1" if on_by_default else "0")) not in ("0", ""))
-        return f"Setting changed: {label} turned {_onoff(value(new))}"
+        return f"{head}: {label} turned {_onoff(value(new))}"
     shown = {"hours": lambda v: "off" if v in (None, "", "0") else f"{v} h",
              "scale": lambda v: "automatic" if v in (None, "", "auto") else f"{v}%"}.get(how, lambda v: _show(v))
     was = shown(old if old is not None else default)
-    return f"Setting changed: {label} {was} {ARROW} {shown(new)}"
+    return f"{head}: {label} {was} {ARROW} {shown(new)}"
 
 
 # ---- Anti-Bypass
@@ -212,7 +213,7 @@ def _antibypass(old, new):
                     hidden=("custom_phrase",))
     parts += _steps_part("challenge steps", a["steps"], b["steps"])
     if a["windows"] != b["windows"]:
-        parts.append("hours " + "; ".join(f"{days_text(w['days'])} {w['start']}-{w['end']}"
+        parts.append("hours " + "; ".join(f"{days_text(w['days'])} {w['start']} to {w['end']}"
                                           for w in b["windows"]) if b["windows"] else "hours: none")
     return _line("antibypass_change", "Anti-Bypass changed", parts)    # (an unlock's own times are not a change)
 
@@ -345,12 +346,12 @@ def _modes_active(old, new):
 def _pause(old, new):
     a, b = _dict(old), _dict(new)
     if b and not a:
-        return [("pause", f"Pause my blocks started, until {str(b.get('until', ''))[-8:-3]}"
+        return [("pause", f"Pause started, until {str(b.get('until', ''))[-8:-3]}"
                           + (" (silent)" if b.get("silent") else ""))]
     if b and a:
-        return [("pause", f"Pause my blocks changed, until {str(b.get('until', ''))[-8:-3]}")]
+        return [("pause", f"Pause changed, until {str(b.get('until', ''))[-8:-3]}")]
     if a and not b:
-        return [("pause", "Pause my blocks ended: your blocks are back on")]
+        return [("pause", "Pause ended: your blocks are back on")]
     return []
 
 
@@ -384,11 +385,11 @@ def _categories(old, new):
     ca, cb = a.get("colors") or {}, b.get("colors") or {}
     for k in sorted(set(ca) | set(cb)):
         if ca.get(k) != cb.get(k):
-            out.append(("change", f"Category colour changed: {names.get(k, k.capitalize())}"))
+            out.append(("change", f"Category color changed: {names.get(k, k.capitalize())}"))
     return out
 
 
-# ---- When limits reset, emergency unlock kinds
+# ---- Limit reset time, emergency unlock kinds
 
 def _reset(old, new):
     def hhmm(text):
@@ -399,7 +400,7 @@ def _reset(old, new):
     a, b = hhmm(old), hhmm(new)
     if a == b:
         return [("change", f"Limits reset: a fresh day was started now (resets at {b})")] if old != new else []
-    return [("change", f"Setting changed: when limits reset {a} {ARROW} {b}")]
+    return [("change", f"Setting changed: limit reset time {a} {ARROW} {b}")]
 
 
 def _tier_text(t: dict) -> str:
@@ -422,7 +423,7 @@ def _emergency_tiers(old, new):
 SLEEP_LABELS = {"on": "reminder", "bedtime": "bedtime", "wake": "wake-up", "before": "warn (min) before",
                 "repeat_sec": "repeat every (s)", "mode": "mode", "warn_text": "warning text", "text": "text",
                 "tiers": "bedtime steps", "guarded": "important", "dismiss_wait": "Dismiss waits (s)",
-                "grey": "grey screen", "block_behind": "block clicks behind",
+                "grey": "gray screen", "block_behind": "block clicks behind",
                 "challenge": "challenge before Dismiss", "challenge_complex": "challenge capitals and digits",
                 "challenge_grid": "challenge word grid"}
 BREAK_LABELS = {"on": "reminder", "every_sec": "every (s)", "length": "length (min)", "strict": "strict", "snooze_sec": "snooze (s)",
@@ -446,7 +447,7 @@ def _reminder_named(head: str, labels: dict, defaults: dict, old, new):
         was, now = ({t.get("from"): reminders.tier_steps(t) for t in reminders.tiers_of(x)} for x in (a, b))
         parts += [p for at in dict.fromkeys([*was, *now]) for p in
                   _steps_part(f"challenge steps from {at}", was.get(at, []), now.get(at, []), "the general list")]
-    return _line("change", f"Reminder - {head}", parts)
+    return _line("change", f"Reminder for {head}", parts)
 
 
 def _custom(old, new):
@@ -530,11 +531,11 @@ def rule_lines(who: str, old_rules, new_rules) -> list[str]:
     out = []
     for kind, rule in b.items():
         if kind not in a:
-            out.append(f"Rule added: {who} - {rule_text(rule)}")
+            out.append(f"Rule added for {who} ({rule_text(rule)})")
         elif _comparable(a[kind]) != _comparable(rule):
             name, before = rule_parts(a[kind])
-            out.append(f"Rule changed: {who} - {name.lower()} {before} {ARROW} {rule_parts(rule)[1]}")
-    out += [f"Rule removed: {who} - {rule_text(rule)}" for kind, rule in a.items() if kind not in b]
+            out.append(f"Rule changed for {who}: {name.lower()} {before} {ARROW} {rule_parts(rule)[1]}")
+    out += [f"Rule removed for {who} ({rule_text(rule)})" for kind, rule in a.items() if kind not in b]
     return out
 
 
@@ -590,7 +591,7 @@ def group_lines(old: dict | None, new: dict, names: dict) -> list[str]:
             (old.get("member_blocks") or {}) != (new.get("member_blocks") or {}):
         out.append(f"Group {name}: how its members are blocked changed")
     if (old.get("icon"), old.get("color")) != (new.get("icon"), new.get("color")):
-        out.append(f"Group {name}: icon or colour changed")
+        out.append(f"Group {name}: icon or color changed")
     return out + rule_lines(f"group {name}", old["rules"], new["rules"])
 
 

@@ -99,11 +99,11 @@ test("standalone chips are escaped and coloured by state", () => {
 
 test("an allowance and a temporary grant are shown on their matching rule line", () => {
   const html = ov.chipsHtml([
-    { t: "Blocked: Mon 08:00–15:00", k: "danger", r: "scheduled" },
+    { t: "Blocked: Mon 08:00 to 15:00", k: "danger", r: "scheduled" },
     { t: "+ 5 min allowed during blocked hours", k: "allowance", r: "allowance" },
     { t: "Limit: 15m / 1h 00m + 5m extra today", k: "warn", r: "time_limit" },
   ]);
-  assert.match(html, /Blocked: Mon 08:00–15:00 \(\+5 min during blocked hours\)/);
+  assert.match(html, /Blocked: Mon 08:00 to 15:00 \(\+5 min during blocked hours\)/);
   assert.match(html, /Limit: 15m \/ 1h 00m today \(\+5m\)/);
   assert.equal((html.match(/class="bchip /g) || []).length, 2);
 });
@@ -113,7 +113,7 @@ test("an allowance and a temporary grant are shown on their matching rule line",
 test("the Locked strip: nothing when free, a note when closed", () => {
   assert.equal(bk.lockView(null), null);
   assert.equal(bk.lockView({ status: "free" }), null);
-  assert.deepEqual(bk.lockView({ status: "closed" }), { closed: true, text: "- only during the allowed hours" });
+  assert.deepEqual(bk.lockView({ status: "closed" }), { closed: true, text: "loosening a block is possible only during the allowed hours" });
   const phrase = bk.lockView({ status: "phrase" });
   assert.equal(phrase.closed, false);
   assert.match(phrase.text, /challenge/);
@@ -140,8 +140,8 @@ test("the shortest kind with a use left is chosen first", () => {
 
 test("the button words", () => {
   assert.equal(em.unlockLabel(kinds[0]), "Unlock for 20 min");
-  assert.equal(em.confirmLabel(kinds[0], false), "Confirm - uses 1 of 3");
-  assert.equal(em.confirmLabel(kinds[0], true), "Confirm - uses 1 of 3 this week");
+  assert.equal(em.confirmLabel(kinds[0], false), "Confirm (uses 1 of 3)");
+  assert.equal(em.confirmLabel(kinds[0], true), "Confirm (uses 1 of 3 this week)");
   assert.equal(em.kindText(kinds[0]), "3 of 3 left this week · resets Mon 12 Oct 00:00");
   assert.equal(em.kindText(kinds[2]), "none left · resets Sun 11 Oct 23:00");
   assert.equal(em.nextUse(kinds), "Sun 11 Oct 23:00");

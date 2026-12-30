@@ -177,8 +177,8 @@ class Enforcer:
         if self.last_offset is not None and abs(offset - self.last_offset) > CLOCK_JUMP_SEC:
             log.warning("System clock changed by %+.0f s - ignored, Lockdown keeps its own time",
                         self.last_offset - offset)
-            applog.record("clock_changed", f"The Windows clock was changed by {self.last_offset - offset:+.0f} s - "
-                          "ignored, Lockdown keeps its own trusted time", self.db)
+            applog.record("clock_changed", f"The Windows clock was changed by {self.last_offset - offset:+.0f} s and "
+                          "the change is ignored (Lockdown's own trusted time is used)", self.db)
         self.last_offset = offset
         self.db.set_setting(OFFSET_KEY, f"{offset:.3f}")
         self.db.set_setting(LAST_TRUSTED_KEY, f"{self.clock.now_ts():.0f}")

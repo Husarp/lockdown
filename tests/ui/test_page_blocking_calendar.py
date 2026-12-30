@@ -81,13 +81,13 @@ def test_day_view_header_rows_strips_and_cards(shell, page, harness):
     assert "Twitch" in got and "X" in got                      # the synthetic data: 09-17 daily, and permanent
     twitch = row(page, "Twitch")
     assert twitch.locator(".cal-bar").count() == 1
-    assert twitch.locator(".cal-bar title").text_content() == "09:00–17:00"
+    assert twitch.locator(".cal-bar title").text_content() == "09:00 to 17:00"
     assert twitch.locator(".cal-now").count() == 1             # now = 15:42 is on today's strip
     assert twitch.locator(".cal-sum b").inner_text() == "8 h blocked"
     assert row(page, "X").locator(".cal-sum b").inner_text() == "blocked all day"
     assert page.is_visible('.cal [data-k="cards"]')
     assert page.inner_text('.cal [data-k="cnext"]').endswith("Twitch allowed again") or "allowed again" in page.inner_text('.cal [data-k="cnext"]')
-    assert page.inner_text('.cal [data-k="cbusy"]').startswith("09:00–17:00")
+    assert page.inner_text('.cal [data-k="cbusy"]').startswith("09:00 to 17:00")
     legend = page.inner_text('.cal [data-k="legend"]')
     assert "Productive" in legend and "Distracting" in legend and "now 15:42" in legend and "emergency unlock" in legend
     assert [t for t in page.eval_on_selector_all(".cal-axis span", "e => e.map(x => x.textContent)")] == [f"{h:02d}" for h in range(0, 24, 2)]
@@ -124,7 +124,7 @@ def test_the_emergency_circle_sits_on_its_hour_and_has_a_tooltip(shell, page, ha
     harness.db.add_unlock([three["Bbb"]], ["Bbb"], start, start + timedelta(minutes=30))
     open_calendar(shell, page)
     e = row(page, "Bbb").locator(".cal-e")
-    assert e.count() == 1 and e.get_attribute("title") == "Emergency unlock 12:00–12:30 (Bbb)"
+    assert e.count() == 1 and e.get_attribute("title") == "Emergency unlock 12:00 to 12:30 (Bbb)"
     assert "left:50%" in e.get_attribute("style").replace(" ", "")
 
 
@@ -155,7 +155,7 @@ def test_nothing_to_draw_says_why(shell, page, harness):
 def test_week_view_columns_today_ring_and_navigation(shell, page, harness, three):
     open_calendar(shell, page)
     page.click('[data-seg="range"] [data-v="7"]')
-    page.wait_for_function("document.querySelector('.cal [data-k=title]').textContent === '05 – 11 October'")
+    page.wait_for_function("document.querySelector('.cal [data-k=title]').textContent === '05 to 11 October'")
     assert page.inner_text('.cal [data-k="head"]') == "WEEK TOTAL"
     assert page.eval_on_selector_all(".cal-axis span", "e => e.map(x => x.textContent)") == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     r = row(page, "Aaa")
@@ -164,11 +164,11 @@ def test_week_view_columns_today_ring_and_navigation(shell, page, harness, three
     assert r.locator(".cal-sum b").inner_text() == "63 h" and r.locator(".cal-sum span").inner_text() == "blocked this week"
     assert not page.is_visible('.cal [data-k="cards"]')
     page.click('.cal [data-k="prev"]')
-    page.wait_for_function("document.querySelector('.cal [data-k=title]').textContent === '28 Sep – 04 Oct'")
+    page.wait_for_function("document.querySelector('.cal [data-k=title]').textContent === '28 Sep to 04 Oct'")
     assert row(page, "Aaa").locator(".cal-track.today").count() == 0
     page.click('.cal [data-k="next"]')
     page.click('.cal [data-k="next"]')
-    page.wait_for_function("document.querySelector('.cal [data-k=title]').textContent === '12 – 18 October'")
+    page.wait_for_function("document.querySelector('.cal [data-k=title]').textContent === '12 to 18 October'")
     assert page.is_hidden('.cal [data-k="today"]')
 
 
@@ -176,7 +176,7 @@ def test_three_days_and_a_click_on_a_day_opens_it_in_day_view(shell, page, harne
     open_calendar(shell, page)
     page.click('[data-seg="range"] [data-v="3"]')
     page.wait_for_function("document.querySelector('.cal [data-k=head]').textContent === '3-DAY TOTAL'")
-    assert page.inner_text('.cal [data-k="title"]') == "11 – 13 October"
+    assert page.inner_text('.cal [data-k="title"]') == "11 to 13 October"
     spy_on_go(page)
     row(page, "Ccc").locator(".cal-track").nth(1).click()                  # the second day: Monday 12th
     page.wait_for_function("document.querySelector('.cal [data-k=title]').textContent === 'Monday 12 October'")
@@ -222,10 +222,10 @@ def test_a_change_of_the_blocks_reloads_the_tab(shell, page, harness, push):
 def test_a_changed_rule_redraws_its_bar(shell, page, harness, push):
     iid = add(harness, "Mover", [hours("10:00", "11:00")])
     open_calendar(shell, page)
-    assert row(page, "Mover").locator(".cal-bar title").text_content() == "10:00–11:00"
+    assert row(page, "Mover").locator(".cal-bar title").text_content() == "10:00 to 11:00"
     harness.db.update_item(iid, "Mover", ["mover.com"], None, [hours("10:00", "12:30")])
     push("blocks_changed")
-    page.wait_for_function("[...document.querySelectorAll('.cal-bar title')].some(t => t.textContent === '10:00–12:30')", timeout=6000)
+    page.wait_for_function("[...document.querySelectorAll('.cal-bar title')].some(t => t.textContent === '10:00 to 12:30')", timeout=6000)
 
 
 # ---------------------------------------------------------------- numbers and looks

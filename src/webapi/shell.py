@@ -94,7 +94,7 @@ def set_appearance(ctx, theme):
 @core.ui
 def set_accent(ctx, color):
     if not isinstance(color, str) or not HEX_RE.fullmatch(color):
-        raise ApiError("That isn't a colour (use #RRGGBB).")
+        raise ApiError("That isn't a color (use #RRGGBB).")
     ctx.db.set_setting(ui_theme.ACCENT_KEY, color.upper())
 
 

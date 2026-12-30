@@ -874,7 +874,7 @@ def _mode_page():
 
 
 def _scheduled_pomodoro(env, pomodoro, end="21:00"):
-    """A mode of your own that turns on by a schedule (Sun 18:00-21:00, not running now); then the editor saves it."""
+    """A mode of your own that turns on by a schedule (Sun 18:00 to 21:00, not running now); then the editor saves it."""
     page = {**_mode_page(), "id": "", "name": "Evening", "windows": [{"days": [6], "start": "18:00", "end": "21:00"}]}
     ab.unlock(env.db, NOW)                                            # (made while unlocked: a new mode is free anyway)
     mid = data(env.call("mode_save", page))["saved_id"]
@@ -1041,7 +1041,7 @@ def test_challenge_tickets_single_use_expiry_typing_time_and_one_at_a_time(tmp_p
     second = ticket_of(env.call("protection_allow", "two.com"))           # the first one is cancelled
     assert not env.call("challenge_begin", first)["ok"]
     begin = data(env.call("challenge_begin", second))
-    assert "Too fast" in env.call("challenge_submit", second, begin["phrase"])["error"]     # typed in no time
+    assert "That was too fast" in env.call("challenge_submit", second, begin["phrase"])["error"]     # typed in no time
     env.mono[0] += guard.TICKET_TTL_SEC + 1
     assert not env.call("challenge_submit", second, begin["phrase"])["ok"]                # expired
     assert "two.com" not in _prot(env)["allowed"]

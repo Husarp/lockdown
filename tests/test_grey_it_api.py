@@ -23,7 +23,7 @@ def test_a_category_can_grey_its_apps(env):
 def test_grey_cannot_go_with_close_or_minimize(env):
     for ways in (["close", "grey"], ["minimize", "grey"], ["close", "background", "grey"]):
         got = new(env, {"kind": "app", "target": "foo.exe", "ways": ways, "rules": [PERMANENT]})
-        assert got["result"] == "invalid" and "Grey it can't go with Close app or Minimize" in got["errors"][0]["message"], ways
+        assert got["result"] == "invalid" and "Gray it can't be combined with Close app or Minimize" in got["errors"][0]["message"], ways
     assert "Foo" not in items(env)
 
 

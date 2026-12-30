@@ -29,9 +29,9 @@ test("switches are sent as 1 / 0 and menus as [value, label]", () => {
 test("the Locked strip says what Anti-Bypass says, and nothing when it is free", () => {
   assert.equal(st.lockView(null), null);
   assert.equal(st.lockView({ status: "free" }), null);
-  assert.deepEqual(st.lockView({ status: "phrase" }), { closed: false, text: "- changes that loosen a block need the challenge" });
+  assert.deepEqual(st.lockView({ status: "phrase" }), { closed: false, text: "changes that loosen a block need the challenge" });
   assert.deepEqual(st.lockView({ status: "waiting" }).closed, false);
-  assert.deepEqual(st.lockView({ status: "closed" }), { closed: true, text: "- only during the allowed hours" });
+  assert.deepEqual(st.lockView({ status: "closed" }), { closed: true, text: "loosening a block is possible only during the allowed hours" });
 });
 
 test("an accent that is none of the eight is the Custom one", () => {
@@ -48,7 +48,7 @@ test("the emergency meter has one bar per use, lit while left", () => {
   assert.equal(st.kindMeterText({ left: 2, allowed: 3, per_text: "this week", resets_text: "Mon 12 Oct 00:00" }), "2 of 3 left this week · resets Mon 12 Oct 00:00");
   assert.equal(st.usedText({ used: [] }), "");
   assert.equal(st.usedText({}), "");
-  assert.equal(st.usedText({ used: ["Mon 12 Oct 14:05–14:25", "Tue 13 Oct 09:00–09:20"] }), "Used Mon 12 Oct 14:05–14:25, Tue 13 Oct 09:00–09:20");
+  assert.equal(st.usedText({ used: ["Mon 12 Oct 14:05 to 14:25", "Tue 13 Oct 09:00 to 09:20"] }), "Used Mon 12 Oct 14:05 to 14:25, Tue 13 Oct 09:00 to 09:20");
 });
 
 test("the reset time boxes become HH:MM, empty stays empty", () => {

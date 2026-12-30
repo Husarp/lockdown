@@ -279,7 +279,7 @@ def preview(url: str, limit: int = MAX_DOWNLOAD) -> tuple[int, list[str]]:
                 if len(sample) < 5:
                     sample.append(("*." if wild else "") + domain)
     if not count:
-        raise ValueError("No sites found there - is it a block list (hosts file, domains or adblock format)?")
+        raise ValueError("No sites found at that address. Block lists are hosts files, domain lists or adblock lists.")
     return count, sample
 
 

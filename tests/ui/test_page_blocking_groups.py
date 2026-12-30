@@ -2,7 +2,7 @@
 temporary database (see harness.py).
 
 What is checked: the list of group cards (members line, rule chips, ways, status, "+ New group", "No groups yet.", "No group
-open"), the editor (name, the blocker rail, "How members are blocked", the Members box: ticked members only until you type,
+open"), the editor (name, the blocker rail, "Block method", the Members box: ticked members only until you type,
 matching apps with icons, adding by website / by the app browser), a member's "Group's way / Its own way" and "Extra limits"
 dialogs (they validate), Done / Cancel / Remove / Disable, and - the anti-bypass part - that Python asks for the challenge when
 Done loosens something (a member taken out, a lighter own way, a raised shared limit, a lighter group way) and not when it only
@@ -195,7 +195,7 @@ def test_a_disabled_group_and_an_unsaved_one_say_so(shell, page, harness):
     harness.db.update_group(g["id"], g["name"], g["rules"], g["members"], True)
     reload_draft(harness)
     open_groups(shell, page)
-    assert page.locator(".gp-card[data-id] .chip").inner_text() == "Disabled - nothing is enforced"
+    assert page.locator(".gp-card[data-id] .chip").inner_text() == "Disabled (nothing is enforced)"
     # a change that waits for Save: "Not applied (unsaved)"
     page.click('.gp-card[data-id]')
     page.wait_for_selector('[data-k="g-editor"]:not([hidden])')
@@ -290,11 +290,11 @@ def chip_of(page, selector):
 def test_the_icon_button_opens_the_picker_and_a_choice_goes_with_done_and_save(shell, page, harness):
     autosave(harness, False)
     open_fun(shell, page)
-    assert page.get_attribute('[data-k="g-look"]', "aria-label") == "Group icon and colour"
+    assert page.get_attribute('[data-k="g-look"]', "aria-label") == "Group icon and color"
     assert chip_of(page, '[data-k="g-look"]')[0] == "folder"
     page.click('[data-k="g-look"]')
     page.wait_for_selector(PICKER)
-    assert page.inner_text("#dlg h2") == "Icon and colour"
+    assert page.inner_text("#dlg h2") == "Icon and color"
     assert page.locator(f"{PICKER} .gl-ic").count() == 63 and page.locator(f"{PICKER} .gl-hue").count() == 10
     assert page.locator(f"{PICKER} .gl-ic[aria-label][title]").count() == 63                # every icon has a name for screen readers
     assert page.locator(f"{PICKER} [data-hue='']").get_attribute("aria-checked") == "true"   # nothing picked: Automatic
@@ -607,7 +607,7 @@ def test_disable_enable_and_remove_group(shell, page, harness):
     page.wait_for_selector('[data-k="g-blank"]:not([hidden])')
     assert notice(page) == "✓ Group Fun disabled"
     assert group(harness)["disabled"] == 1
-    page.wait_for_selector('.gp-card[data-id] .chip:has-text("Disabled - nothing is enforced")')
+    page.wait_for_selector('.gp-card[data-id] .chip:has-text("Disabled (nothing is enforced)")')
     page.click(".gp-card[data-id]")
     page.wait_for_selector('.ge-top button:has-text("Enable")')
     page.click('.ge-top button:has-text("Enable")')
@@ -647,12 +647,12 @@ def test_a_members_own_way_dialog(shell, page, harness):
     open_fun(shell, page)
     pick_way(page, "Notepad", "Its own way")
     page.wait_for_selector("#dlg[open]")
-    assert page.inner_text("#dlg .dlg-h h2") == "How Notepad is blocked"
+    assert page.inner_text("#dlg .dlg-h h2") == "Block method for Notepad"
     assert page.is_checked('#dlg [data-way="close"]')                           # starts from the way it has now
     assert "replaces the group's" in page.inner_text("#dlg .dlg-b")
     page.click('#dlg label:has([data-way="close"])')
     page.click('#dlg button:has-text("OK")')                                    # nothing ticked: refused
-    assert "Tick Close app, Minimize, Grey it or Block internet" in page.inner_text("#dlg .rule-err")
+    assert "Choose Close app, Minimize, Gray it or Block internet" in page.inner_text("#dlg .rule-err")
     page.click('#dlg label:has([data-way="minimize"])')
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
@@ -676,7 +676,7 @@ def test_a_site_members_own_way_is_added_on_top_of_the_groups(shell, page, harne
     pick_way(page, "YouTube", "Its own way")
     page.wait_for_selector("#dlg[open]")
     assert page.is_checked('#dlg [data-way="dns"]') and page.is_disabled('#dlg [data-way="dns"]')       # the group's way: greyed
-    assert "Greyed: the group's way" in page.inner_text("#dlg .dlg-b")
+    assert "The grayed options are the group's block method" in page.inner_text("#dlg .dlg-b")
     page.click('#dlg label:has([data-way="close"])')
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
@@ -697,7 +697,7 @@ def test_a_program_file_member_can_only_be_closed_or_minimised(shell, page, harn
     page.wait_for_selector("#dlg[open]")
     # (the one set of boxes, js/ways.js: a program file gets the "file" group - Close / Minimize, nothing else to tick)
     assert page.eval_on_selector_all("#dlg [data-way]", "els => els.map(e => e.dataset.way)") == ["close", "minimize"]
-    assert "closed or minimised only" in page.inner_text("#dlg .dlg-b")
+    assert "closed or minimized only" in page.inner_text("#dlg .dlg-b")
     page.click('#dlg button:has-text("Cancel")')
 
 
@@ -857,7 +857,7 @@ def test_a_member_app_can_be_greyed_on_its_own_and_that_asks_while_locked(shell,
     page.click('#dlg label:has([data-way="grey"])')
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
-    assert member_row(page, "Notepad").locator('[data-act="way"]').inner_text() == "Its own way: Grey it"
+    assert member_row(page, "Notepad").locator('[data-act="way"]').inner_text() == "Its own way: Gray it"
     page.click('.ge-top button:has-text("Done")')
     page.wait_for_selector("dialog[open] .ch-phrase", timeout=5000)
     assert "Loosen group Fun" in page.inner_text("dialog[open] .ch-changes")

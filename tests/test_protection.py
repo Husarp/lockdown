@@ -83,7 +83,7 @@ def test_update_lists_exceptions_and_which(tmp_path, monkeypatch):
 def test_message_names_the_list():
     event = {"display_name": "fake-shop.com", "reason": "protection:scam", "until": None}
     msg = alerts.format_message(alerts.DEFAULT_MESSAGES["protection"], event, NOW)
-    assert msg == "fake-shop.com is blocked - it's on the scam list."
+    assert msg == "fake-shop.com is blocked. Reason: on the scam list."
     assert alerts.base_reason("protection:scam") == "protection"
 
 
@@ -99,8 +99,8 @@ def test_adblock_format_and_your_own_lists(tmp_path):
     assert "scam" in lists and lists["custom1"][0] == "Crypto" and protection.new_custom_key(cfg) == "custom2"
     assert protection.due(cfg, "custom1", NOW)                                   # never downloaded
     event = {"display_name": "coin.example", "reason": "protection:custom1", "until": None}
-    msg = alerts.format_message("{site} is blocked - it's {reason}.", event, NOW, lists)
-    assert msg == "coin.example is blocked - it's on the crypto list."
+    msg = alerts.format_message("{site} is blocked. It's {reason}.", event, NOW, lists)
+    assert msg == "coin.example is blocked. It's on the crypto list."
     (tmp_path / "custom1.txt").write_text("*.coin.example\n")
     cfg["enabled"].append("custom1")
     p = protection.Protection(tmp_path)

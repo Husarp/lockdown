@@ -96,8 +96,8 @@ def _reset_info(db, now) -> dict:
     clock = db.limit_clock()
     _start, end = clock.day(now)
     carry = clock.carry_until if clock.carry_until and now < clock.carry_until else None
-    note = (f"It runs to {_short_when(carry)} because you changed the reset time - a change never ends the day you "
-            f"are in early, and never stretches it twice. {clock.time:%H:%M} applies from then on.") if carry else ""
+    note = (f"This limit day runs to {_short_when(carry)} after your change of the reset time. "
+            f"{clock.time:%H:%M} applies from then on.") if carry else ""
     return {"time": f"{clock.time:%H:%M}", "ends": _iso(end), "ends_text": _short_when(end), "carry_note": note}
 
 

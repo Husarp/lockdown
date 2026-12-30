@@ -432,7 +432,7 @@ def test_the_action_is_free_and_the_word_lists_follow_their_switches(harness, sh
     assert page.get_attribute('[data-seg="action"] [data-v="back"]', "aria-pressed") == "true"
     page.locator('[data-list="adult_pl"] .switch').click()                      # a ready list off: asks
     asks(page)
-    assert "Turn the Adult words - Polish list off" in challenge_lines(page)
+    assert "Turn the Adult words (Polish) list off" in challenge_lines(page)
     cancel_challenge(page)
     wait_for(page, "document.querySelector('[data-list=\"adult_pl\"] input').checked === true")
     page.locator('[data-list="words"] .switch').click()
@@ -478,7 +478,7 @@ def test_the_ready_list_dialog_ticks_searches_and_saves(harness, shell, page, pe
     words = keywords.READY["adult_en"][1]
     open_tab(shell, page)
     open_words(page, "adult_en")
-    assert page.inner_text("#dlg h2") == "Adult words - English"
+    assert page.inner_text("#dlg h2") == "Adult words (English)"
     assert page.inner_text('#dlg [data-k="count"]') == f"{len(words)} of {len(words)} words blocked"
     assert page.eval_on_selector_all("#dlg .wl-list .vl-row", "els => els.length") <= 30
     assert all(page.eval_on_selector_all("#dlg .wl-list .vl-row:not([hidden]) input", "els => els.map(e => e.checked)"))

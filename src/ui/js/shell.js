@@ -171,7 +171,7 @@ async function startService() {
   const reply = await action("service_start");
   if (!reply) return;
   if (reply.starting === false) { toast(reply.message || "The service is already running."); refreshStatus(); return; }   // (Python's own words: already running / just asked)
-  toast("Starting the service – Windows may ask for permission.");
+  toast("Starting the service. Windows may ask for permission.");
   setTimeout(refreshStatus, 3000);            // (once, after a click - not a poll)
 }
 

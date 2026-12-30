@@ -1,4 +1,4 @@
-"""Grey it in a group (webapi/groups.py): the group's "How apps are blocked", an app member's own way - tidied, never for a
+"""Gray it in a group (webapi/groups.py): the group's "Block method for apps", an app member's own way - tidied, never for a
 program file, and a lighter way than before is the challenge (antibypass.ways_looser) while a heavier one is free."""
 import block_method
 from test_rebuild_groups import (asks, call, data, drafts, env, group, lock, member, pass_challenge, result, save,  # noqa: F401
@@ -86,9 +86,9 @@ def test_a_member_s_own_way_going_to_grey_asks_and_grey_to_close_is_free(env):
 def test_the_group_says_how_it_blocks_its_apps(env):
     groups_way(env, "grey")
     from webapi import groups
-    assert groups._ways_text(group(env)) == "Apps greyed · sites can't load"
+    assert groups._ways_text(group(env)) == "Apps grayed · sites can't load"
     groups_way(env, "grey,internet")
-    assert groups._ways_text(group(env)) == "Apps greyed + internet cut · sites can't load"
+    assert groups._ways_text(group(env)) == "Apps grayed + internet cut · sites can't load"
 
 
 def test_the_member_row_shows_greyed_as_its_own_way(env):

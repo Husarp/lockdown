@@ -250,8 +250,8 @@ def test_notification_settings(db):
     db.set_setting("notify.warn.enabled", "0")
     db.set_setting("notify.enabled.limit", "0")
     db.set_setting("notify.msg.permanent", "my own words, which stay out of the log")
-    assert lines(db) == ["Setting changed: Notifications - Warn (min) before 5 → 10",
-                         "Setting changed: Notifications - Warning before a block turned off",
+    assert lines(db) == ["Notification setting changed: Warn (min) before 5 → 10",
+                         "Notification setting changed: Warning before a block turned off",
                          "Notifications: the alert for \"limit\" turned off",
                          "Notifications: the message for \"permanent\" was changed"]
 
@@ -294,8 +294,8 @@ def test_switching_off_and_on_pause_and_tray_exit(db):
     db.set_setting("agent.exited", "1")
     db.set_setting("agent.exited", "0")
     assert lines(db) == ["Lockdown switched off: nothing is blocked until it is switched on again",
-                         "Lockdown switched back on", "Pause my blocks started, until 12:30 (silent)",
-                         "Pause my blocks ended: your blocks are back on",
+                         "Lockdown switched back on", "Pause started, until 12:30 (silent)",
+                         "Pause ended: your blocks are back on",
                          "Quit from the tray (Exit): the tray icon and the window are closed, blocking keeps running"]
     assert kinds(db) == ["off", "on", "pause", "pause", "tray_exit"]
 
@@ -359,8 +359,8 @@ def test_categories_limits_reset_and_emergency_kinds(db):
     emergency.save_tiers(db, [{"id": "a", "uses": 4, "per": "week", "minutes": 20},
                               {"id": "b", "uses": 1, "per": "month", "minutes": 60}])
     db.set_setting("emergency.enabled", "0")
-    assert lines(db) == ["Category added: Study", "Category colour changed: Study",
-                         "Setting changed: when limits reset 00:00 → 04:30",
+    assert lines(db) == ["Category added: Study", "Category color changed: Study",
+                         "Setting changed: limit reset time 00:00 → 04:30",
                          "Emergency unlock kind added: 3 per week for 20 min",
                          "Emergency unlock kind added: 1 per month for 60 min",
                          "Emergency unlock kind changed: 3 per week for 20 min → 4 per week for 20 min",
@@ -375,8 +375,8 @@ def test_reminders(db):
     reminders.save(db, reminders.CUSTOM_KEY, [{"id": "r1", "on": False, "text": "Drink water", "every_sec": 1800}])
     reminders.save(db, reminders.CUSTOM_KEY, [])
     text = lines(db)
-    assert "Reminder - bedtime: reminder turned on; bedtime 23:00 → 22:30; text changed" in text
-    assert "Reminder - breaks: every (s) 2700 → 3000" in text
+    assert "Reminder for bedtime: reminder turned on; bedtime 23:00 → 22:30; text changed" in text
+    assert "Reminder for breaks: every (s) 2700 → 3000" in text
     assert "Reminder added: Drink water" in text
     assert "Reminder changed: Drink water: reminder turned off; every (s) 3600 → 1800" in text
     assert "Reminder removed: Drink water" in text
@@ -408,9 +408,9 @@ def test_an_added_site_a_changed_rule_a_new_rule_and_a_removed_site_are_each_tol
         lambda d, i: d.remove_item(i))
     assert lines(db)[base:] == [
         "Added site YouTube (Time limit: 30m per day)",
-        "Rule changed: YouTube - time limit 30m per day → 45m per day",
-        "Rule added: YouTube - Opening limit: 5 opens per day",
-        "Rule removed: YouTube - Opening limit: 5 opens per day",
+        "Rule changed for YouTube: time limit 30m per day → 45m per day",
+        "Rule added for YouTube (Opening limit: 5 opens per day)",
+        "Rule removed for YouTube (Opening limit: 5 opens per day)",
         "Site YouTube disabled (kept, nothing is enforced)",
         "Site YouTube enabled",
         "Removed site YouTube"]
@@ -450,7 +450,7 @@ def test_groups_their_members_rules_and_removal(db):
         lambda d, i: d.remove_group(next(iter(d.groups))))
     assert lines(db)[base:] == ["Added group Time wasters (1 members, Time limit: 1h per day)",
                                 "Group Time wasters: added Reddit",
-                                "Rule changed: group Time wasters - time limit 1h per day → 1h30 per day",
+                                "Rule changed for group Time wasters: time limit 1h per day → 1h30 per day",
                                 "Group Time wasters disabled (kept, nothing is enforced)",
                                 "Removed group Time wasters"]
 
@@ -488,7 +488,7 @@ def test_challenge_passed_failed_and_too_fast(db):
     ticket = g.request(["Remove YouTube", "Loosen Reddit"], lambda: done.append(1))["data"]["ticket"]
     phrase = g.begin(ticket)["data"]["phrase"]
     assert g.submit(ticket, "wrong")["ok"] is False
-    assert g.submit(ticket, phrase)["error"].startswith("Too fast")
+    assert g.submit(ticket, phrase)["error"].startswith("That was too fast")
     clock[1] += 60
     assert g.submit(ticket, phrase)["data"]["passed"] is True and done == [1]
     text = [t for t in lines(db) if t.startswith("Anti-Bypass challenge")]
@@ -673,7 +673,7 @@ def test_the_service_tells_a_clock_change_and_a_time_zone_change(db, monkeypatch
     e.update_clock()
     e.clock.offset_now = 3600.0
     e.update_clock()
-    assert lines(db) == ["The Windows clock was changed by -3600 s - ignored, Lockdown keeps its own trusted time"]
+    assert lines(db) == ["The Windows clock was changed by -3600 s and the change is ignored (Lockdown's own trusted time is used)"]
     assert kinds(db) == ["clock_changed"]
     e2 = object.__new__(service.Enforcer)
     e2.db, e2.clock = db, FakeClock()
@@ -995,4 +995,4 @@ def test_a_members_own_limit_inside_a_group_is_told(db):
     saved_edits(db, lambda d, i: d.set_group(None, "Wasters", [], {iid: {}}),
                 lambda d, i: d.set_group(next(iter(d.groups)), "Wasters", [], {iid: {"time_limit": {"rule_type": "time_limit", "daily_limit_min": 20}}}))
     assert lines(db)[base:] == ["Added group Wasters (1 members)",
-                                "Rule added: YouTube in group Wasters - Time limit: 20m per day"]
+                                "Rule added for YouTube in group Wasters (Time limit: 20m per day)"]

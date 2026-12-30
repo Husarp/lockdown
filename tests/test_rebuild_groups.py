@@ -149,7 +149,7 @@ def test_the_list_says_not_applied_disabled_and_blocked(env):
     assert card["status"]["text"] == "Not applied (unsaved)"            # waiting for Save: not enforced yet
     data(call(env, "draft_save"))
     [card] = data(call(env, "groups_list"))["groups"]
-    assert card["status"]["text"] == "Disabled - nothing is enforced" and card["disabled"] is True
+    assert card["status"]["text"] == "Disabled (nothing is enforced)" and card["disabled"] is True
     # a group blocking now: "k of n blocked now", and the end in the title ("Blocked (until ...)", once)
     data(call(env, "draft_set_group_disabled", env.gid, False))
     data(call(env, "draft_save"))

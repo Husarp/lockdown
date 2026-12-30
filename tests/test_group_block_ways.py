@@ -1,4 +1,4 @@
-"""A group's "How members are blocked" (0.84.11).
+"""A group's "Block method" (0.84.11).
 
 Adam: in a group you couldn't choose how things are blocked - for apps whether they are closed or cut off the
 internet, for sites whether they just can't load or their tab is closed. He doesn't want his YouTube tabs closed,
@@ -35,7 +35,7 @@ OFF = {"enabled": False, "action": "close"}          # bad-word checking off: on
 
 
 def _setup(db, app_block=None, site_block=None, yt_type=None, game_type="close", member_blocks=None):
-    """A group blocked 21:00-05:00 with YouTube (a site) and a game (an app) in it."""
+    """A group blocked 21:00 to 05:00 with YouTube (a site) and a game (an app) in it."""
     yt = db.add_item("YouTube", ["youtube.com", "googlevideo.com"], "site", rules=[], block_type=yt_type)
     game = db.add_item("Game", ["game.exe"], "app", rules=[], block_type=game_type)
     ways = {"app_block": app_block, "site_block": site_block,

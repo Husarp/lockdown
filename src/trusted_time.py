@@ -100,7 +100,7 @@ def zone_step(state: dict | None, name: str, offset: float, now_ts: float) -> tu
     message = None
     if state.get("pending") != name:
         state.update(pending=name, since=now_ts)
-        message = f"Time zone changed to {name} - Lockdown keeps {state['name']} for 24 hours"
+        message = f"Time zone changed to {name}. {state['name']} is used for 24 more hours"
     elif now_ts - state["since"] >= ZONE_DELAY_SEC:
         return {"name": name, "offset": offset}, 0.0, f"Time zone {name} accepted after 24 hours"
     return state, state["offset"] - offset, message

@@ -165,7 +165,7 @@ export function openAppBrowser(opts = {}) {
     const app = { name: r.name, exe: r.exe, path: r.path };
     if (!r.whole_interpreter) return takeFile(app);
     // java.exe / cmd.exe ... itself: blocking it blocks every program it runs - asked first
-    body.querySelector(".ab-warn-text").textContent = `${r.exe} runs other programs too - blocking it blocks every one of them. To block one game or script, pick its own file (.jar, .py, .bat ...) or its shortcut.`;
+    body.querySelector(".ab-warn-text").textContent = `Blocking ${r.exe} blocks all programs run by ${r.exe}. For 1 game or script, pick the file (.jar, .py, .bat ...) or the shortcut.`;
     const yes = warn.querySelector("[data-yes]");
     yes.textContent = `Block all of ${r.exe}`;
     yes.onclick = () => takeFile(app);

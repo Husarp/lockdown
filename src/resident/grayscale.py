@@ -255,19 +255,19 @@ class GreyScreen:
                             self._pending -= 1
                             self._done.notify_all()
         except Exception as error:
-            self._problem(f"The grey screen failed: {error!r}")
+            self._problem(f"The gray screen failed: {error!r}")
         finally:
             try:
                 self._restore(backend)
                 backend.stop()
             except Exception as error:
-                self._problem(f"The colour could not be given back: {error!r}")
+                self._problem(f"The color could not be given back: {error!r}")
             self.applied = False
 
     def _grey(self, backend) -> bool:
         """Make the screen grey, or check that it still is. False when Windows refused."""
         if not backend.start():
-            self._problem("The grey screen could not start (the Magnification API refused).")
+            self._problem("The gray screen could not start (the Magnification API refused).")
             return False
         current = backend.read()
         if self.applied and (current is None or same(current, GREY)):
@@ -277,7 +277,7 @@ class GreyScreen:
             # that is there now - unless it is plain colour
             self._prev = None if current is None or same(current, IDENTITY) else tuple(current)
         if not backend.apply(GREY):
-            self._problem("The grey screen could not be applied (the Magnification API refused).")
+            self._problem("The gray screen could not be applied (the Magnification API refused).")
             return False
         self.applied = True
         return True
@@ -289,7 +289,7 @@ class GreyScreen:
         current = backend.read() if backend.started else None
         if current is None or same(current, GREY):
             if not backend.apply(self._prev if self._prev is not None else IDENTITY):
-                self._problem("The colour could not be given back (the Magnification API refused).")
+                self._problem("The color could not be given back (the Magnification API refused).")
                 return                        # applied stays True: tried again at the next check
         self.applied, self._prev = False, None
 

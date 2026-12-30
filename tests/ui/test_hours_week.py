@@ -48,7 +48,7 @@ def test_every_window_is_on_its_days_and_an_overnight_one_goes_on_into_the_next_
     day, night_end, night_start, sat = [0, 37.5, 33.3, True], [2, 0, 29.2, False], [2, 91.7, 8.3, False], [1, 41.7, 16.7, False]
     assert week(page) == [[day, night_start], [day, night_end, night_start], [day, night_end, night_start],
                           [day, night_end, night_start], [day, night_end], [sat], [sat]]
-    assert selected(page) == 0 and summary_of(page, "scheduled") == "Blocked 09:00-17:00 Monday–Friday +2 more"
+    assert selected(page) == 0 and summary_of(page, "scheduled") == "Blocked 09:00 to 17:00 Monday to Friday +2 more"
 
 
 def test_a_clicked_segment_selects_its_window_and_presets_fill_it(page, editors):

@@ -44,13 +44,13 @@ export function nowView(a, nowMs) {
   const left = (iso) => countdownText((parseNaive(iso) - nowMs) / 1000);
   let text, due = NaN;
   if (a.phase) {
-    text = `${phaseTitle(a.phase.name)} - ${left(a.phase.ends_at)} left (round ${a.phase.round} of ${a.phase.rounds})`;
+    text = `${phaseTitle(a.phase.name)}: ${left(a.phase.ends_at)} left (round ${a.phase.round} of ${a.phase.rounds})`;
     due = parseNaive(a.phase.ends_at);
   } else if (a.by_schedule) {
     text = "On by its schedule" + (a.ends_at ? ` until ${clockOf(a.ends_at)}` : "");
     due = a.ends_at ? parseNaive(a.ends_at) : NaN;
   } else if (a.ends_at) {
-    text = `Until ${clockOf(a.ends_at)} - ${left(a.ends_at)} left`;
+    text = `Until ${clockOf(a.ends_at)} (${left(a.ends_at)} left)`;
     due = parseNaive(a.ends_at);
   } else {
     text = "Until you stop it";

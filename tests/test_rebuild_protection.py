@@ -576,7 +576,7 @@ def test_words_get_and_wordlist_get(env):
     assert got["action"] == "back" and got["actions"] == [["close", "Close the tab"], ["back", "Go back"]]
     rows = {r["key"]: r for r in got["lists"]}
     assert rows["adult_en"]["total"] == len(keywords.READY["adult_en"][1]) and rows["adult_en"]["off"] == 1
-    assert rows["adult_pl"]["off"] == 2 and rows["adult_en"]["name"] == "Adult words - English"
+    assert rows["adult_pl"]["off"] == 2 and rows["adult_en"]["name"] == "Adult words (English)"
     assert got["words"] == {"on": True, "count": 2} and got["exceptions"] == {"on": False, "count": 0}
     en = data(env, "wordlist_get", "adult_en")
     assert en["kind"] == "ready" and en["off"] == ["xxx"] and en["other_off"] == ["porno*", "seks"]

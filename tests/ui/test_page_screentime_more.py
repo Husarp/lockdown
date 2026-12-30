@@ -85,7 +85,7 @@ def test_the_hours_chart_has_07_to_22_and_marks_the_peak_and_two_more(shell, pag
     d = harness.api.screentime_get("switches", "Today")["data"]["hours"]["counts"]
     peak = d.index(max(d))
     tips = page.eval_on_selector_all(f"{chart} rect.ch-hit", "els => els.map(e => e.getAttribute('data-tip'))")
-    assert any(t.startswith(f"{peak:02d}:00-") and t.endswith(f"{max(d)} switches") for t in tips)
+    assert any(t.startswith(f"{peak:02d}:00 to ") and t.endswith(f"{max(d)} switches") for t in tips)
 
 
 def test_the_label_follows_the_range_and_the_chart_updates_in_place(shell, page, harness):

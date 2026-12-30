@@ -104,7 +104,7 @@ def _remove(db, key: str, *, pending=False):
 
 def _color(value) -> str:
     if not isinstance(value, str) or not _HEX.fullmatch(value):
-        raise ApiError("Pick a colour as #rrggbb.")
+        raise ApiError("Pick a color as #rrggbb.")
     return value.lower()
 
 

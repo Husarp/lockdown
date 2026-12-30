@@ -203,7 +203,7 @@ export function createPicker({ onChange = () => {}, onEnter = () => {}, notify =
     rows = typed ? [typed, ...list] : list;
     vl.setRows(rows);
     emptyEl.hidden = rows.length > 0 || loading;
-    setText(emptyEl, kind === "files" && !query ? "Program files - a Java game, a script, a shortcut - are picked with Browse for a file…" : "Nothing fits. Type a website like example.com to block it.");
+    setText(emptyEl, kind === "files" && !query ? "Program files (a Java game, a script, a shortcut) are picked with Browse for a file…" : "No matches. Type a website like example.com to add a block.");
     setText(foot, note);
   }
 
@@ -262,7 +262,7 @@ export function createPicker({ onChange = () => {}, onEnter = () => {}, notify =
     if (!r) return;
     if (r.whole_interpreter) {
       const yes = await confirmDialog({ key: "ad-interpreter", title: `Block all of ${r.exe}?`, ok: `Block all of ${r.exe}`, danger: true,
-        text: `${r.exe} runs other programs too - blocking it blocks every one of them. To block one game or script, pick its own file (.jar, .py, .bat ...) or its shortcut.` });
+        text: `Blocking ${r.exe} blocks all programs run by ${r.exe}. For 1 game or script, pick the file (.jar, .py, .bat ...) or the shortcut.` });
       if (!yes) return;
     }
     choose({ key: keyOf("app", r.exe), kind: "app", target: r.exe, name: r.name || r.exe, path: r.path || null, picked: true, steam: false, steamKnown: true, file: r.kind !== "exe", mine: false });

@@ -182,8 +182,8 @@ def test_the_tab_opens_with_the_picker_the_ways_and_the_rail(shell, page, env):
     assert page.inner_text(".rail-head [data-count]") == "0 of 5 on"
     assert page.inner_text('[data-k="ad-submit"]') == "+ Add" and page.is_visible('[data-k="ad-cancel"]')
     assert not page.is_visible(".ad-editacts")                      # (Alerts / Disable / Remove are for editing)
-    assert "Tick apps and sites" in page.inner_text(".ad-sel")
-    for text in ("Grey screen", "Mute it", "Drop a"):                # (no designer extras without a PC backend)
+    assert "Choose apps and sites" in page.inner_text(".ad-sel")
+    for text in ("Gray screen", "Mute it", "Drop a"):                # (no designer extras without a PC backend)
         assert page.locator(f"text={text}").count() == 0
     assert page.locator(LIST).count() >= 5                          # (the list starts with what is worth suggesting)
     assert page.evaluate("document.querySelector('.ad-list').classList.contains('vlist')")
@@ -467,7 +467,7 @@ def test_adding_what_is_on_the_list_with_no_blocker_opens_it_for_editing(shell, 
     pick_suggestion(page, "twit", "Twitch")
     submit(page)                                                         # (nothing ticked)
     page.wait_for_selector('[data-k="ad-title"]:has-text("Edit Twitch")')
-    assert "already on the list - its blockers are loaded" in page.inner_text('[data-k="ad-info"]')
+    assert "already on the list. Change the loaded blockers" in page.inner_text('[data-k="ad-info"]')
     assert page.inner_text(".rail-head [data-count]") == "1 of 5 on" and page.is_visible(".ad-editacts")
     assert not page.is_visible(".ad-pick")                               # (the picker is for adding)
 
@@ -476,7 +476,7 @@ def test_a_merge_with_a_looser_rule_while_locked_asks_and_changes_nothing_until_
     lock(env)
     open_add(shell, page)
     pick_suggestion(page, "twit", "Twitch")
-    tick(page, "scheduled")                                              # (replaces its hours: allow-only 09:00-17:00 blocks less)
+    tick(page, "scheduled")                                              # (replaces its hours: allow-only 09:00 to 17:00 blocks less)
     submit(page)
     page.wait_for_selector("#dlg[open] textarea.typed")
     assert "Loosen Twitch" in page.inner_text("#dlg")
@@ -526,9 +526,9 @@ def test_grey_it_is_offered_for_apps_and_categories_and_goes_with_neither_close_
     page.click('.ad-row:has(b:text-is("Discord")) input')
     assert page.eval_on_selector_all('[data-g="app"] [data-flag]', "els => els.map(e => e.dataset.flag)") == \
         ["close", "background", "minimize", "grey", "internet"]
-    assert page.inner_text('[data-g="app"] [data-w="grey"] .ellip') == "Grey it"
+    assert page.inner_text('[data-g="app"] [data-w="grey"] .ellip') == "Gray it"
     help_text = page.get_attribute('[data-g="app"] [data-w="grey"] .way-help', "title")
-    assert "goes grey" in help_text and "Color filters" in help_text and "separate" in help_text      # (Windows' own colour filters)
+    assert "the whole screen is gray" in help_text and "Color filters" in help_text and "separate" in help_text      # (Windows' own color filters)
     page.check('[data-g="app"] [data-flag="grey"]')
     assert ticked_ways(page, "app") == ["grey"]                            # (Close went: it covers Grey it)
     assert page.is_disabled('[data-g="app"] [data-flag="background"]')
@@ -666,7 +666,7 @@ def test_a_whole_interpreter_is_asked_about_first(shell, page, env, monkeypatch)
     open_add(shell, page)
     page.click("[data-file]")
     page.wait_for_selector("#dlg[open]")
-    assert "blocks every one" in page.inner_text("#dlg") and pills(page) == []
+    assert "blocks all programs run by" in page.inner_text("#dlg") and pills(page) == []
     page.click("#dlg button:has-text('Cancel')")
     dialog_closed(page)
     assert pills(page) == []

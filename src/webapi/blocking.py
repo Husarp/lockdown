@@ -74,11 +74,11 @@ def _targets_text(item: dict) -> str:
     if item["item_type"] == "category":
         if site_categories.is_list(item["target"]):
             return f"{site_categories.count_text(item['target'])} of the built-in site list"
-        return "everything in this category - on your list or not"
+        return "all apps and sites in this category, on your list or not"
     if item["item_type"] == "app":
         flags = block_flags(item.get("block_type"))
-        words = (("close", "closes"), ("background", "background processes"), ("minimize", "minimises"),
-                 ("grey", "greys the screen"), ("internet", "internet blocked"))
+        words = (("close", "closes"), ("background", "background processes"), ("minimize", "minimizes"),
+                 ("grey", "grays the screen"), ("internet", "internet blocked"))
         how = " + ".join(w for f, w in words if f in flags)
         return f"app · {item['target']} · {how}"
     return " · ".join(item["target"].split()) + " · " + site_block.text(item.get("block_type"))

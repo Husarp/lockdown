@@ -9,7 +9,7 @@
 //   ed.form();          // what the owner typed, as a FORM {rule_type, ...} - send THAT to the Api (rules_validate,
 //                       // the Draft methods), never a rule built here: Python reads the form again (src/rule_forms.py)
 //   ed.check();         // {rule} | {error: {rule_type, field, message}}: the display copy's reading (summary.js)
-//   ed.summary();       // the one-liner for the rail row ("Allowed only 09:00-17:00 Every day")
+//   ed.summary();       // the 1-line text for the rail row ("Allowed only 09:00 to 17:00 Every day")
 //   ed.setError(err);   // show {field, message} under that field (null clears it) - e.g. what Python answered
 //   ed.focus();
 //   opts.shared   a group's editor ("Shared limit", "One pot shared by every member")
@@ -42,7 +42,7 @@ const periodBoxes = (what, placeholder) => S.PERIODS.map((p) =>
   `<label class="rule-amt"><input class="input rule-box" data-f="${p}" autocomplete="off" spellcheck="false" placeholder="${placeholder}" aria-label="${what} ${PERIOD_TITLE[p]}"><span class="rule-lbl">${PERIOD_TITLE[p]}</span></label>`).join("");
 
 // ---------------------------------------------------------------- Time limit
-const QUICK = [["Mon–Fri", 0, 4], ["Sat–Sun", 5, 6], ["Every day", 0, 6]];
+const QUICK = [["Weekdays", 0, 4], ["Weekend", 5, 6], ["Every day", 0, 6]];
 
 function limitEditor(root, { shared }) {
   root.innerHTML = `<div class="rule-row"><span class="rule-lbl">${shared ? "Shared limit" : "At most"}</span>${periodBoxes(shared ? "Shared time limit" : "Time limit", "e.g. 2h")}</div>${errP("periods")}` +
@@ -103,7 +103,7 @@ function limitEditor(root, { shared }) {
 function switchEditor(root, { shared }) {
   root.innerHTML = `<div class="rule-row"><span class="rule-lbl">Open at most</span>${periodBoxes("Openings", "none")}</div>${errP("periods")}` +
     hint(`${shared ? "All members together. " : ""}Leave empty for no limit; the next opening after a limit is blocked.`) +
-    `<div class="rule-row"><span class="rule-lbl">What counts</span>${seg("counts", [["visit", "Launches / new visits"], ["switch", "Every switch"]], "visit", 'aria-label="What counts as opening it"')}</div>` +
+    `<div class="rule-row"><span class="rule-lbl">Openings counted</span>${seg("counts", [["visit", "Launches / new visits"], ["switch", "Every switch"]], "visit", 'aria-label="Openings counted"')}</div>` +
     `<div class="rule-row" data-visit><span>Apps: each start of the program. Sites: coming back after</span><input class="input rule-box" data-f="gap" autocomplete="off" aria-label="Minutes away"><span>minutes away</span></div>${errP("gap")}` +
     hint("Clicking away and back sooner than that doesn't count as a new visit.") +
     `<p class="rule-hint" data-switch hidden>Every time it comes to the front counts (alt-tab, clicking its window or browser tab).</p>`;

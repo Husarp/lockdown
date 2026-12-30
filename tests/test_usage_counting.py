@@ -138,7 +138,7 @@ def test_a_game_counts_without_keyboard_or_mouse(tmp_path, monkeypatch):
 
 
 def _youtube_group(db):
-    """Adam's setup: YouTube in a group blocked 21:00-05:00 with 15 minutes allowed in those hours (one pot for
+    """Adam's setup: YouTube in a group blocked 21:00 to 05:00 with 15 minutes allowed in those hours (one pot for
     the group) and 2 h a day for the group; YouTube itself 1 h a day."""
     yt = db.add_item("YouTube", ["youtube.com", "googlevideo.com"], "site", rules=[])
     sched = rules.make_schedule("block", [(list(range(7)), "21:00", "05:00")])

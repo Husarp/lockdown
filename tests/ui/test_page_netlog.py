@@ -66,7 +66,7 @@ def test_the_table_shows_the_newest_rows_and_the_summary(harness, shell, page):
     assert [t.upper() for t in page.locator(".nl-head .cap").all_inner_texts()] == ["SERVICE / SITE", "TIME", "APP", "RULE", "PORT",
                                                                                     "STATUS"]
     shown = page.eval_on_selector_all(LIVE, f"els => ({BY_PLACE})(els).map(e => e.innerText)")
-    assert "✓ Allowed" in shown[0] and "443" in shown[0] and "–" in shown[0] and "Chrome" in shown[0]
+    assert "Allowed" in shown[0] and "443" in shown[0] and "Chrome" in shown[0] and "\u2013" not in shown[0]   # (an allowed row has no rule)
     text = page.inner_text(SUMMARY)
     assert text.startswith("Last hour: ") and " connections · 1 blocked · " in text and " sites · 3 apps · top: " in text
     assert page.locator(MORE).inner_text().startswith("Show more (")

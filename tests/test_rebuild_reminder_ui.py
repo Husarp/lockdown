@@ -463,7 +463,7 @@ def test_closing_a_held_popup_takes_its_notification_out_of_the_action_center(en
 def test_toast_goes_through_the_normal_mute_rule(env):
     env.ui.toast("Skipped it")
     env.ui.break_end()
-    assert [m[0] for m in env.shown] == ["Skipped it", "Break over - welcome back."]
+    assert [m[0] for m in env.shown] == ["Skipped it", "The break is over. Welcome back."]
 
 
 def test_break_start_minimises_everything_and_says_so_forcibly(env):
@@ -472,7 +472,7 @@ def test_break_start_minimises_everything_and_says_so_forcibly(env):
     env.engine.now = NOW
     env.ui.break_start(NOW + timedelta(minutes=5))
     assert env.win.minimized == 1
-    assert forced == [("Break started - your windows are minimised for 5 min. Step away from the screen.", True)]
+    assert forced == [("Break started. Your windows are minimized for 5 min. Step away from the screen.", True)]
 
 
 def test_the_overlay_goes_to_the_overlay_handler(env):

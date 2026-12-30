@@ -59,7 +59,7 @@ def _iso(value):
 
 @core.internal
 def hours_text(cfg: dict) -> str:
-    return ", ".join(f"{days_text(w['days'])} {w['start']}-{w['end']}" for w in cfg["windows"])
+    return ", ".join(f"{days_text(w['days'])} {w['start']} to {w['end']}" for w in cfg["windows"])
 
 
 @core.internal
@@ -81,7 +81,7 @@ def describe(cfg: dict) -> str:
         parts.append(f"only {hours_text(cfg)}")
     if antibypass.challenge_only(cfg):
         parts.append("complete the current challenge or get supervisor approval to change it")
-    return "Loosening a block needs: " + " · ".join(parts) if parts else "Off - loosening a block needs nothing."
+    return "Loosening a block needs: " + " · ".join(parts) if parts else "Off. Loosening a block needs nothing."
 
 
 def _poke(ctx):
@@ -388,7 +388,7 @@ def antibypass_save(ctx, cfg, confirmed=False):
     missing = challenges.secret_kinds_in(fields.get("steps", [])) - ready
     if missing:
         what = " and ".join(f"your {SECRET_WHAT[k]}" for k in sorted(missing))
-        raise ApiError(f"Set up {what} first (Password & authenticator) - then the step can be saved.")
+        raise ApiError(f"Set up {what} first (Password & authenticator). Then the step can be saved.")
     new = {**old, **fields}
     if new["use_own"] and not new["custom_phrase"]:
         if fields.get("use_own"):
@@ -434,7 +434,7 @@ def antibypass_unlock_to_edit(ctx):
 def antibypass_try(ctx):
     """"Try the challenge": the same challenge as a loosening change would meet, even when none is turned on or it is
     unlocked, with nothing to change. A dry run: passing it opens no unlock and starts no wait (R28)."""
-    return ctx.guard.request(["Try the challenge - nothing is changed"], lambda: _page(ctx), dry=True)
+    return ctx.guard.request(["Try the challenge (nothing is changed)"], lambda: _page(ctx), dry=True)
 
 
 # ---------------------------------------------------------------- Pause my blocks
@@ -458,8 +458,8 @@ def _check_pause_request(ctx, action, now=None):
 def _pause_operation(db, now, minutes, silent):
     """A pause is asked for today: the request expires at the next reset time."""
     end = pause.end_for(db, None, now)
-    change = (f"Pause my blocks until {end:%H:%M} (rest of the day)" if minutes is None
-              else f"Pause my blocks for {pause.label(minutes)} from approval")
+    change = (f"Pause blocks until {end:%H:%M} (rest of the day)" if minutes is None
+              else f"Pause blocks for {pause.label(minutes)} from approval")
     return supervisor_actions.operation("pause", [change, "Silence all notifications"] if silent else [change],
                                         until=end, minutes=minutes, silent=silent, expected=_pause_request_state(db),
                                         cutoff_reason="The day it was asked for ended.")
@@ -566,7 +566,7 @@ def antibypass_password_set(ctx, password, again):
     except ValueError as e:
         raise ApiError(f"Password: {e}") from None
     if again != password:
-        raise ApiError("The two passwords are not the same.")
+        raise ApiError("The passwords don't match.")
     had = challenge_secrets.status(ctx.db)["password"]["set"]
 
     def apply():
@@ -647,7 +647,7 @@ def antibypass_totp_confirm(ctx, token, code, kind="totp"):
     step = (challenge_secrets.match_supervisor(pending["secret"], code, at, pending["period"])
             if kind == "supervisor" else challenge_secrets.match_code(pending["secret"], code, at))
     if step is None:
-        raise ApiError("That code doesn't match - type the 6-digit code your app shows for Lockdown now.")
+        raise ApiError("That code doesn't match. Type the 6-digit code your app shows for Lockdown now.")
     had = challenge_secrets.status(ctx.db)[kind]["set"]
 
     def apply():

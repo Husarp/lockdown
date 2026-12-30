@@ -588,7 +588,7 @@ def protection_connect(ctx, name, url, preview_token):
             cfg["custom"].append({"key": key, "name": label[:MAX_NAME], "url": url})
             cfg["enabled"].append(key)
             return {"key": key, "name": label[:MAX_NAME], "count": shown["count"],
-                    "text": f"Connected {label[:MAX_NAME]} ({shown['count']:,} sites) - it's downloaded in a few seconds."}
+                    "text": f"Connected {label[:MAX_NAME]} ({shown['count']:,} sites). The download takes a few seconds."}
         result = _apply(ctx, edit, "Connect a list")
         _previews.pop(preview_token, None)
     return result

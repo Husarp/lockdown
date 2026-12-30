@@ -19,7 +19,7 @@ export function requestBar(rows) {
   const [row] = rows;
   if (!row) return "";
   return `<span class="rb-icon">${ic("message")}</span>
-    <div class="rb-text" tabindex="0" role="group" aria-label="What is asked">
+    <div class="rb-text" tabindex="0" role="group" aria-label="Request details">
       <b>${esc(row.peer)} asks for your approval</b> ${oldBadge(row.asked_at)}${rows.length > 1 ? ` <small class="muted">1 of ${rows.length}</small>` : ""}
       <ul>${row.changes.map((change) => `<li>${esc(changeLine(change))}</li>`).join("")}</ul>
       ${row.comment ? `<p class="muted">“${esc(row.comment)}”</p>` : ""}

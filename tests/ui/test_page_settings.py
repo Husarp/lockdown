@@ -99,13 +99,13 @@ def kind_ui(page):
 def test_the_page_shows_every_part(shell, page, harness):
     open_page(shell, page)
     heads = page.eval_on_selector_all(".set .card-h h3", "els => els.map(e => e.textContent)")
-    assert heads == ["Appearance", "When limits reset", "Categories", "Block behavior", "Search", "Emergency unlock",
+    assert heads == ["Appearance", "Limit reset time", "Categories", "Block behavior", "Search", "Emergency unlock",
                      "Backup & export", "App log"]
     text = page.inner_text(".set")
-    for label in ("Theme", "Accent colour", "Interface size", "Daily goal", "Reduce motion", "Download icons for my sites",
+    for label in ("Theme", "Accent color", "Interface size", "Daily goal", "Reduce motion", "Download icons for my sites",
                   "Reset at", "ends ",
                   "Manage categories", "Allow emergency unlocks", "Add another kind", "Export…", "Import…",
-                  "Screen time (CSV)…", "Applies at once - no restart"):
+                  "Screen time (CSV)…", "Applies without a restart"):
         assert label in text, label
     assert page.locator('[data-seg="theme"] button').all_inner_texts() == ["Dark", "AMOLED", "Light", "System"]
     assert page.locator("[data-k=swatches] [data-color]").count() == 8
@@ -117,7 +117,7 @@ def test_the_page_shows_every_part(shell, page, harness):
     assert re.fullmatch(r"\d of 3 left this week · resets \w{3} \d+ \w{3} \d\d:\d\d", page.inner_text(".set-meter"))
     assert page.locator(".set-meter .uses i").count() == 3
     used = page.inner_text('[data-k="k-used"]')                 # (the harness has used this week once: when, from Python)
-    assert re.fullmatch(r"Used( \w{3} \d+ \w{3} \d\d:\d\d–\d\d:\d\d,?)+", used)
+    assert re.fullmatch(r"Used( \w{3} \d+ \w{3} \d\d:\d\d to \d\d:\d\d,?)+", used)
     assert page.locator('[data-k="lock"]').is_hidden()
 
 

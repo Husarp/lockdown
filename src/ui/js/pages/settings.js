@@ -1,5 +1,5 @@
 // Settings page (BLUEPRINT 3.10): the REAL options of the old window - Appearance (theme, accent, interface size, daily
-// goal, Reduce motion, Download icons for my sites), When limits reset, Categories, Emergency unlock, Search caps
+// goal, Reduce motion, Download icons for my sites), Limit reset time, Categories, Emergency unlock, Search caps
 // (js/pages/settings_search.js), Backup & export.
 // The mock's General / Updates / Protection / Data content (start with Windows, language, channel, ...) has no backend
 // and is left out.
@@ -40,7 +40,7 @@ export function siteMinimizeSeconds(value) {
 export function lockView(a) {
   if (!a || !a.status || a.status === "free") return null;
   const closed = a.status === "closed";
-  return { closed, text: closed ? "- only during the allowed hours" : "- changes that loosen a block need the challenge" };
+  return { closed, text: closed ? "loosening a block is possible only during the allowed hours" : "changes that loosen a block need the challenge" };
 }
 
 /** Is `accent` one of the eight swatches? (anything else is the Custom colour) */
@@ -103,22 +103,22 @@ const STYLE = `<style>
 const NOTE = {
   reset: "Time limits and opening limits start over at this time every day (weekly limits on Monday, monthly ones on the 1st, at the same time). Screen-time stats keep normal days.",
   goal: "Drawn as the dashed line on every chart. Not part of blocking, so it stays editable even while Anti-Bypass is locked.",
-  cats: "Screen time is split into Productive / Neutral / Distracting (plus any of your own, each with a colour). Modes that block \"Distracting\" follow these. Set an app's or site's category on Screen Time > Apps / Websites.",
-  emergency: "The \"Emergency unlock\" button (Blocking > Overview) unblocks the sites / apps you pick for a while. Unlocking several at once counts as one use. With more than one kind (e.g. 3 a week for 5 min and 1 a month for 60 min) you pick which kind to use; each counts its own uses.",
-  emergencyRule: "Fewer, shorter, per day to per week or month, or removing a kind saves at once. More, longer, any other period, a new kind or turning it on needs the challenge.",
+  cats: "Screen time is split into Productive, Neutral, Distracting and your own categories, all with a color. Modes that block \"Distracting\" use these categories. Set an app's or site's category on Screen Time > Apps / Websites.",
+  emergency: "The \"Emergency unlock\" button (Blocking > Overview) unblocks the sites / apps you pick for a while. Unlocking several together counts as 1 use. Kinds have separate counts, for example 3 a week for 5 min and 1 a month for 60 min.",
+  emergencyRule: "Fewer uses, shorter unlocks, a change from per day to per week or month and removing a kind need no challenge. More uses, longer unlocks, other period changes, a new kind and turning emergency unlocks on need the challenge.",
   icons: "Icons come from each site; when a site doesn't give one, a favicon service (Google) is asked, so it sees which sites are looked up.",
-  backup: "A backup has everything you set up: blocked sites and apps with their rules, groups, categories, modes, reminders and settings. Importing one replaces yours - it can loosen blocks, so it asks for the challenge first.",
+  backup: "A backup has the blocked sites and apps with all rules, groups, categories, modes, reminders and settings. An import replaces your current setup and needs the challenge.",
 };
 
 const sel = (k, label, extra = "") => `<select class="select select-sm" data-k="${k}" aria-label="${esc(label)}" ${extra}></select>`;
 
 function appearanceCard() {
   return `<section class="card" data-card="look">
-    <header class="card-h">${kic("k-brand", "sparkle")}<h3>Appearance</h3><span class="muted small">Applies at once - no restart.</span></header>
+    <header class="card-h">${kic("k-brand", "sparkle")}<h3>Appearance</h3><span class="muted small">Applies without a restart.</span></header>
     <div class="card-b" style="padding:0">
       ${field("Theme", "", seg("theme", THEME_CHOICES, "dark"))}
-      ${field("Accent colour", "", `<span class="swatches" data-k="swatches"></span>`)}
-      ${field("Interface size", "How big everything is drawn.", sel("scale", "Interface size"))}
+      ${field("Accent color", "", `<span class="swatches" data-k="swatches"></span>`)}
+      ${field("Interface size", "Size of text and controls.", sel("scale", "Interface size"))}
       ${field("Daily goal", NOTE.goal, sel("goal", "Daily goal"))}
       ${field("Reduce motion", "No transitions or animations.", sw(false, 'data-k="motion" aria-label="Reduce motion"'))}
       ${field("Download icons for my sites", NOTE.icons, sw(true, 'data-k="icons" aria-label="Download icons for my sites"'))}
@@ -127,7 +127,7 @@ function appearanceCard() {
 
 function resetCard() {
   return `<section class="card" data-card="reset">
-    <header class="card-h">${kic("k-limit", "clock")}<h3>When limits reset</h3></header>
+    <header class="card-h">${kic("k-limit", "clock")}<h3>Limit reset time</h3></header>
     <div class="card-b" style="padding:0">
       ${field("Reset at", NOTE.reset, `<span class="set-reset hstack">${tp("00:00", "Reset at")}<span data-k="reset-slot"></span></span><span class="muted small" data-k="reset-info"></span>`)}
       <p class="set-err" data-k="reset-err" role="alert"></p>
@@ -159,7 +159,7 @@ function emergencyCard() {
     <div class="card-b" style="padding:0">
       ${field("Allow emergency unlocks", NOTE.emergency, sw(false, 'data-k="em-on" aria-label="Allow emergency unlocks"'))}
       <div class="set-pad"><div class="set-kinds" data-k="kinds"></div>
-        <p class="muted small" data-k="kinds-empty" hidden>No kinds - add one.</p>
+        <p class="muted small" data-k="kinds-empty" hidden>No kinds yet. Add one.</p>
         <div class="set-new" data-k="em-new" hidden><b>New kind</b><div class="set-kind-top">${kindSelects("n-")}</div>
           <div class="btn-row"><button class="btn btn-sm btn-primary" type="button" data-act="em-add-ok">Add</button><button class="btn btn-sm" type="button" data-act="em-add-cancel">Cancel</button></div></div>
         <div style="margin-top:var(--sp-2)"><button class="btn btn-sm" type="button" data-act="em-add" data-k="em-add">${ic("plus")}Add another kind</button></div></div>
@@ -190,7 +190,7 @@ const focused = (node) => node === document.activeElement;
 export function mount(host, p) {
   page = p;
   host.innerHTML = `${STYLE}<div class="page set"><div class="page-h"><h1>Settings</h1></div>
-    <div class="banner k-block set-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button" data-act="unlock">Unlock to edit</button></div>
+    <div class="banner k-block set-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked:</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button" data-act="unlock">Unlock to edit</button></div>
     <div class="grid-2"><div class="stack">${appearanceCard()}${resetCard()}${categoriesCard()}</div>
       <div class="stack">${blockBehaviorCard()}${searchCard()}${emergencyCard()}${backupCard()}</div></div>${appLogCard()}</div>`;
   root = host;
@@ -259,7 +259,7 @@ function fillLook(d) {
       b.dataset.color = hex;
       b.style.setProperty("--g", hex);
       return b;
-    }), el(`<button type="button" class="set-custom" data-act="accent-custom" aria-label="Custom colour" title="Custom colour"><input type="color" data-k="accent-input" tabindex="-1" aria-hidden="true"></button>`));
+    }), el(`<button type="button" class="set-custom" data-act="accent-custom" aria-label="Custom color" title="Custom color"><input type="color" data-k="accent-input" tabindex="-1" aria-hidden="true"></button>`));
   }
   paintAccent(look.accent, look.accents);
   setOptions(q("scale"), SCALE_CHOICES, look.scale);
@@ -418,7 +418,7 @@ async function setSiteMinimizeInterval(value) {
   page.reload();
 }
 
-// ---------------------------------------------------------------- when limits reset
+// ---------------------------------------------------------------- limit reset time
 
 function resetError(text) {
   q("reset-err").textContent = text || "";
@@ -450,7 +450,7 @@ async function changeReset() {
   const h = openDialog({
     key: "reset", title: `Move the reset back to ${preview.time}`,
     body: `<p>The limit day you are in runs until <b>${esc(preview.end_text)}</b>.</p>
-      <p><b>Start now</b>: it ends at once and today's limits start over - Anti-Bypass asks first.</p>
+      <p><b>Start now</b>: the day ends right away and today's limits start over. Anti-Bypass asks first.</p>
       <p><b>${esc(from)}</b>: ${esc(preview.time)} takes over when it ends, and nothing starts over.</p>`,
     buttons: [{ label: "Cancel", value: "cancel" }, { label: from, value: "from" }, { label: "Start now", kind: "primary", value: "now" }],
   });
