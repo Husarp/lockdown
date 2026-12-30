@@ -340,6 +340,26 @@ def test_the_editor_says_what_is_wrong_in_the_old_words(shell, page, harness):
     assert page.is_visible(".md-editor")
 
 
+def test_distracting_includes_video_and_social_in_the_editor(shell, page, harness):
+    open_page(shell, page)
+    open_editor(page)
+    for key in ("video", "social"):                                                  # (Distracting is ticked for a new mode)
+        assert page.is_checked(f'.md-editor [data-cat="{key}"]') and page.is_disabled(f'.md-editor [data-cat="{key}"]')
+    assert page.get_attribute('.md-editor .md-cat:has([data-cat="video"])', "title") == "Distracting includes Video"
+    page.uncheck('.md-editor [data-cat="distracting"]')
+    assert not page.is_checked('.md-editor [data-cat="video"]') and page.is_enabled('.md-editor [data-cat="video"]')
+    page.check('.md-editor [data-cat="video"]')
+    page.fill('.md-editor [data-k="name"]', "Videos only")
+    page.click('.md-editor [data-act="done"]')
+    wait_for(page, "document.querySelector('.md-editor').hidden")
+    assert next(x for x in modes.load(harness.db) if x["name"] == "Videos only")["categories"] == ["video"]
+    open_editor(page)
+    page.fill('.md-editor [data-k="name"]', "Everything fun")
+    page.click('.md-editor [data-act="done"]')                                      # Distracting ticked: its kinds are not saved
+    wait_for(page, "document.querySelector('.md-editor').hidden")
+    assert next(x for x in modes.load(harness.db) if x["name"] == "Everything fun")["categories"] == ["distracting"]
+
+
 def test_a_new_mode_is_saved_with_all_its_options(shell, page, harness):
     open_page(shell, page)
     open_editor(page)

@@ -1,6 +1,7 @@
 // Settings page (BLUEPRINT 3.10): the REAL options of the old window - Appearance (theme, accent, interface size, daily
 // goal, Reduce motion, Download icons for my sites), Limit reset time, Categories, Emergency unlock, Search caps
-// (js/pages/settings_search.js), Backup & export.
+// (js/pages/settings_search.js), Backup & export. The accent row is js/pages/settings_accent.js and the Categories card
+// js/pages/settings_cats.js.
 // The mock's General / Updates / Protection / Data content (start with Windows, language, channel, ...) has no backend
 // and is left out.
 //
@@ -15,10 +16,12 @@
 import { appLogCard, loadAppLog, mountAppLog } from "../applog.js";
 import { ld } from "../bridge.js";
 import { CANCELLED, guarded } from "../challenge.js";
-import { loadCategories, colorOf, openCategoryEditor } from "../categories.js";
+import { loadCategories, openCategoryEditor } from "../categories.js";
 import { openDialog } from "../dialog.js";
 import { refreshStatus, setLook } from "../shell.js";
 import { applyLook } from "../theme.js";
+import { ACCENT_STYLE, accentControl, fillAccent, paintAccent, wireAccent } from "./settings_accent.js";
+import { CATS_STYLE, categoriesCard, renderCats } from "./settings_cats.js";
 import { fillSearch, saveSearch, searchCard } from "./settings_search.js";
 import { confirmButton, el, esc, field, ic, kic, seg, sw, toast, tp } from "../ui.js";
 
@@ -43,8 +46,7 @@ export function lockView(a) {
   return { closed, text: closed ? "loosening a block is possible only during the allowed hours" : "changes that loosen a block need the challenge" };
 }
 
-/** Is `accent` one of the eight swatches? (anything else is the Custom colour) */
-export const accentIsPreset = (accent, accents) => Object.values(accents || {}).some((c) => String(c).toUpperCase() === String(accent).toUpperCase());
+export { accentIsPreset } from "./settings_accent.js";
 
 /** The uses meter of a kind: one bar per use, "left" of them still lit. */
 export const meterBars = (left, allowed) => Array.from({ length: allowed }, (_, i) => i < left);
@@ -82,14 +84,6 @@ const STYLE = `<style>
 .set .set-err:empty, .set .set-msg:empty { display: none; }
 .set .set-msg { padding: 0 var(--sp-4) var(--sp-4); font-size: var(--fs-sm); color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
 .set .set-msg.bad { color: var(--text); }
-.set .set-cats { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; }
-.set .set-cat { display: inline-flex; align-items: center; gap: var(--sp-2); }
-.set .set-cat i { width: calc(12px * var(--s)); height: calc(12px * var(--s)); border-radius: 3px; background: var(--c); }
-.set .field-c:has(.swatches) { flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
-.set .set-custom { position: relative; background: var(--surface-3) !important; }
-.set .set-custom:not(.has)::after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-size: var(--fs-lg); line-height: 1; pointer-events: none; }
-.set .set-custom.has { background: var(--g) !important; }
-.set .set-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .set .set-kinds { display: grid; gap: var(--sp-2); }
 .set .set-kind { border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); display: grid; gap: var(--sp-2); background: var(--surface-2); }
 .set .set-kind-top { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
@@ -104,7 +98,6 @@ const STYLE = `<style>
 const NOTE = {
   reset: "Time limits and opening limits start over at this time every day (weekly limits on Monday, monthly ones on the 1st, at the same time). Screen-time stats keep normal days.",
   goal: "Drawn as the dashed line on every chart. Not part of blocking, so it stays editable even while Anti-Bypass is locked.",
-  cats: "Screen time is split into Productive, Neutral, Distracting and your own categories, all with a color. Modes that block \"Distracting\" use these categories. Set an app's or site's category on Screen Time > Apps / Websites.",
   emergency: "The \"Emergency unlock\" button (Blocking > Overview) unblocks the sites / apps you pick for a while. Unlocking several together counts as 1 use. Kinds have separate counts, for example 3 a week for 5 min and 1 a month for 60 min.",
   emergencyRule: "Fewer uses, shorter unlocks, a change from per day to per week or month and removing a kind need no challenge. More uses, longer unlocks, other period changes, a new kind and turning emergency unlocks on need the challenge.",
   icons: "Icons come from each site; when a site doesn't give one, a favicon service (Google) is asked, so it sees which sites are looked up.",
@@ -118,7 +111,7 @@ function appearanceCard() {
     <header class="card-h">${kic("k-brand", "sparkle")}<h3>Appearance</h3><span class="muted small">Applies without a restart.</span></header>
     <div class="card-b" style="padding:0">
       ${field("Theme", "", seg("theme", THEME_CHOICES, "dark"))}
-      ${field("Accent color", "", `<span class="swatches" data-k="swatches"></span>`)}
+      ${field("Accent color", "", accentControl())}
       ${field("Interface size", "Size of text and controls.", sel("scale", "Interface size"))}
       ${field("Daily goal", NOTE.goal, sel("goal", "Daily goal"))}
       ${field("Reduce motion", "No transitions or animations.", sw(false, 'data-k="motion" aria-label="Reduce motion"'))}
@@ -143,14 +136,6 @@ function blockBehaviorCard() {
     <div class="card-b" style="padding:0">
       ${field(label, "A longer interval needs the Anti-Bypass challenge.", sel("site-minimize", label))}
     </div></section>`;
-}
-
-function categoriesCard() {
-  return `<section class="card" data-card="cats">
-    <header class="card-h">${kic("k-protect", "layers")}<h3>Categories</h3><button class="btn btn-sm" type="button" data-act="cats">Manage categories…</button></header>
-    <div class="card-b"><div class="set-cats" data-k="cats"></div></div>
-    <p class="set-note">${esc(NOTE.cats)}</p>
-  </section>`;
 }
 
 function emergencyCard() {
@@ -190,7 +175,7 @@ const focused = (node) => node === document.activeElement;
 
 export function mount(host, p) {
   page = p;
-  host.innerHTML = `${STYLE}<div class="page set"><div class="page-h"><h1>Settings</h1></div>
+  host.innerHTML = `${STYLE}${ACCENT_STYLE}${CATS_STYLE}<div class="page set"><div class="page-h"><h1>Settings</h1></div>
     <div class="banner k-block set-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked:</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button" data-act="unlock">${ic("unlock")}Unlock to edit</button></div>
     <div class="grid-2"><div class="stack">${appearanceCard()}${resetCard()}${categoriesCard()}</div>
       <div class="stack">${blockBehaviorCard()}${searchCard()}${emergencyCard()}${backupCard()}</div></div>${appLogCard()}</div>`;
@@ -200,6 +185,7 @@ export function mount(host, p) {
   root.addEventListener("change", onChange);
   root.addEventListener("input", (e) => { if (e.target.closest(".set-reset .tp")) resetEdited = true; });
   root.addEventListener("click", onClick);
+  wireAccent(root, (accent) => lookChange({ accent }));
   root.addEventListener("seg", (e) => { if (e.detail.name === "theme") lookChange({ theme: e.detail.value }); });
   window.addEventListener("ld:categories-changed", () => loadCategories().then(renderCategories).catch(() => {}));
 }
@@ -237,32 +223,10 @@ function setOptions(select, options, value) {
   if (select.value !== String(value)) select.value = String(value);
 }
 
-/** The ring on the chosen swatch - or on the Custom one, which shows the colour when it is none of the eight. */
-function paintAccent(accent, accents) {
-  const sw_ = q("swatches");
-  const custom = !accentIsPreset(accent, accents);
-  for (const b of sw_.querySelectorAll("[data-color]")) b.setAttribute("aria-pressed", String(b.dataset.color.toUpperCase() === accent.toUpperCase()));
-  const cb = sw_.querySelector(".set-custom");
-  cb.classList.toggle("has", custom);
-  cb.setAttribute("aria-pressed", String(custom));
-  if (custom) cb.style.setProperty("--g", accent);
-  const input = q("accent-input");
-  if (input.value.toLowerCase() !== accent.toLowerCase()) input.value = accent.toLowerCase();
-}
-
 function fillLook(d) {
   const look = d.look;
   for (const b of root.querySelectorAll('[data-seg="theme"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === look.theme));
-  const sw_ = q("swatches");
-  if (!sw_.children.length) {
-    sw_.replaceChildren(...Object.entries(look.accents).map(([name, hex]) => {
-      const b = el(`<button type="button" data-act="accent" aria-label="${esc(name)}" title="${esc(name)}"></button>`);
-      b.dataset.color = hex;
-      b.style.setProperty("--g", hex);
-      return b;
-    }), el(`<button type="button" class="set-custom" data-act="accent-custom" aria-label="Custom color" title="Custom color"><input type="color" data-k="accent-input" tabindex="-1" aria-hidden="true"></button>`));
-  }
-  paintAccent(look.accent, look.accents);
+  fillAccent(root, look);
   setOptions(q("scale"), SCALE_CHOICES, look.scale);
   setOptions(q("goal"), d.goal_options.map((h) => [h, goalLabel(h)]), d.goal);
   if (q("motion").checked !== d.motion) q("motion").checked = d.motion;
@@ -284,13 +248,7 @@ function fillReset(r) {
 
 function renderCategories(list) {
   cats = list || cats;
-  const box = q("cats");
-  box.replaceChildren(...cats.map((c) => {
-    const n = el(`<span class="set-cat"><i></i><span></span></span>`);
-    n.querySelector("i").style.setProperty("--c", colorOf(c));
-    n.lastElementChild.textContent = c.name;
-    return n;
-  }));
+  renderCats(q("cats"), cats);
 }
 
 function kindNode(k, e) {
@@ -372,7 +330,7 @@ export function patch(delta) {
 async function lookChange(change) {
   try {
     await setLook(change);                     // applies at once; saves; puts the old look back and toasts if Python refuses
-    if (change.accent !== undefined) paintAccent(change.accent, data.look.accents);
+    if (change.accent !== undefined) paintAccent(root, change.accent, data.look.accents);
     if (change.theme !== undefined) renderCategories();      // (category colours differ on the light theme)
   } catch (_) {
     page.reload();
@@ -557,7 +515,6 @@ function onChange(e) {
   if (k === "motion") return setMotion(t.checked);
   if (k === "icons") return setIcons(t.checked);
   if (k === "site-minimize") return setSiteMinimizeInterval(t.value);
-  if (k === "accent-input") return lookChange({ accent: t.value });
   if (k && k.startsWith("search-")) return saveSearch(root, t);
   if (k === "em-on" || (k && k.startsWith("k-"))) return saveCurrent();
 }
@@ -566,12 +523,6 @@ function onClick(e) {
   const b = e.target.closest("[data-act]");
   if (!b || ["seg", "step", "toggle-press"].includes(b.dataset.act)) return;
   switch (b.dataset.act) {
-    case "accent": return lookChange({ accent: b.dataset.color });
-    case "accent-custom": {
-      const input = q("accent-input");
-      try { input.showPicker(); } catch (_) { input.click(); }
-      break;
-    }
     case "unlock": return unlockToEdit();
     case "cats": return openCategoryEditor();
     case "em-add": return openNewKind(true);

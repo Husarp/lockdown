@@ -283,7 +283,7 @@ def test_the_menu_has_category_block_group_and_explorer(ready, harness):
     assert page.locator("#menu button", has_text="Add to group").locator(".mk.sub use").get_attribute("href") == "#i-chev-r"
     click_menu(page, "Category")                                                   # the list replaces the menu
     texts = menu_texts(page)
-    assert texts[:6] == ["Category", "Productive", "Neutral", "Games", "Distracting", "Not assigned"]
+    assert texts[:8] == ["Category", "Productive", "Neutral", "Games", "Video", "Social", "Distracting", "Not assigned"]
     assert page.locator("#menu button", has_text="Not assigned").locator(".mk").count() == 1            # the tick
     assert "New category…" in texts and "Edit categories…" in texts and "Back" in texts
     assert page.locator("#menu button", has_text="Back").locator("use").get_attribute("href") == "#i-chev-l"
@@ -421,9 +421,10 @@ def test_editor_rows_builtins_recolour_only(ready):
     open_editor(page)
     assert title(page) == "Categories"
     names = page.eval_on_selector_all(".cat-row .cat-name", "els => els.map(e => e.textContent)")
-    assert names == ["Productive", "Neutral", "Games", "Distracting", "Not assigned"]
+    assert names == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting", "Not assigned"]
     assert page.locator(".cat-row .confirm").count() == 0                          # no Delete on the built-in ones
-    assert page.locator(".cat-row .chip", has_text="Built-in").count() == 5
+    assert page.locator(".cat-row .chip", has_text="Built-in").count() == 7
+    assert page.locator('.cat-row[data-key="video"] .cat-act').inner_text().startswith("part of Distracting")
     page.click("text=Done")
     wait_closed(page)
     assert page.evaluate("window.__done") == 1
@@ -493,7 +494,7 @@ def test_a_name_that_exists_is_refused_in_the_page(ready):
     page.fill(".cat-new input.input", "neutral")
     page.click(".cat-new [data-add]")
     assert "already a category called neutral" in page.inner_text(".cat-err")
-    assert page.locator(".cat-row").count() == 5
+    assert page.locator(".cat-row").count() == len(cat_api.BUILTIN)
 
 
 def test_a_change_fires_the_categories_event(ready):

@@ -81,7 +81,7 @@ export async function openAppMenu(anchor, target, opts = {}) {
   const back = { label: "Back", icon: "chev-l", onClick: () => show(top()) };
   const categoryList = () => [
     { heading: "Category" },
-    ...cats.map((c) => ({ label: c.name, swatch: colorOf(c), checked: c.key === info.category, onClick: () => pickCategory(c) })),
+    ...cats.map((c) => ({ label: c.name, swatch: colorOf(c), title: c.about || "", checked: c.key === info.category, onClick: () => pickCategory(c) })),
     { sep: true },
     { label: "New category…", icon: "plus", onClick: newCategory },
     { label: "Edit categories…", icon: "pencil", onClick: editCategories },

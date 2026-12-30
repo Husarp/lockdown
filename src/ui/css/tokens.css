@@ -124,11 +124,13 @@
   --hue-red: #D31E73;  --hue-orange: #EA990C;  --hue-amber: #C9893E;  --hue-green: #16A34A;  --hue-teal: #0D9488;
   --hue-blue: #0284C7;  --hue-indigo: #4F46E5;  --hue-violet: #7C3AED;  --hue-pink: #D22445;  --hue-slate: #64748B;
 
-  /* screen time categories (same values in webapi/categories.py BUILTIN), with green, blue, amber and red tones that
-     are distinct for color-blind users */
+  /* screen time categories (same values in webapi/categories.py BUILTIN), with 6 hues that are distinct for color-blind
+     users */
   --cat-prod: #0D8124;
   --cat-neutral: #2D86C8;
   --cat-games: #DFAE39;
+  --cat-video: #6D28D9;
+  --cat-social: #E248EE;
   --cat-dist: #DA4149;
   --cat-unassigned: #8A9199;
   --cat-idle: #D9D5D1;
@@ -174,6 +176,8 @@
   --cat-prod: #47B777;
   --cat-neutral: #2D86C8;
   --cat-games: #C69612;
+  --cat-video: #7453FE;
+  --cat-social: #E833AD;
   --cat-dist: #C6484C;
   --cat-unassigned: #8E959C;
   --cat-idle: #3D3A38;

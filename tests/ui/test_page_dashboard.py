@@ -47,6 +47,8 @@ def test_every_card_renders_in_every_theme(shell, page, harness, theme):
     assert page.inner_text('[data-stat="screen"] .v') != ""
     assert re.fullmatch(r"\d+ of \d+", page.inner_text('[data-stat="blocked"] .v'))
     assert page.locator('[data-card="today"] svg.ch rect').count() > 3          # the timeline has segments
+    legend = page.inner_text('[data-card="today"]')
+    assert all(name in legend for name in ("Productive", "Neutral", "Games", "Video", "Social", "Distracting"))
     assert page.locator('[data-card="week"] svg.ch path.ch-bar').count() == 7
     assert page.locator('[data-card="limits"] .lim-row').count() >= 3
     assert page.locator('[data-card="emergency"] .low-row').count() == 1
@@ -56,6 +58,39 @@ def test_every_card_renders_in_every_theme(shell, page, harness, theme):
     sub = page.inner_text('[data-k="sub"]')
     assert sub.startswith("Sunday, 11 October") and "tracking since" in sub
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_a_legend_entry_says_what_it_is_for_and_lists_its_apps_and_sites(shell, page, harness):
+    open_dash(shell, page, width=1280, height=900)
+    legend = '[data-card="today"] [data-n="legend"]'
+    entry = page.locator(f'{legend} [data-cat="productive"]')
+    assert entry.get_attribute("title") == "Productive: Work, study and anything you want more time for."
+    assert entry.get_attribute("role") == "button"
+    idle = page.locator(f'{legend} [data-cat="idle"]')
+    assert idle.inner_text() == "No activity" and idle.get_attribute("role") is None
+    keys = page.eval_on_selector_all(f'{legend} [role="button"]', "els => els.map(e => e.dataset.cat)")
+    rows = [r for t in ("apps", "websites") for r in harness.api.screentime_get(t, "Today")["data"]["rows"]]
+    row = next(r for r in rows if r["cat"] in keys)
+    page.click(f'{legend} [data-cat="{row["cat"]}"]')
+    page.wait_for_selector("#dlg[open] .cl-row")
+    assert page.inner_text("#dlg[open] .dlg-h h2") == f'{row["cat_name"]} today'
+    shown = page.eval_on_selector_all("#dlg[open] .cl-row .cl-name b", "els => els.map(e => e.textContent)")
+    assert sorted(shown) == sorted(r["name"] for r in rows if r["cat"] == row["cat"])
+    page.click("#dlg[open] .cl-row .cl-chip")                                       # its category chip: the category menu
+    page.wait_for_selector("#menu:not([hidden])")
+    assert page.locator("#menu button", has_text="Video").get_attribute("title").startswith("Streaming and video sites.")
+    page.click("#dlg[open] .dlg-h h2")                                                # (closes the menu)
+    page.wait_for_selector("#menu", state="hidden")
+    page.click("#dlg[open] .dlg-f button:has-text('Manage categories')")
+    wait_for(page, "document.querySelector('#dlg[open] .dlg-h h2')?.textContent === 'Categories'")
+    assert page.inner_text('#dlg[open] .cat-row[data-key="video"] .cat-about').startswith("Streaming and video sites.")
+
+
+def test_the_today_card_has_manage_categories(shell, page, harness):
+    open_dash(shell, page)
+    page.click('[data-card="today"] [data-act="manage-cats"]')
+    wait_for(page, "document.querySelector('#dlg[open] .dlg-h h2')?.textContent === 'Categories'")
+    assert page.locator("#dlg[open] .cat-row .cat-about").count() == 7                 # (all built-in ones have a meaning)
 
 
 def test_limits_rows_use_the_blocked_until_line_once(shell, page, harness):

@@ -160,6 +160,7 @@ def edit_via_overview(page, name):
         return rows.length > 0 && rows.every((r) => ['ghead', 'dhead'].includes(r.dataset.t)
             || r.textContent.toLowerCase().includes(name.toLowerCase())); }""", arg=name)
     row = page.locator(f'.vl-row:not([hidden]):has(.name b:text-is("{name}"))').first
+    row.wait_for()
     if row.get_attribute("data-t") == "member":                  # (a member of a group: its line opens it)
         row.click()
     else:                                                        # (Edit is in the row's ⋯ menu)
@@ -708,8 +709,8 @@ def test_the_category_menu_lists_them_with_swatches_and_blocks_the_whole_categor
     open_add(shell, page)
     page.click("[data-cat]")
     page.wait_for_selector("#menu:not([hidden])")
-    assert page.eval_on_selector_all("#menu button span", "els => els.map(e => e.textContent)") == ["Productive", "Neutral", "Games", "Distracting", "Not assigned"]
-    assert page.locator("#menu .mn-sw").count() == 5
+    assert page.eval_on_selector_all("#menu button span", "els => els.map(e => e.textContent)") == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting", "Not assigned"]
+    assert page.locator("#menu .mn-sw").count() == 7
     page.click('#menu button:has-text("Games")')
     assert pills(page) == ["category · Games"] and page.is_visible('[data-g="category"]')
     assert ticked_ways(page, "category") == ["close"]

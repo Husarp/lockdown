@@ -20,7 +20,7 @@ from webapi import screentime, settings as api_settings
 def open_page(shell, page, **kw):
     shell(route="settings", **kw)
     page.wait_for_selector('[data-card="emergency"] .set-kind', timeout=8000)
-    page.wait_for_function("document.querySelectorAll('[data-k=swatches] button').length === 9")
+    page.wait_for_function("document.querySelectorAll('[data-k=swatches] button').length === 8 && !!document.querySelector('.set-custom')")
     return page
 
 
@@ -176,11 +176,34 @@ def test_a_custom_accent_gets_the_ring(shell, page, harness):
       i.dispatchEvent(new Event('change', {bubbles: true})); }""")
     wait_for(page, "getComputedStyle(document.documentElement).getPropertyValue('--brand').trim().toUpperCase() === '#10AA77'")
     assert eventually(lambda: saved(harness, "ui.accent") == "#10AA77")
-    custom = page.locator(".set-custom")
-    assert custom.get_attribute("aria-pressed") == "true" and "has" in custom.get_attribute("class")
+    wait_for(page, "document.querySelector('.set-custom').getAttribute('aria-pressed') === 'true'")
+    assert page.input_value('[data-k="accent-hex"]') == "#10AA77"                  # (the hex box shows it as text)
     assert page.locator("[data-color][aria-pressed=true]").count() == 0
     page.click('[data-color="#DB5126"]')
     wait_for(page, "document.querySelector('.set-custom').getAttribute('aria-pressed') === 'false'")
+
+
+def test_custom_is_a_labelled_color_picker_next_to_the_swatches(shell, page, harness):
+    open_page(shell, page)
+    custom = page.locator(".set-custom")
+    assert custom.inner_text().strip() == "Custom" and custom.locator("use").get_attribute("href") == "#i-palette"
+    assert custom.locator('input[type="color"]').count() == 1
+
+
+def test_the_hex_box_applies_a_typed_color_and_refuses_one_that_is_not(shell, page, harness):
+    open_page(shell, page)
+    box = '[data-k="accent-hex"]'
+    assert page.input_value(box) == "#DB5126"                                      # (the default accent)
+    page.fill(box, "7c4ddb")
+    page.press(box, "Enter")
+    wait_for(page, "getComputedStyle(document.documentElement).getPropertyValue('--brand').trim().toUpperCase() === '#7C4DDB'")
+    assert eventually(lambda: saved(harness, "ui.accent") == "#7C4DDB")
+    wait_for(page, "document.querySelector('[data-color=\"#7C4DDB\"]').getAttribute('aria-pressed') === 'true'")   # (Purple is a preset)
+    assert page.input_value(box) == "#7C4DDB"
+    page.fill(box, "#12ZZ34")
+    page.press(box, "Enter")
+    assert page.inner_text('[data-k="accent-err"]') == "Type a color as 6 hex digits, like #2F6FEB."
+    assert page.input_value(box) == "#7C4DDB" and saved(harness, "ui.accent") == "#7C4DDB"
 
 
 def test_interface_size_applies_live_and_scales_the_page(shell, page, harness):
@@ -372,10 +395,11 @@ def test_cancelling_the_challenge_leaves_the_reset_and_the_box_snaps_back(shell,
 
 # ================================================================ categories
 
-def test_categories_are_chips_and_manage_opens_the_editor(shell, page, harness):
+def test_categories_are_listed_with_their_meaning_and_manage_opens_the_editor(shell, page, harness):
     open_page(shell, page)
-    names = page.eval_on_selector_all(".set-cat span", "els => els.map(e => e.textContent)")
-    assert names[:2] == ["Productive", "Neutral"]
+    names = page.eval_on_selector_all(".set-cat b", "els => els.map(e => e.textContent)")
+    assert names[:6] == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting"]
+    assert page.inner_text('.set-cat[data-key="video"] span').startswith("Streaming and video sites.")
     page.click('[data-act="cats"]')
     page.wait_for_selector("#dlg[open]")
     assert "categor" in page.inner_text("#dlg h2").lower()
@@ -387,7 +411,8 @@ def test_the_chips_follow_a_change_made_elsewhere(shell, page, harness):
     open_page(shell, page)
     harness.db.set_setting("stats.categories", json.dumps({"custom": [{"key": "c_kids", "name": "Kids", "color": "#8E6CEF"}]}))
     page.evaluate("window.dispatchEvent(new CustomEvent('ld:categories-changed'))")
-    wait_for(page, "[...document.querySelectorAll('.set-cat span')].some(e => e.textContent === 'Kids')")
+    wait_for(page, "[...document.querySelectorAll('.set-cat b')].some(e => e.textContent === 'Kids')")
+    assert page.locator('.set-cat[data-key="c_kids"] span').count() == 0             # (your own category has no meaning line)
 
 
 # ================================================================ emergency unlock

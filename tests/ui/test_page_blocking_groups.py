@@ -555,7 +555,7 @@ def test_add_member_picks_a_whole_category(shell, page, harness):
     open_add_menu(page)
     page.click('#menu button:has-text("Category")')
     page.wait_for_selector("#menu button:has-text('Games')", state="visible", timeout=5000)
-    assert [b.inner_text() for b in page.locator("#menu button").all()] == ["Productive", "Neutral", "Games", "Distracting", "Not assigned"]
+    assert [b.inner_text() for b in page.locator("#menu button").all()] == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting", "Not assigned"]
     page.click('#menu button:has-text("Games")')
     wait_for(page, f"document.querySelectorAll('{LIST}').length === 4")
     assert members(page) == ["Games", "Reddit", "Twitch", "YouTube"]

@@ -16,6 +16,7 @@
 // The page's styles are in css/dashboard.css.
 import { wireIconReady, iconImg } from "../appicon.js";
 import { ld } from "../bridge.js";
+import { manageCategoriesButton, markLegend, wireCategoryLegend } from "../category_list.js";
 import { barChart, timelineChart } from "../charts.js";
 import { openDialog } from "../dialog.js";
 import { openDisplay } from "../display.js";
@@ -146,8 +147,10 @@ const BUILD = {
   },
 
   today(title) {
-    const [wrap, body] = frame("today", title);
+    const [wrap, body, head] = frame("today", title);
+    head.append(el('<span class="grow"></span>'), manageCategoriesButton());
     body.innerHTML = `<div data-n="chart"></div><div class="dash-legend" data-n="legend" style="margin-top:var(--sp-2)"></div>`;
+    wireCategoryLegend(n(wrap, "legend"), () => "Today");
     let chart = null;
     return {
       node: wrap,
@@ -159,6 +162,7 @@ const BUILD = {
           const sw = node.firstChild;
           if (sw.style.background !== r.color) sw.style.background = r.color;
           setText(node.lastChild, r.name);
+          markLegend(node, r);
         });
       },
     };

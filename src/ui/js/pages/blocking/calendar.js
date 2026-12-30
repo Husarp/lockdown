@@ -225,7 +225,7 @@ function paint() {
 
 function paintLegend() {
   const d = data;
-  const html = d.categories.map((c) => `<span><i class="sw" style="--c-dark:${esc(c.color)};--c-light:${esc(c.color_light)}"></i>${esc(c.name)}</span>`).join("")
+  const html = d.categories.map((c) => `<span title="${esc(c.about ? `${c.name}: ${c.about}` : c.name)}"><i class="sw" style="--c-dark:${esc(c.color)};--c-light:${esc(c.color_light)}"></i>${esc(c.name)}</span>`).join("")
     + (d.days === 1 && d.is_today ? `<span><i class="cal-nowkey"></i>now ${d.now.slice(11, 16)}</span>` : "")
     + `<span><i class="cal-e-key">E</i>emergency unlock</span>`;
   if (els.legend._html !== html) { els.legend._html = html; els.legend.innerHTML = html; }

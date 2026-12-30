@@ -135,7 +135,7 @@ def calendar_get(ctx, start=None, days=1, filter="all"):
     dates: [{date, label, today}]. rows (by name): {id, name, type, icon, cat, disabled, days: [[[from, to], ...]
     per day] (minutes 0..1440), marks: [[minute, ...] per day] (emergency unlocks) with mark_tips: [[text, ...] per day]
     (the same marks, "Emergency unlock 14:05 to 14:25 (YouTube, Reddit)"), sum, sub}. limits: {names,
-    more} of items with a limit that depends on use (not drawn). categories: [{key, name, color, color_light}].
+    more} of items with a limit that depends on use (not drawn). categories: [{key, name, color, color_light, about}].
     summary: {next, busiest, free} in Day view, else null. prev / next: the `start` of the previous / next page."""
     if type(days) is not int or days not in RANGES:
         raise ApiError("Bad request: 1, 3 or 7 days expected.")
@@ -215,5 +215,5 @@ def calendar_get(ctx, start=None, days=1, filter="all"):
             "dates": [{"date": x.isoformat(), "label": DAY_NAMES[x.weekday()][:3] if days == 7 else
                        f"{DAY_NAMES[x.weekday()][:3]} {x.day:02d}", "today": x == today} for x in dates],
             "rows": rows, "limits": {"names": limited[:MAX_LIMIT_NAMES], "more": max(0, len(limited) - MAX_LIMIT_NAMES)},
-            "categories": [{k: c[k] for k in ("key", "name", "color", "color_light")} for c in cats],
+            "categories": [{k: c[k] for k in ("key", "name", "color", "color_light", "about")} for c in cats],
             "summary": summary}

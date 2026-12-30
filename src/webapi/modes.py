@@ -173,7 +173,10 @@ def loosenings(old: dict, new: dict, held: bool, categories_known: set | None = 
         old_extras = {_extras_key(e) for e in old.get("extra", []) if e["kind"] != "site"}
         new_extras = {_extras_key(e) for e in new.get("extra", []) if e["kind"] != "site"}
         categories = category_map or {}
-        if (set(old_cats) - set(new.get("categories", [])) or set(old.get("items", [])) - set(new.get("items", []))
+        # (compared by coverage: Distracting includes Video and Social, and a change from Video to Distracting loosens
+        # nothing)
+        if (modes.category_keys(set(old_cats)) - modes.category_keys(set(new.get("categories", [])))
+                or set(old.get("items", [])) - set(new.get("items", []))
                 or set(old.get("groups", [])) - set(new.get("groups", []))
                 or old_extras - new_extras
                 or block_method.site_coverage_looser(

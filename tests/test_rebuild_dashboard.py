@@ -431,7 +431,9 @@ def test_the_timeline_has_segments_and_a_legend(env):
     today = card(env, "today")
     assert today["start_hour"] == 6
     assert today["segments"] == [{"start": 432, "len": 2, "kind": "unassigned"}]
-    assert [e["name"] for e in today["legend"]] == ["Productive", "Neutral", "Games", "Distracting", "Not assigned", "Unclassified"]
+    assert [e["name"] for e in today["legend"]] == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting", "Not assigned", "No activity"]
+    assert all(e["about"] for e in today["legend"])                                   # (each entry has a meaning)
+    assert today["names"]["idle"] == "No activity"
     assert today["colors"]["productive"] == "var(--cat-prod)"
 
 

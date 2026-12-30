@@ -3,10 +3,23 @@ import assert from "node:assert/strict";
 
 // the page modules only touch the DOM in mount() / createEditor(), so their pure helpers import fine in node.
 const { activeSig, modeIcon, normTime, nowView, phaseTitle, startView, untilArg } = await import("../../../src/ui/js/pages/modes.js");
-const { chipsOf, iconOfTarget } = await import("../../../src/ui/js/pages/modes/editor.js");
+const { chipsOf, iconOfTarget, syncWithin } = await import("../../../src/ui/js/pages/modes/editor.js");
 
 const at = (iso) => Date.UTC(...iso.match(/\d+/g).map((n, i) => (i === 1 ? +n - 1 : +n)));
 const NOW = at("2026-10-11T15:42:17");
+
+test("syncWithin: Video and Social are ticked and locked while Distracting is ticked, then get their own tick back", () => {
+  const box = (cat, checked) => ({ dataset: { cat }, checked, disabled: false });
+  const cats = [{ key: "video", within: "distracting" }, { key: "social", within: "distracting" }, { key: "distracting" }];
+  const video = box("video", true), social = box("social", false), dist = box("distracting", true);
+  syncWithin(cats, [video, social, dist]);
+  assert.deepEqual([video.checked, video.disabled, social.checked, social.disabled], [true, true, true, true]);
+  dist.checked = false;
+  syncWithin(cats, [video, social, dist]);
+  assert.deepEqual([video.checked, video.disabled, social.checked, social.disabled], [true, false, false, false]);
+  syncWithin(cats, [video, social, dist]);                                       // (nothing changed: nothing moves)
+  assert.deepEqual([video.checked, social.checked], [true, false]);
+});
 
 test("nowView: nothing on", () => {
   assert.deepEqual(nowView(null, NOW), { name: "No mode", text: "No mode is on.", stop: null, due: NaN });

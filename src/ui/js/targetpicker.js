@@ -111,7 +111,7 @@ export async function chooseCategory(btn, onPick, notify = () => {}) {
     colorOf = mod.colorOf;
     cats = await mod.loadCategories();
   } catch (err) { notify((err && err.message) || "The categories aren't available."); return; }
-  openMenu(btn, [{ heading: "Block a whole category" }, ...cats.map((c) => ({ label: c.name, swatch: colorOf(c), onClick: () => onPick(c) }))]);
+  openMenu(btn, [{ heading: "Block a whole category" }, ...cats.map((c) => ({ label: c.name, swatch: colorOf(c), title: c.about || "", onClick: () => onPick(c) }))]);
 }
 
 // ---------------------------------------------------------------- the picker

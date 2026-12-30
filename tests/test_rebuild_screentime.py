@@ -160,7 +160,7 @@ def test_categories_split_equals_the_old_one(fresh, rng):
     assert {k: v for k, v in got.items() if v} == {k: v for k, v in split.items() if v}
     assert sum(got.values()) == active
     assert donut["center"] == (stats.hm(active).replace(" h ", "h").replace(" m", "") if active else "0")
-    assert [p["key"] for p in donut["parts"]][:4] == ["productive", "neutral", "games", "distracting"]
+    assert [p["key"] for p in donut["parts"]][:6] == ["productive", "neutral", "games", "video", "social", "distracting"]
 
 
 def test_the_timeline_is_for_today_and_yesterday_only(fresh):
@@ -176,7 +176,8 @@ def test_the_timeline_is_for_today_and_yesterday_only(fresh):
         else:                                         # (a very broken-up day: the longest ones, in order)
             assert len(got) == st.MAX_SEGMENTS and got == sorted(got) and set(got) <= set(want)
         assert d["start_hour"] == min(6, int(rows[0]["minute"][11:13]))
-        assert {"idle", "productive"} <= set(d["names"]) and d["legend"][-1]["name"] == "Unclassified"
+        assert {"idle", "productive"} <= set(d["names"]) and d["legend"][-1]["name"] == "No activity"
+        assert d["legend"][-1]["about"] and all(e["about"] for e in d["legend"])
         assert d["names"]["unassigned"] == "Not assigned"
         assert any(c["key"] == "unassigned" and c["name"] == "Not assigned" for c in d["legend"])
     assert get(fresh.api, "overview", "7 days")["timeline"] is None

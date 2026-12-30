@@ -166,7 +166,7 @@ def test_week_and_three_day_views_have_no_cards(env):
 
 def test_the_legend_lists_the_categories(env):
     names = [c["name"] for c in get(env)["categories"]]
-    assert names[:4] == ["Productive", "Neutral", "Games", "Distracting"]
+    assert names[:6] == ["Productive", "Neutral", "Games", "Video", "Social", "Distracting"]
 
 
 # ---------------------------------------------------------------- speed

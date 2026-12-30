@@ -1,12 +1,12 @@
 // Categories: the list (cached), the editor dialog, the "New category" prompt, and the two guarded changes the right-click
 // menu makes (put an app / site in a category, make a category and put it there). Python decides and checks everything
 // (webapi/categories.py): adding, deleting and moving something to a category go through the Anti-Bypass challenge while
-// it is locked (`guarded`), except a safe first sort from Not assigned when enabled; recolouring is free.
+// it is locked (`guarded`), except a safe first sort from Not assigned when enabled. Recoloring is free.
 //
-//   loadCategories()          [{key, name, color, color_light, builtin}] (asked once, kept until something changes)
-//   colorOf(cat)              the colour for the current theme
-//   openCategoryEditor({onClose})   rows swatch + name; built-ins recolour only; own ones Delete; + New category; Done
-//   promptNewCategory()       a name and a colour -> {name, color} or null
+//   loadCategories()          [{key, name, color, color_light, builtin, about, within?}] (cached until a change)
+//   colorOf(cat)              the color for the current theme
+//   openCategoryEditor({onClose})   rows with swatch, name and meaning (+ "part of Distracting"), Delete for your own, New category, Done
+//   promptNewCategory()       a name and a color -> {name, color} or null
 //   assignCategory(kind, name, key) / assignNewCategory(kind, name, {name, color})   -> the reply, or CANCELLED
 // A change anywhere fires the window event "ld:categories-changed" (pages showing categories reload on it).
 import { ld } from "./bridge.js";
@@ -167,9 +167,10 @@ export function openCategoryEditor({ onClose } = {}) {
   const reopen = () => { if (!closed && !isOpen(EDITOR)) openCategoryEditor({ onClose }); };
 
   function rowHtml(c) {
+    const within = c.within ? (cats.find((x) => x.key === c.within) || { name: c.within }).name : "";   // (Video, Social: part of Distracting)
     return `<div class="cat-row" role="listitem" data-key="${esc(c.key)}">` +
       `<button type="button" class="cat-sw" style="background:${esc(colorOf(c))}" aria-label="Color of ${esc(c.name)}" aria-expanded="false"></button>` +
-      `<span class="cat-name">${esc(c.name)}</span><span class="cat-act">${c.builtin ? '<span class="chip chip-soft chip-xs">Built-in</span>' : ""}</span>` +
+      `<span class="cat-txt"><span class="cat-name">${esc(c.name)}</span>${c.about ? `<span class="cat-about">${esc(c.about)}</span>` : ""}</span><span class="cat-act">${within ? `<span class="small muted">part of ${esc(within)}</span> ` : ""}${c.builtin ? '<span class="chip chip-soft chip-xs">Built-in</span>' : ""}</span>` +
       `<div class="cat-pick" hidden>${pickerHtml(colorOf(c))}</div></div>`;
   }
 

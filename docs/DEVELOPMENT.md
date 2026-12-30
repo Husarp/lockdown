@@ -39,8 +39,9 @@ The page for users is the [README](../README.md).
   use one; never for permanently-blocked items).
 
 - **Dashboard** (home page) and **Screen Time** (Overview / Apps / Websites / Switches, Today to 30 days) with
-  categories (productive / neutral / distracting + your own, with your colours - click a category to change it). Your Steam games and purely-for-fun sites / apps (game
-  launchers, streaming, short video) start as Distracting.
+  categories (productive / neutral / games / video / social / distracting + your own, with your colors and a
+  chip for changes). Video and Social count as Distracting for blocking. Your Steam games start as Games, game
+  launchers as Distracting, and streaming and social sites as Video and Social if no block changes.
   Hover a chart for details. Themes: Dark, AMOLED, Light, Match Windows + any accent colour (Settings > Appearance).
 - **Protection lists** (Blocking > Protection): always-on community lists of scam, phishing, malware and adult sites
   (gambling and news optional; ~4.3M sites from HaGeZi, Block List Project, Phishing Army, URLhaus, News Blocklist),

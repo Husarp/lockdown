@@ -18,9 +18,10 @@ function host(m) {
 }
 
 /**
- * Items: {label, icon, onClick, danger, disabled, checked, sub, end, aria, swatch: "#rrggbb"}, {sep: true}, {heading: "Text"}.
+ * Items: {label, icon, onClick, danger, disabled, checked, sub, end, aria, title, swatch: "#rrggbb"}, {sep: true}, {heading: "Text"}.
  * `sub` puts a chevron at the end: the item opens another list in the same menu. `end` is a word at the end of the row
- * (the top bar's mode menu: Start / Stop). `aria` is the item's name for screen readers.
+ * (the top bar's mode menu: Start / Stop). `aria` is the item's name for screen readers, and
+ * `title` is the row's tooltip (a category's meaning).
  * `anchor` is an element (menu opens under it), a MouseEvent / {x, y} (menu opens at the pointer).
  */
 export function openMenu(anchor, items, { onClose } = {}) {
@@ -30,7 +31,7 @@ export function openMenu(anchor, items, { onClose } = {}) {
   m.innerHTML = items.map((it, i) => {
     if (it.sep) return '<div class="sep" role="separator"></div>';
     if (it.heading) return `<div class="lbl">${esc(it.heading)}</div>`;
-    return `<button type="button" role="menuitem" data-i="${i}" class="${it.danger ? "danger" : ""}" ${it.disabled ? "disabled" : ""}${it.aria ? ` aria-label="${esc(it.aria)}"` : ""}>` +
+    return `<button type="button" role="menuitem" data-i="${i}" class="${it.danger ? "danger" : ""}" ${it.disabled ? "disabled" : ""}${it.aria ? ` aria-label="${esc(it.aria)}"` : ""}${it.title ? ` title="${esc(it.title)}"` : ""}>` +
       `${it.icon ? ic(it.icon) : it.swatch ? `<i class="mn-sw" style="background:${esc(it.swatch)}"></i>` : ""}<span>${esc(it.label)}</span>${it.checked ? `<span class="mk">${ic("check")}</span>` : it.sub ? `<span class="mk sub">${ic("chev-r")}</span>` : it.end ? `<span class="mk end">${esc(it.end)}</span>` : ""}</button>`;
   }).join("");
   const inDialog = host(m);

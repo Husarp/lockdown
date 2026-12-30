@@ -50,6 +50,7 @@ An emergency unlock is there for when you really need it.
 - **Batch actions:** disable, enable, move to a group or remove several items together
 - **Reminders:** bedtime, breaks and your own
 - **Screen time:** by app, site and category, with a calendar and export
+- **Categories:** productive, neutral, games, video, social, distracting and custom, with Video and Social included in Distracting blocks
 - **Network log:** which app connected where
 - **On Android:** blocking, time limits, modes, reminders, screen time and widgets
 

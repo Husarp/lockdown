@@ -400,16 +400,6 @@ def _card_stats(d: _Day) -> dict:
     return {"screen": _screen_stat(d), "blocked": _blocked_stat(d), "switches": _switch_stat(d), "saved": _saved_stat(d)}
 
 
-def _css_color(cat: dict) -> str:
-    """A built-in category keeps the theme's own colour until the owner picks one; their own colours are as chosen."""
-    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)", "games": "var(--cat-games)",
-           "unassigned": "var(--cat-unassigned)"}
-    defaults = {c[0]: c[2] for c in categories.BUILTIN}
-    if cat["key"] in own and cat["color"] in defaults[cat["key"]] and cat["color_light"] in defaults[cat["key"]]:
-        return own[cat["key"]]
-    return cat["color"]
-
-
 def _card_today(d: _Day) -> dict:
     db = d.db
     saved, cats = db.categories(), categories.load(db)
@@ -427,11 +417,12 @@ def _card_today(d: _Day) -> dict:
         segments = sorted(sorted(segments, key=lambda g: -g[1])[:MAX_TIMELINE_SEGMENTS])
     start_hour = min(6, int(d.rows[0]["minute"][11:13])) if d.rows else 6
     used = {kind for _, _, kind in segments}
-    colors = {c["key"]: _css_color(c) for c in cats}
-    legend = [{"key": c["key"], "name": c["name"], "color": colors[c["key"]]} for c in cats
-              if c["key"] in used or c["builtin"]] + [{"key": "idle", "name": "Unclassified", "color": "var(--cat-idle)"}]
+    colors = {c["key"]: categories.css_color(c) for c in cats}
+    legend = [{"key": c["key"], "name": c["name"], "color": colors[c["key"]], "about": c["about"]} for c in cats
+              if c["key"] in used or c["builtin"]] + [dict(categories.IDLE)]
     return {"segments": [{"start": s, "len": n, "kind": k} for s, n, k in segments], "start_hour": start_hour,
-            "colors": colors, "names": {**{c["key"]: c["name"] for c in cats}, "idle": "Unclassified"}, "legend": legend}
+            "colors": colors, "names": {**{c["key"]: c["name"] for c in cats}, "idle": categories.IDLE["name"]},
+            "legend": legend}
 
 
 def _limit_row(e: dict, now, usage, looks: dict | None = None) -> dict:

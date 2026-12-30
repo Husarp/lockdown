@@ -202,7 +202,7 @@ def test_neutral_migration_is_once_and_preserves_shipped_defaults(tmp_path):
     db = Database(tmp_path / "old.db")
     assert db.categories() == {k: "unassigned" if v == "neutral" else v for k, v in before.items()}
     assert db.categories()[("app", "cs2.exe")] == "games"
-    assert db.categories()[("site", "tiktok.com")] == "distracting"
+    assert db.categories()[("site", "tiktok.com")] == "social"                  # (a short-video site: Social, a kind of Distracting)
     db.set_category("app", "new.exe", "neutral")
     db.close()
     db = Database(tmp_path / "old.db")
@@ -225,9 +225,19 @@ def test_methods_are_classified():
 
 def test_the_list_starts_with_the_built_ins(api):
     rows = data(api.categories_list())
-    assert [r["key"] for r in rows] == ["productive", "neutral", "games", "distracting", "unassigned"]
+    assert [r["key"] for r in rows] == ["productive", "neutral", "games", "video", "social", "distracting", "unassigned"]
     assert all(r["builtin"] for r in rows)
     assert rows[0]["color"] == "#47B777" and rows[0]["color_light"] == "#0D8124"      # dark / light variants
+
+
+def test_every_built_in_says_what_it_is_for_and_your_own_say_nothing(ctx, api):
+    rows = data(api.categories_list())
+    assert all(r["about"] and r["about"].endswith(".") and len(r["about"]) <= 80 for r in rows)
+    assert "Distracting" in next(r["about"] for r in rows if r["key"] == "video")       # (shown for a kind of Distracting)
+    assert data(api.category_add("Reading", "#2F9FD8"))
+    own = next(r for r in data(api.categories_list()) if r["name"] == "Reading")
+    assert own["about"] == ""
+    assert page.IDLE["name"] == "No activity" and page.IDLE["about"]
 
 
 # ---------------------------------------------------------------- free: status "free" writes at once
@@ -316,7 +326,7 @@ def test_a_built_in_category_cannot_be_removed(ctx, api):
     for key in ("productive", "neutral", "games", "distracting", "unassigned"):
         reply = api.category_remove(key)
         assert not reply["ok"] and "built-in" in reply["error"]
-    assert keys(ctx)[:4] == ["productive", "neutral", "games", "distracting"]
+    assert keys(ctx)[:6] == ["productive", "neutral", "games", "video", "social", "distracting"]
 
 
 def test_unknown_things_are_refused(api):

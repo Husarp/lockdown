@@ -122,9 +122,20 @@ def stop(db, now: datetime, force: bool = False):
 
 # ---------- what it blocks ----------
 
+# Video and Social are kinds of Distracting. A mode, blocker or limit on Distracting also applies to both, and moving
+# a site from Distracting to Video or Social loosens nothing.
+DISTRACTING_KINDS = ("video", "social")
+
+
 def category_keys(cats: set[str]) -> set[str]:
-    """Legacy Neutral rules still cover entries migrated to Not assigned."""
-    return cats | {"unassigned"} if "neutral" in cats else cats
+    """The categories `cats` covers: Distracting covers its kinds (Video, Social), and legacy Neutral rules still cover
+    entries migrated to Not assigned."""
+    out = set(cats)
+    if "distracting" in out:
+        out.update(DISTRACTING_KINDS)
+    if "neutral" in out:
+        out.add("unassigned")
+    return out
 
 
 def item_category(item: dict, categories: dict[tuple[str, str], str]) -> str:
@@ -134,16 +145,15 @@ def item_category(item: dict, categories: dict[tuple[str, str], str]) -> str:
     if item["item_type"] == "app":
         # (a target typed as a full path is still that exe)
         return categories.get(("app", exe_name(item["target"])), "distracting")
-    # Only what you chose for one of the item's own hostnames counts, and Distracting wins: putting
-    # music.youtube.com under Neutral used to make the whole YouTube item Neutral - the first match won - so
-    # Work / Study / Focus stopped blocking YouTube (0.84.1). The main hostname is Distracting unless you chose
-    # otherwise; the others it carries (googlevideo.com ...) only count where you chose something for them.
+    # A kind of Distracting (Video, Social) has the same priority.
     hosts = item["target"].lower().split()
     if not hosts:
         return "distracting"
     chosen = [categories.get(("site", hosts[0]), "distracting")]
     chosen += [c for h in hosts[1:] if (c := categories.get(("site", h)))]
-    return "distracting" if "distracting" in chosen else chosen[0]
+    if "distracting" in chosen:
+        return "distracting"
+    return next((c for c in chosen if c in DISTRACTING_KINDS), chosen[0])
 
 
 def mode_way(item: dict) -> dict:
@@ -221,6 +231,30 @@ def category_members(cats: set[str], items: list[dict], categories: dict[tuple[s
             for member in site_categories.members(key, block_type):
                 add(member)
     return out
+
+
+def protected_categories(items: list[dict], mode_list: list[dict]) -> set[str]:
+    """Every category something blocks: a category on the blocklist, a mode's categories and its extra category
+    targets."""
+    out = {i["target"] for i in items if i["item_type"] == "category"}
+    for mode in mode_list:
+        out.update(mode.get("categories", []))
+        for extra in mode.get("extra", []):
+            if extra["kind"] == "category":
+                out.update(extra["targets"])
+    return out
+
+
+def keeps_protection(items: list[dict], mode_list: list[dict], before: dict[tuple[str, str], str],
+                     after: dict[tuple[str, str], str]) -> bool:
+    """Does every category something blocks still hold all it held when the categories change from `before` to
+    `after` ({(kind, name): category})? Checked over every saved mode and rule, schedules and category limits included."""
+    for cat in protected_categories(items, mode_list):
+        old = {(i["item_type"], i["target"]) for i in category_members({cat}, items, before)}
+        new = {(i["item_type"], i["target"]) for i in category_members({cat}, items, after)}
+        if not old <= new:
+            return False
+    return True
 
 
 def describe(mode: dict, category_names: dict[str, str]) -> str:
