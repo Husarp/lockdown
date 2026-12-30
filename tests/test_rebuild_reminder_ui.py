@@ -176,8 +176,9 @@ def test_a_tall_stack_is_cut_to_the_work_area():
     assert y >= 12 and y + h == 600 - 12
 
 
-def test_the_host_places_without_taking_the_focus_off_windows():
+def test_the_host_places_without_taking_the_focus_off_windows(monkeypatch):
     """Off Windows the host falls back to pywebview's own calls (on Windows it uses SWP_NOACTIVATE: not provable here)."""
+    monkeypatch.setattr(corner_mod, "sys", SimpleNamespace(platform="linux"))   # (off Windows on any PC: corner.py reads only sys.platform)
     calls = []
     window = SimpleNamespace(show=lambda: calls.append("show"), hide=lambda: calls.append("hide"),
                              move=lambda x, y: calls.append(("move", x, y)),

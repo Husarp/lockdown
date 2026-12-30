@@ -152,7 +152,7 @@ def extractable(name: str) -> bool:
 
 
 def system_exe_path(name: str) -> str | None:
-    """%SystemRoot%\<exe> or %SystemRoot%\System32\<exe> if such a file exists (Windows only; `name` is a cleaned
+    r"""%SystemRoot%\<exe> or %SystemRoot%\System32\<exe> if such a file exists (Windows only, `name` is a cleaned
     ".exe" name, so it has no folder in it)."""
     root = _system_root()
     if root is None or not name.endswith(".exe"):

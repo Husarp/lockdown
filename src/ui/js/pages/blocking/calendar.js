@@ -114,7 +114,7 @@ const STYLE = `<style>
 :root[data-theme="light"] .cal-row { --k: var(--c-light); }
 .cal-row { --k: var(--c-dark); }
 .cal-foot .grow { flex: 1; }
-.cal-nowkey { display: inline-block; width: 3px; height: 12px; background: var(--brand); margin-right: var(--sp-1); }
+.cal-foot .cal-nowkey { display: inline-block; width: 3px; height: 12px; border-radius: 0; background: var(--brand); margin-right: var(--sp-1); }   /* (.cal-foot: outranks the 10px square of app.css ".legend i") */
 .cal-e-key { color: var(--k-emerg); }
 .cal-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); flex: none; }
 .cal-cardbox { padding: var(--sp-3) var(--sp-4); border-left: 3px solid var(--k); display: grid; gap: var(--sp-1); }

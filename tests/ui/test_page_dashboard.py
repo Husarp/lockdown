@@ -272,7 +272,6 @@ def test_the_emergency_card_has_a_button_that_opens_the_dialog_and_reloads_after
     use.click()
     page.wait_for_selector("#dlg[open] .em-kind", timeout=5000)
     assert page.inner_text("#dlg h2") == "Emergency unlock"
-    page.locator('.em-list .vl-row:not([hidden]):has(.name:text-is("Twitch")) input').first.check()
     button = page.locator("#dlg .dlg-f .btn-primary")
     button.click()
     button.click()

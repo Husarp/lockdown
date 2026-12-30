@@ -106,7 +106,8 @@ def test_the_tab_shows_every_card_and_the_lists(harness, shell, page):
     keys = page.eval_on_selector_all(".pl-row", "els => els.map(e => e.dataset.key)")
     assert keys == list(protection.LISTS)
     on = {k: switch_of(page, k).is_checked() for k in keys}
-    assert on == {"scam": True, "phishing": True, "malware": True, "adult": True, "gambling": False, "anime": False}
+    assert on == {"scam": True, "phishing": True, "malware": True, "adult": True, "gambling": False, "anime": False,
+                  "news": False}
     assert status_of(page, "scam") == "waiting for the service" and count_of(page, "scam") == "–"
     assert status_of(page, "gambling") == "off" and count_of(page, "gambling") == ""
     assert "fake shops" in row(page, "scam").locator(".pl-main span").inner_text()
