@@ -108,8 +108,8 @@ def test_global_off_disables_dns_safe_targets_and_restores_them(tmp_path, monkey
             raise Finished
 
     monkeypatch.setattr(service.dnsfilter, "Server", server)
-    monkeypatch.setattr(service.dnsfilter, "point_to_filter", lambda *args: ["127.0.0.2"])
-    monkeypatch.setattr(service.dnsfilter, "restore", lambda *args: None)
+    monkeypatch.setattr(service.dns_adapters, "point_to_filter", lambda *args, **kwargs: ["127.0.0.2"])
+    monkeypatch.setattr(service.dns_adapters, "restore", lambda *args: None)
     monkeypatch.setattr(service.hosts, "flush_dns", lambda: None)
     monkeypatch.setattr(service.time, "sleep", sleep)
     try:

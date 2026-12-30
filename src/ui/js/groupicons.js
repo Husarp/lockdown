@@ -2,7 +2,7 @@
 //   SECTIONS / KEYS     the pickable icons: [key, sprite symbol, label] in the picker's sections - the SAME keys as
 //                       src/group_look.py (Python checks what the page sends against its list; a test keeps them equal)
 //   HUES                the pickable colours (CSS tokens --hue-<name> / classes .hue-<name> in css/tokens.css)
-//   chipHtml / paint    a group's coloured icon chip (the `.kic` look of the kind icons, tinted by the group's hue)
+//   chipHtml / paint    a group's icon chip (a neutral .kic tile), dotHtml / setHue the color, shown only as the dot by the name
 //   autoIcon            the icon a NAME suggests (a copy of group_look.auto_icon for the editor's live preview only -
 //                       Python decides what is shown after Save)
 //   openLookPicker      the dialog behind the editor's icon button
@@ -122,8 +122,10 @@ export function autoIcon(name) {
   return row ? row[0] : "folder";
 }
 
-/** A group's coloured icon chip. `look`: {icon, color} as Python sends them (picked or automatic). */
-export const chipHtml = (look, cls = "") => `<span class="kic hue-${hueOf(look.color)} ${cls}">${ic(symbolOf(look.icon))}</span>`;
+/** A group's icon tile. setHue sets the group's color. `look`: {icon, color} from Python (picked or automatic). */
+export const chipHtml = (look, cls = "") => `<span class="kic${cls ? " " + cls : ""}">${ic(symbolOf(look.icon))}</span>`;
+/** The dot of a group's color (css/status.css .dot), placed by the group's name. */
+export const dotHtml = (look, cls = "") => `<i class="dot hue-${hueOf(look.color)}${cls ? " " + cls : ""}"></i>`;
 
 /** Give `node` the class of this colour (and none of another hue) - only what changed. `color` null: no hue at all. */
 export function setHue(node, color) {
@@ -132,9 +134,9 @@ export function setHue(node, color) {
   if (hue && !node.classList.contains(hue)) node.classList.add(hue);
 }
 
-/** Repaint a chip made by chipHtml (or any element holding the group's one `<use>`) for a new look - only what changed. */
+/** Repaint the icon of a chip from chipHtml (or any element with the group's `<use>`). The dot has the color
+ *  (setHue). */
 export function paint(node, look) {
-  setHue(node, look.color);
   const use = node.querySelector("use");
   const href = `#i-${symbolOf(look.icon)}`;
   if (use && use.getAttribute("href") !== href) use.setAttribute("href", href);
@@ -147,10 +149,11 @@ const PICK_STYLE = `.gl-pick { display: grid; gap: var(--sp-4); }
 .gl-prev .kic { width: calc(44px * var(--s)); height: calc(44px * var(--s)); border-radius: var(--r-lg); }
 .gl-prev .kic .ic { width: calc(24px * var(--s)); height: calc(24px * var(--s)); }
 .gl-prev p { margin: 0; display: grid; }
+.gl-sub { display: flex; align-items: center; gap: var(--sp-2); }
 .gl-line { display: flex; align-items: center; gap: var(--sp-3); }
 .gl-cap { margin: 0; flex: none; width: calc(48px * var(--s)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-2); }
 .gl-hues { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-.gl-hue { width: calc(28px * var(--s)); height: calc(28px * var(--s)); border-radius: 50%; padding: 0; border: 0; background: var(--k); cursor: pointer; }
+.gl-hue { width: calc(28px * var(--s)); height: calc(28px * var(--s)); border-radius: 50%; padding: 0; border: 0; background: var(--k-dot); cursor: pointer; }
 .gl-hue[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
 .gl-sec { margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-3); }
 .gl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(38px * var(--s)), 1fr)); gap: var(--sp-1); }
@@ -158,10 +161,10 @@ const PICK_STYLE = `.gl-pick { display: grid; gap: var(--sp-4); }
   background: var(--surface); color: var(--text-2); cursor: pointer; }
 .gl-ic:hover { background: var(--surface-2); }
 .gl-ic .ic { width: calc(20px * var(--s)); height: calc(20px * var(--s)); }
-.gl-ic[aria-checked="true"] { border-color: var(--k); color: var(--k); background: var(--k-soft); box-shadow: inset 0 0 0 1px var(--k); }
+.gl-ic[aria-checked="true"] { border-color: transparent; color: var(--on-brand); background: var(--brand); }
 .gl-auto { height: var(--control-h-sm); padding: 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface);
   color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.gl-auto[aria-checked="true"] { border-color: var(--brand); color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.gl-auto[aria-checked="true"] { border-color: transparent; color: var(--on-brand); background: var(--brand); }
 .gl-pick button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }`;
 
 /** Arrow keys walk a group of radio buttons (the one picked is the tab stop); the walk picks, like any radio group. */
@@ -203,10 +206,10 @@ export function openLookPicker({ look, name, autoColor, onChange }) {
   const shown = () => ({ icon: cur.icon || autoIcon(name()), color: cur.color || autoColor });
   const body = document.createElement("div");
   body.className = "gl-pick";
-  body.innerHTML = `<div class="gl-prev"><span data-n="chip"></span><p><b data-n="title"></b><span class="small muted" data-n="sub"></span></p></div>
-    <div class="gl-line"><p class="gl-cap" id="gl-cap-c">Colour</p><div class="gl-hues" role="radiogroup" aria-labelledby="gl-cap-c" data-n="hues">
+  body.innerHTML = `<div class="gl-prev"><span data-n="chip"></span><p><b data-n="title"></b><span class="small muted gl-sub"><i class="dot" data-n="dot"></i><span data-n="sub"></span></span></p></div>
+    <div class="gl-line"><p class="gl-cap" id="gl-cap-c">Color</p><div class="gl-hues" role="radiogroup" aria-labelledby="gl-cap-c" data-n="hues">
       ${HUES.map(([c, label]) => `<button class="gl-hue hue-${c}" type="button" role="radio" data-hue="${c}" aria-label="${esc(label)}" title="${esc(label)}"></button>`).join("")}
-      <button class="gl-auto" type="button" role="radio" data-hue="" title="Lockdown chooses a colour for the group">Automatic</button></div></div>
+      <button class="gl-auto" type="button" role="radio" data-hue="" title="Lockdown chooses a color for the group">Automatic</button></div></div>
     <div role="radiogroup" aria-labelledby="gl-cap-i" data-n="icons">
       <div class="gl-line"><p class="gl-cap" id="gl-cap-i">Icon</p><button class="gl-auto" type="button" role="radio" data-key="" title="Lockdown picks the icon from the group's name">Automatic</button></div>
       ${SECTIONS.map(([title, list]) => `<p class="gl-sec">${esc(title)}</p><div class="gl-grid">${list.map(([key, sprite, label]) =>
@@ -218,7 +221,7 @@ export function openLookPicker({ look, name, autoColor, onChange }) {
   const refresh = () => {
     const now = shown();
     paint(chip, now);
-    setHue(body, now.color);                                       // (the picked icon's tint follows the colour)
+    setHue(n("dot"), now.color);
     n("title").textContent = `${iconLabel(now.icon)}${cur.icon ? "" : " · from the name"}`;
     n("sub").textContent = `${hueLabel(now.color)}${cur.color ? "" : " · automatic"}`;
     hues.querySelectorAll("[data-hue]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.hue === (cur.color || ""))));
@@ -234,7 +237,7 @@ export function openLookPicker({ look, name, autoColor, onChange }) {
   roving(hues);
   roving(icons);
   refresh();
-  const handle = openDialog({ key: "group-look", title: "Icon and colour", body, wide: true, buttons: [{ label: "Done", kind: "primary" }] });
+  const handle = openDialog({ key: "group-look", title: "Icon and color", body, wide: true, buttons: [{ label: "Done", kind: "primary" }] });
   const picked = icons.querySelector('[aria-checked="true"]');
   if (handle && picked) picked.focus();
   return handle;

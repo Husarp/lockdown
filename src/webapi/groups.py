@@ -22,13 +22,15 @@ import block_method
 import group_look
 import rule_forms
 import search
+import search_limits
+import site_categories
 from blocker import hosts, site_block
 from blocker.apps import FLAGS as APP_FLAGS
 from blocker.apps import exe_name, is_hosted, make_block_type
 from gui.draft import RULE_FIELDS
 from rules import TIME_FMT, block_end, blocked_text, item_block
 
-from . import blocking, blocking_edit, categories, core, shared
+from . import blocking, blocking_edit, card_rows, categories, core, shared
 from . import sites as site_list
 from . import draft as drafts
 from .core import ApiError
@@ -39,11 +41,10 @@ MAX_DISPLAY = 80
 MAX_MEMBERS = 500
 MAX_PENDING = 100
 MAX_NAMES = 8                                   # member names on a list card, then "and N more" (the page adds it)
-MAX_FOUND = 30                                  # rows the member search gives back, per kind
-MAX_SITES = 8                                   # bundled popular sites the member search suggests
+MAX_ICONS = 6                                   # member icons on a list card, before the "+N" count
 NEW_WAYS = {"app": "close", "site": "dns"}      # a new group starts as an item does (close the app / can't load the site)
-APP_WORDS = (("close", "closed"), ("background", "background processes"), ("minimize", "minimised"),
-             ("grey", "greyed"), ("internet", "internet cut"))
+APP_WORDS = (("close", "closed"), ("background", "background processes"), ("minimize", "minimized"),
+             ("grey", "grayed"), ("internet", "internet cut"))
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -63,6 +64,14 @@ def _ways_text(group: dict) -> str:
              f"sites {site_block.text(site)}" if site else "sites as each is set"]
     text = " · ".join(parts)
     return text[:1].upper() + text[1:]
+
+
+def _ways_rows(group: dict) -> list[dict]:
+    """The card's block method lines, by kind of member: "Apps: closed, internet cut" and "Sites: can't load"."""
+    app, site = group.get("app_block"), group.get("site_block")
+    apps = ", ".join(w for f, w in APP_WORDS if f in block_method.flags("app", app)) if app else "set per app"
+    sites = site_block.text(site).replace(" + ", ", ") if site else "set per site"
+    return [{"kind": "app", "text": f"Apps: {apps}"}, {"kind": "site", "text": f"Sites: {sites}"}]
 
 
 def _clean_rule(rule: dict) -> dict:
@@ -87,6 +96,8 @@ def _ended(stamp: str, now) -> bool:
 def _sub(item: dict) -> str:
     """The grey line of a member: what it covers."""
     if item["item_type"] == "category":
+        if site_categories.is_list(item["target"]):
+            return f"category · {site_categories.count_text(item['target'])}"
         return "category · everything in it"
     return f"{item['item_type']} · " + " · ".join(item["target"].split())
 
@@ -107,36 +118,40 @@ def _member(group: dict, item: dict, now) -> dict:
 # ---------------------------------------------------------------- the list
 
 def _status(b, group: dict) -> dict:
-    """{k, text, until?}: Not applied / Disabled / k of n blocked now / Allowed now. A group whose own rules are
-    blocking now also says until when (the card shows it as "Blocked (until ...)" in the tooltip, once)."""
+    """{k, text, until?, title?, until_text?}: Not applied / Disabled / k of n blocked now / Allowed now. A group with
+    a blocking rule of its own also has the end time: until_text ("until Mon 00:00") for the card's state line and
+    title ("Blocked (until Mon 00:00)") for the tooltip."""
     d = b.d
     if d.is_group_unsaved(group["id"]):
         return {"k": "unsaved", "text": "Not applied (unsaved)"}
     if group.get("disabled"):
-        return {"k": "disabled", "text": "Disabled - nothing is enforced"}
+        return {"k": "disabled", "text": "Disabled (nothing is enforced)"}
     status = b.group_status(group)
     if status["k"] == "blocked":
         own = [blocking._group_rule(group, r) for r in group["rules"]]
         if item_block(own, b.now, b.usage):
             end = block_end(own, b.now, b.usage)
             status = {**status, "until": blocking._iso(end), "title": blocked_text(end, b.now)}
+            if end != datetime.max:                                   # (a permanent block has no end to name)
+                status["until_text"] = card_rows.until_text(end, b.now)
     return status
 
 
 def _card(b, group: dict) -> dict:
     d = b.d
-    names = sorted((d.items[i]["display_name"] for i in group["members"] if i in d.items), key=str.lower)
+    members = sorted((d.items[i] for i in group["members"] if i in d.items), key=lambda i: i["display_name"].lower())
     own = [blocking._group_rule(group, r) for r in group["rules"]]
-    return {"id": group["id"], "name": group["name"], "disabled": bool(group.get("disabled")), "count": len(names),
-            "names": names[:MAX_NAMES], "chips": blocking._chips(own, b.now, b.usage, own),
-            "ways": _ways_text(group), "status": _status(b, group), **group_look.look(group)}
+    return {"id": group["id"], "name": group["name"], "disabled": bool(group.get("disabled")), "count": len(members),
+            "names": [m["display_name"] for m in members[:MAX_NAMES]], "icons": [blocking._icon(m) for m in members[:MAX_ICONS]],
+            "chips": blocking._chips(own, b.now, b.usage, own), "rows": card_rows.rows(own, b.now, b.usage),
+            "ways": _ways_text(group), "ways_rows": _ways_rows(group), "status": _status(b, group), **group_look.look(group)}
 
 
 @core.read
 def groups_list(ctx):
-    """The Groups tab: {now, groups: [{id, name, disabled, count, names, chips, ways, status, icon, color, icon_picked,
+    """The Groups tab: {now, groups: [{id, name, disabled, count, names, chips, rows, ways, status, icon, color, icon_picked,
     color_picked}]}, by name. `names`: the first members (the card says "N members · a, b, c"); chips: [{t, k, r}] as
-    in the Overview; status: {k, text, until?, title?} with k unsaved / disabled / empty / allowed / pending / blocked;
+    in the Overview; rows: the card's rule lines (webapi/card_rows.py); ways_rows: its block method lines; status: {k, text, until?, title?} with k unsaved / disabled / empty / allowed / pending / blocked;
     icon / color: the picked icon key and hue, or else the automatic ones (the *_picked flags say which). The unsaved
     draft is shown, with "Not applied (unsaved)" on what is still waiting for Save."""
     db, now = ctx.db, ctx.now()
@@ -192,28 +207,36 @@ def _clip(text) -> str:
 
 @core.read
 def group_member_search(ctx, query=""):
-    """What typing in the Members box finds: {items, apps, site, sites, loading}.
+    """Matches for the text in the Members box: {items, categories, apps, site, sites, loading, more}.
       items  things already on your blocklist (the draft) that match, each {id, name, kind, type, icon, sub, targets, hosted, item_way}
               (best first);
       apps   installed apps / Steam games that match and are not on the list yet, each {name, exe, path, steam};
       sites  popular sites of the bundled list (webapi/sites.py, ranked like the Add tab's suggestions) that match and are not
               on the list yet, each {name, host, hosts, category} - `hosts` are all its host names;
       site   {host} when the text reads as a website address that is not on the list yet (and is not one of `sites`), else null.
+      categories  matching categories of the built-in site list that are not on the list yet, each
+              {kind: "category", key, name, count} (site_categories.matching).
+      more   {items, apps, sites}: the number of matches left out by the caps of Settings > Search (search_limits.py:
+              member_items caps items and apps, member_sites caps sites).
     Ticking an item adds it; ticking an app, a site or the typed site makes a new blocklist item when the group is saved."""
     query = _clip(query or "")
     if not query:
-        return {"items": [], "apps": [], "site": None, "sites": [], "loading": False}
+        return {"items": [], "categories": [], "apps": [], "site": None, "sites": [], "loading": False,
+                "more": {"items": 0, "apps": 0, "sites": 0}}
+    caps = search_limits.load(ctx.db)
     d = drafts.draft_of(ctx)
     with drafts.lock:
         d.refresh_if_clean()
         items = list(d.items.values())
         tokens = {t for i in items for t in i["target"].lower().split()}
-        found = search.rank(items, query, lambda i: f"{i['display_name']} {i['target']}",
-                            tie=lambda i: i["display_name"].lower())[:MAX_FOUND]
+        found, more_items = search_limits.cut(search.rank(items, query, lambda i: f"{i['display_name']} {i['target']}",
+                                                         tie=lambda i: i["display_name"].lower()), caps["member_items"])
         rows = [_row(i) for i in found]
-    listed = shared._catalog(ctx).search("all", query, limit=MAX_FOUND + len(tokens))
-    apps = [{"name": a["name"], "exe": a["exe"], "path": a["path"], "steam": a["steam"]}
-            for a in listed["apps"] if a["exe"] not in tokens][:MAX_FOUND]
+        taken = {i["target"].lower() for i in items if i["item_type"] == "category"}
+    cats = [c for c in site_categories.matching(query) if c["key"] not in taken]
+    listed = shared._catalog(ctx).search("all", query, limit=0)
+    apps, more_apps = search_limits.cut([{"name": a["name"], "exe": a["exe"], "path": a["path"], "steam": a["steam"]}
+                                         for a in listed["apps"] if a["exe"] not in tokens], caps["member_items"])
     bare = {t.removeprefix("www.") for t in tokens}
 
     def listed_site(row):                  # a bundled site none of whose host names is on the blocklist yet
@@ -237,13 +260,15 @@ def group_member_search(ctx, query=""):
                 one = listed_site({"host": host})
                 if one:
                     sites.append(one)
+    seen = {s["host"] for s in sites}
     for _score, _tier, _i, row in site_list.suggest(query):
-        if len(sites) >= MAX_SITES:
-            break
         one = listed_site(row)
-        if one and one["host"] not in {s["host"] for s in sites}:
+        if one and one["host"] not in seen:
+            seen.add(one["host"])
             sites.append(one)
-    return {"items": rows, "apps": apps, "site": typed, "sites": sites, "loading": bool(listed.get("loading"))}
+    sites, more_sites = search_limits.cut(sites, caps["member_sites"])
+    return {"items": rows, "categories": cats, "apps": apps, "site": typed, "sites": sites,
+            "loading": bool(listed.get("loading")), "more": {"items": more_items, "apps": more_apps, "sites": more_sites}}
 
 
 # ---------------------------------------------------------------- saving a group (the page is untrusted)
@@ -264,7 +289,7 @@ def _way(kind: str, value, who: str, own: bool = False, hosted: bool = False):
     if kind == "site":
         return block_method.merge("site", site_block.make_site_block_type(flags))
     if hosted and flags & {"internet", "background", "grey"}:
-        raise ApiError(f"{who}: a program file is closed or minimised only.")
+        raise ApiError(f"{who}: a program file is closed or minimized only.")
     if "close" in flags:
         flags -= {"minimize", "grey"}
     else:
@@ -272,7 +297,7 @@ def _way(kind: str, value, who: str, own: bool = False, hosted: bool = False):
         if "minimize" in flags:
             flags.discard("grey")
     if own and not flags:
-        raise ApiError(f"{who}: tick Close app, Minimize, Grey it or Block internet for its own way.")
+        raise ApiError(f"{who}: choose Close app, Minimize, Gray it or Block internet.")
     return make_block_type(flags) or None
 
 
@@ -313,7 +338,8 @@ def _overrides(value, name: str, now, errors: list, saved: dict | None = None):
 def _pending_target(ctx, entry) -> dict:
     """A new thing to put on the blocklist as a member, made the way the Add tab makes it (blocking_edit._new_target): a
     popular site brings its other host names and its friendly name, an app is closed - with its background processes when it
-    is a Steam game - and a category must be one of yours. {kind, targets, name, source, block_type, app_path}. Raises ApiError.
+    is a Steam game - and a category must be yours or from the built-in site list. {kind, targets, name, source,
+    block_type, app_path}. Raises ApiError.
     The page's `display` is kept when it is a real name; the site's own address (all the page can show) is not one."""
     if not isinstance(entry, dict):
         raise ApiError("Bad request: no such app or site.")
@@ -354,7 +380,7 @@ def _look(value) -> dict | None:
     if value is None:
         return None
     if not isinstance(value, dict) or set(value) - {"icon", "color"}:
-        raise ApiError("Bad request: the look must say an icon and a colour.")
+        raise ApiError("Bad request: the look needs an icon and a color.")
     out = {}
     for field, allowed in (("icon", group_look.KEYS), ("color", group_look.HUES)):
         if field in value:
@@ -408,8 +434,8 @@ def draft_set_group(ctx, group_id, name, rules, members, ways, pending_targets=N
         forms = [_keep_stored(f, end) for f in rules] if isinstance(rules, list) else rules
         group_rules, rule_errors = rule_forms.check_forms(forms, True, now, True)
         errors += rule_errors
-        app_way = _way("app", ways.get("app_block"), "How apps are blocked")
-        site_way = _way("site", ways.get("site_block"), "How sites are blocked")
+        app_way = _way("app", ways.get("app_block"), "Block method for apps")
+        site_way = _way("site", ways.get("site_block"), "Block method for sites")
         chosen, targets, member_ways = {}, [], {}          # item id -> overrides; new ones; item id / key -> own way
 
         def check_member(label, kind, hosted, entry_overrides, entry_way, item_id=None):
@@ -421,7 +447,7 @@ def draft_set_group(ctx, group_id, name, rules, members, ways, pending_targets=N
                 raise ApiError("Bad request: a member must be an object.")
             item = d.items.get(_id(entry.get("id"), "member"))
             if item is None:
-                raise ApiError("One of the members isn't on your list any more - close the editor and open it again.")
+                raise ApiError("1 of the members was removed from your list. Reopen the editor.")
             if item["id"] in chosen:
                 errors.append({"rule_type": None, "field": "members", "message": f"{item['display_name']} is in this group twice.",
                                "member": item["display_name"]})

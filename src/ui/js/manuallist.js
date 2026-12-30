@@ -56,7 +56,7 @@ const STYLE = `<style>
 .ml-row .label { flex: 1; min-width: 0; color: var(--text-2); font-size: var(--fs-sm); }
 .ml-row .label:empty { display: none; }
 .ml-row .x { margin-left: auto; color: var(--text-2); }
-.ml-err { color: var(--k-block); font-size: var(--fs-sm); margin: 0; }
+.ml-err { color: var(--text); font-size: var(--fs-sm); margin: 0; }
 .ml-err:empty { display: none; }
 .ml-line { display: flex; gap: var(--sp-2); }
 .ml-line .name { flex: 0 1 calc(150px * var(--s)); }

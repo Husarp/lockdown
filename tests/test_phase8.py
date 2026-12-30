@@ -60,14 +60,14 @@ def test_backup_diff(tmp_path):
     db.add_item("Reddit", ["reddit.com"], "site", "manual", [{"rule_type": "permanent"}])
     db.set_setting("ui.accent", "#2F6FEB")
     db.set_setting("antibypass", json.dumps({"phrase": True, "unlocked_until": "2026-09-20 10:00:00"}))
-    assert backup.diff(db, backup.export(db)) == ["No differences - it matches your current setup."]  # incl. unlock
+    assert backup.diff(db, backup.export(db)) == ["No differences to your current setup."]  # incl. unlock
     other = json.loads(json.dumps(backup.export(db)))
     other["items"] = other["items"] + [{"id": 9, "display_name": "TikTok", "target": "tiktok.com",
                                          "item_type": "site", "source": "manual", "rules": []}]
     other["settings"]["ui.accent"] = "#DB5126"
     lines = backup.diff(db, other)
     assert any("Blocked sites & apps: 1 now -> 2 after (+1, -0)" in l for l in lines)
-    assert "Accent colour will change" in lines
+    assert "Accent color will change" in lines
 
 
 def test_captcha_backup_round_trip_keeps_guard_and_bedtime_tier_lists(tmp_path):
@@ -100,7 +100,7 @@ def test_backup_diff_reads_an_older_anti_bypass_as_it_is_used(tmp_path):
     older = {"phrase": True, "custom_phrase": "my own words"}                 # from before "Use my own phrase"
     db.set_setting("antibypass", json.dumps({**older, "use_own": True, "complex": False}))
     data = {**backup.export(db), "settings": {**backup.export(db)["settings"], "antibypass": json.dumps(older)}}
-    assert backup.diff(db, data) == ["No differences - it matches your current setup."]
+    assert backup.diff(db, data) == ["No differences to your current setup."]
     db.set_setting("antibypass", json.dumps({**older, "use_own": False}))
     assert "Anti-Bypass challenge will change" in backup.diff(db, data)
 

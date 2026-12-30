@@ -213,7 +213,7 @@ def _changes_text(name, old, new, kind) -> list:
     if kind == "sleep" and old.get("guarded") and reminders.challenge_looser(old, new):
         out.append("Make the challenge before Dismiss on the bedtime screen easier")
     if kind == "sleep" and old.get("guarded") and old.get("grey") and not new.get("grey"):
-        out.append("Turn off the grey screen at bedtime")
+        out.append("Turn off the gray screen at bedtime")
     if kind == "sleep" and old.get("guarded") and old.get("block_behind") and not new.get("block_behind"):
         out.append("Let clicks through the bedtime screen")
     if _weaker(old, new, kind):
@@ -402,14 +402,14 @@ def reminder_save_sleep(ctx, cfg):
     old = _stored(db, reminders.SLEEP_KEY, reminders.DEFAULT_SLEEP)
     tiers_in = cfg.get("tiers") or []
     if not isinstance(tiers_in, list) or len(tiers_in) > MAX_TIERS or not all(isinstance(t, dict) for t in tiers_in):
-        raise ApiError("Steps need how often (5 min, 30s - at least 5s) and a time like 21:00.")
+        raise ApiError("Steps need an interval of at least 5s, like 30s or 5 min, and a time like 21:00.")
     tiers = []
     for t in tiers_in:
         try:
             every = reminders.parse_interval(str(t.get("every", "")))
             after = _clock(t.get("after"), error="")
         except (ValueError, ApiError):
-            raise ApiError("Steps need how often (5 min, 30s - at least 5s) and a time like 21:00.") from None
+            raise ApiError("Steps need an interval of at least 5s, like 30s or 5 min, and a time like 21:00.") from None
         step = {"from": after, "every_sec": every}
         if str(t.get("wait") or "").strip():           # (empty: the general wait before Dismiss applies)
             try:
@@ -432,7 +432,7 @@ def reminder_save_sleep(ctx, cfg):
            "before": before, "tiers": tiers, "warn_text": _text(cfg.get("warn_text"), "Heads-up says"),
            "text": _text(cfg.get("text"), "Bedtime says"), "guarded": _flag(cfg.get("guarded"), "Important"),
            "dismiss_wait": wait, "mode": mode,
-           "grey": _flag(cfg["grey"], "Grey screen during bedtime") if "grey" in cfg else bool(old.get("grey")),
+           "grey": _flag(cfg["grey"], "Gray screen during bedtime") if "grey" in cfg else bool(old.get("grey")),
            "block_behind": _flag(cfg["block_behind"], "Block clicks behind the bedtime screen") if "block_behind" in cfg
            else bool(old.get("block_behind")),
            **_challenge_fields(cfg, old)}
@@ -494,7 +494,7 @@ def break_allow_add(ctx, exe):
     if exe in apps:
         return {"saved": True}
     if len(apps) >= reminders.BREAK_ALLOW_MAX:
-        raise ApiError(f"At most {reminders.BREAK_ALLOW_MAX} apps - take one off first.")
+        raise ApiError(f"There can be at most {reminders.BREAK_ALLOW_MAX} apps. Take one off first.")
     return _request_reminder_change(ctx, [f"Let {reminders.break_allow_name(exe)} stay open during a strict break"],
                                      "break", old, {**old, "allow": [*apps, exe]})
 
@@ -530,7 +530,7 @@ def _custom_from_page(r: dict, editing: dict | None) -> dict:
         every = reminders.parse_interval(str(r.get("every", "")))
     except ValueError as e:
         if kind == "interval":
-            raise ApiError(f"How often: {e}") from None
+            raise ApiError(f"Interval: {e}") from None
         every = default["every_sec"]                      # (not used by this kind)
     error = "Write times like 09:00 (several: 09:00, 13:00)."
     times_in = r.get("times") or []
@@ -582,7 +582,7 @@ def reminder_save_custom(ctx, r):
     if rid:
         editing = next((_merged(x) for x in items if x["id"] == rid), None)
         if editing is None:
-            raise ApiError("That reminder was deleted - close this and start again.")
+            raise ApiError("That reminder was deleted. Close this and start again.")
     elif len(items) >= MAX_REMINDERS:
         raise ApiError("That's a lot of reminders already.")
     new = _custom_from_page(r, editing)
@@ -591,7 +591,7 @@ def reminder_save_custom(ctx, r):
         current = _customs(ctx.db)
         if editing:
             if not any(x["id"] == new["id"] for x in current):
-                raise ApiError("That reminder was deleted - close this and start again.")
+                raise ApiError("That reminder was deleted. Close this and start again.")
             current = [new if x["id"] == new["id"] else x for x in current]
         else:
             current.append(new)

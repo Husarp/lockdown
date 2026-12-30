@@ -121,7 +121,7 @@ def test_opens_fast_from_the_cached_catalog(ready, harness, capsys):
     assert ms <= 150
     assert title(page) == "Apps"
     assert "1 502 apps" in page.inner_text(".ab-count") or "1502 apps" in page.inner_text(".ab-count")
-    assert "first 60 shown" in page.inner_text(".ab-count")
+    assert "not shown" not in page.inner_text(".ab-count")             # (the App browser cap of Settings > Search is 0 by default: every app is listed)
     assert harness.rpc_count("apps_list") == 1
 
 
@@ -224,7 +224,7 @@ def test_a_whole_interpreter_is_asked_about_first(ready, monkeypatch):
     open_browser(page, "pick")
     page.click("[data-file]")
     page.wait_for_selector(".ab-warn:not([hidden])")
-    assert "blocks every one" in page.inner_text(".ab-warn") and page.evaluate("window.__ev") == []
+    assert "blocks all programs run by" in page.inner_text(".ab-warn") and page.evaluate("window.__ev") == []
     page.click(".ab-warn [data-no]")
     assert not page.is_visible(".ab-warn")
     page.click("[data-file]")
@@ -252,7 +252,7 @@ def test_right_click_on_a_protected_exe_shows_the_disabled_line(ready):
     search(page, "local security")
     right_click_row(page, "Local Security")
     texts = menu_texts(page)
-    assert "Part of Windows - can't be blocked" in texts
+    assert "Can't be blocked (part of Windows)" in texts
     assert not any(t.startswith("Block it") or t.startswith("Add to group") for t in texts)
     line = page.locator("#menu button", has_text="Part of Windows")
     assert line.is_disabled() and line.is_visible()
@@ -279,14 +279,16 @@ def test_the_menu_has_category_block_group_and_explorer(ready, harness):
     search(page, "zebra")
     right_click_row(page, "Zebra Zone")
     texts = menu_texts(page)
-    assert texts[:3] == ["Zebra Zone", "Category: Not assigned ›", "Block it…"] and "Add to group ›" in texts and "Show in Explorer" in texts
+    assert texts[:3] == ["Zebra Zone", "Category: Not assigned", "Block it…"] and "Add to group" in texts and "Show in Explorer" in texts
+    assert page.locator("#menu button", has_text="Add to group").locator(".mk.sub use").get_attribute("href") == "#i-chev-r"
     click_menu(page, "Category")                                                   # the list replaces the menu
     texts = menu_texts(page)
     assert texts[:6] == ["Category", "Productive", "Neutral", "Games", "Distracting", "Not assigned"]
     assert page.locator("#menu button", has_text="Not assigned").locator(".mk").count() == 1            # the tick
-    assert "New category…" in texts and "Edit categories…" in texts and "‹ Back" in texts
+    assert "New category…" in texts and "Edit categories…" in texts and "Back" in texts
+    assert page.locator("#menu button", has_text="Back").locator("use").get_attribute("href") == "#i-chev-l"
     click_menu(page, "Back")
-    assert menu_texts(page)[1] == "Category: Not assigned ›"
+    assert menu_texts(page)[1] == "Category: Not assigned"
 
 
 def test_no_groups_yet(ready, harness):

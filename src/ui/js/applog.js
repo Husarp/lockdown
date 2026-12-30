@@ -14,7 +14,7 @@ import { createVList } from "./vlist.js";
 
 export const CHIPS = [["all", "All"], ["changes", "Changes"], ["updates", "Updates"], ["problems", "Problems"], ["antibypass", "Anti-Bypass"], ["bypass", "Bypass used"]];
 /** The finer filters (one kind of event each), in the "Only…" menu next to the search box. */
-export const ONLY = [["", "Only…"], ["emergency", "Emergency unlocks"], ["pauses", "Pause my blocks"], ["switched", "Switched off / on"],
+export const ONLY = [["", "Only…"], ["emergency", "Emergency unlocks"], ["pauses", "Pause blocks"], ["switched", "Switched off / on"],
   ["tray_exit", "Quit from the tray"], ["challenges_passed", "Challenges passed"], ["challenges_failed", "Challenges failed"]];
 /** The period: days back (0 = the whole log, 1 = today). */
 export const PERIODS = [[0, "All time"], [1, "Today"], [7, "Last 7 days"], [30, "Last 30 days"]];
@@ -73,7 +73,6 @@ export const STYLE = `<style>
 .al-row .t { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .al-row .x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-row .s { color: var(--text-3); margin-right: var(--sp-2); }
-.al-row.bad .x { color: var(--k-block); }
 .al-row.guard .x { color: var(--k-protect); }
 .al-day { display: flex; align-items: flex-end; padding: 0 var(--sp-4) var(--sp-1); font-weight: 600; font-size: var(--fs-sm); color: var(--text-2); background: var(--surface-2); border-bottom: 1px solid var(--line); }
 .al-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-sm); color: var(--text-2); }
@@ -85,7 +84,7 @@ export const STYLE = `<style>
 /** The card's HTML (Settings puts it on the page). */
 export function appLogCard() {
   return `${STYLE}<section class="card" data-card="applog">
-    <header class="card-h"><h3>App log</h3><span class="muted small">Everything Lockdown did and everything that happened to it - never the sites or apps you use.</span></header>
+    <header class="card-h"><h3>App log</h3><span class="muted small">Actions, changes and errors of Lockdown. The sites and apps you use are never logged.</span></header>
     <div class="al-bar">
       ${seg("alchip", CHIPS, "all")}
       <span class="grow"></span>
@@ -246,7 +245,7 @@ async function copyLog() {
   try {
     const r = await ld.call("applog_text", chip, query, days);
     await copy(r.text);
-    toast("Copied the log - paste it where you want to share it.");
+    toast("Log copied to the clipboard.");
   } catch (err) {
     toast((err && err.message) || "That didn't work.");
   } finally {

@@ -34,7 +34,7 @@ export function secretLines(s) {
     password: s.password.set ? `Set${since(s.password.since)}.` : "Not set.",
     totp: s.totp.set ? `Set up${since(s.totp.since)}.` : "Not set up.",
     supervisor: s.supervisor && s.supervisor.set ? `Set up${since(s.supervisor.since)}. ${s.supervisor.period || 30}-second codes.${(s.supervisor.period || 30) === 30 ? " Re-pair for 40-second codes." : ""}` : "Not set up.",
-    recovery: s.recovery.exists ? `Made ${dayText(s.recovery.made, true) || "earlier"} - shown only then.` : "Off (none made).",
+    recovery: s.recovery.exists ? `Made ${dayText(s.recovery.made, true) || "earlier"} (shown only then).` : "Off (none made).",
   };
 }
 
@@ -42,14 +42,14 @@ export function secretLines(s) {
 export function missingText(s) {
   const kinds = (s.missing || []).map((k) => WHAT[k] || k);
   if (!kinds.length) return "";
-  return `Your list asks your ${kinds.join(" and ")}, but ${kinds.length > 1 ? "they aren't" : "it isn't"} set up on this PC (a restored backup never carries them) - the step is skipped until you set ${kinds.length > 1 ? "them" : "it"} up.`;
+  return `Steps in your list need setup on this PC: ${kinds.join(" and ")}. Restored backups never include these secrets. Steps without setup are skipped.`;
 }
 
 /** The two password boxes: "" when they can be sent, else what is wrong (Python checks again). */
 export function passwordProblem(a, b) {
   if (!a || !a.trim()) return "Type a password.";
   if (a.length < 4) return "At least 4 characters, please.";
-  if (a !== b) return "The two passwords are not the same.";
+  if (a !== b) return "The passwords don't match.";
   return "";
 }
 
@@ -62,7 +62,7 @@ const STYLE = `<style>
 .sx-warn[hidden] { display: none; }
 .sx-forgot { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-3); font-weight: var(--fw-semibold); }
 .sx-l { display: grid; gap: var(--sp-1); margin-top: var(--sp-3); font-weight: var(--fw-semibold); }
-.sx-err { min-height: 1.2em; margin: var(--sp-2) 0 0; color: var(--k-block); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.sx-err { min-height: 1.2em; margin: var(--sp-2) 0 0; color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .sx-qr { display: flex; justify-content: center; margin: var(--sp-3) 0; }
 .sx-qr svg { width: calc(200px * var(--s)); height: auto; border-radius: var(--r-md); background: #fff; }
 .sx-key { font-family: ui-monospace, Consolas, monospace; letter-spacing: .06em; word-break: break-all; }
@@ -80,7 +80,7 @@ export function secretsSection(k) {
     ${csecNote("Give a trusted person this separate authenticator secret. Their code passes all challenges and waits for one action. Setup, replacement and removal ask the challenge.")}
     ${field("Recovery code", '<span class="sx-state" data-k="sx-rec"></span>', btn("sx-rec-new", "Make a recovery code") + btn("sx-rec-x", "Remove", "hidden"))}
     <p class="sx-warn" data-k="sx-missing" role="status" hidden></p>
-    ${csecNote(`Add "Own password" or "Authenticator code" as a step above to ask for it. Strongest when someone else sets the password or keeps the authenticator on their phone. ${FORGOTTEN} A recovery code is optional (none by default): a one-time key - ${RECOVERY_DOES.charAt(0).toLowerCase() + RECOVERY_DOES.slice(1)} Making one asks the challenge; removing it is free.`)}`,
+    ${csecNote(`Add "Own password" or "Authenticator code" as a step above. The strongest setup is a password set by another person, or an authenticator on another person's phone. ${FORGOTTEN} A recovery code is an optional one-time key (none by default). ${RECOVERY_DOES} Making a code needs the challenge. Removing a code is free.`)}`,
   'data-k="sx"');
 }
 
@@ -193,12 +193,12 @@ async function totpDialog(apply, kind = "totp") {
     return;
   }
   let sending = false;
-  const qr = setup.qr ? `<div class="sx-qr" data-k="sx-qr">${setup.qr}</div>` : '<p class="small muted">(No QR code here - type the key below into the app.)</p>';
+  const qr = setup.qr ? `<div class="sx-qr" data-k="sx-qr">${setup.qr}</div>` : '<p class="small muted">(No QR code here. Type the key below into the app.)</p>';
   const h = openDialog({
     key: "sx-totp", title: kind === "supervisor" ? "Set up supervisor codes" : setup.replaces ? "Set up the authenticator again" : "Set up an authenticator", wide: true,
     body: `<p><b>1.</b> ${kind === "supervisor"
       ? "Share the pairing link with your trusted supervisor or have them scan the QR code. Use Codes I supervise in Lockdown on PC or phone, or an authenticator that honors the 40-second period. Authenticators fixed at 30 seconds work with existing 30-second pairings."
-      : "Scan this with an authenticator app (Google or Microsoft Authenticator, 2FAS, Aegis ...) on the phone that will keep it - yours, or a trusted person's, so you can't loosen without them."}</p>
+      : "Scan this with an authenticator app (Google or Microsoft Authenticator, 2FAS, Aegis ...) on your phone or a trusted person's phone. With a trusted person's phone, loosening a block needs that person."}</p>
       ${qr}
       <p class="small">Or type this key into the app: <span class="sx-key" data-k="sx-key">${esc(setup.key)}</span> <button class="btn btn-sm" type="button" data-k="sx-copy">${kind === "supervisor" ? "Copy pairing link" : "Copy"}</button>${kind === "supervisor" ? " (40-second period)" : ""}</p>
       <p class="small muted">The QR code and the key are shown only now.${setup.replaces ? " Saving replaces the old authenticator: that asks the challenge, and the old one stops working." : ""}</p>
@@ -275,7 +275,7 @@ async function newRecovery(had, apply) {
 async function removeRecovery(apply) {
   const yes = await confirmDialog({
     key: "sx-rxx", title: "Remove your recovery code?", ok: "Remove", danger: true,
-    text: "It stops working at once. Removing it is free; making a new one later asks the challenge.",
+    text: "The code is not valid after this. Making a new code needs the challenge.",
   });
   if (!yes) return;
   try {
@@ -289,7 +289,7 @@ async function removeRecovery(apply) {
 export function showRecoveryCode(code) {
   const h = openDialog({
     key: "sx-rec", title: "Your recovery code", dismissable: false,
-    body: `<p>Print it or write it down now and keep it somewhere safe - <b>it is shown only this once</b>.</p>
+    body: `<p>Print or write down the code now, and store the copy somewhere safe. <b>The code is shown only this once.</b></p>
       <p class="sx-code" data-k="sx-code-shown">${esc(code)}</p>
       <p class="small muted">${esc(RECOVERY_DOES)}</p>`,
     buttons: [{ label: "Print", onClick: () => { printCode(code); return false; } }, { label: "I've saved it", kind: "primary", value: true }],

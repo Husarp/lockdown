@@ -42,7 +42,7 @@ def test_turning_it_off_while_bedtime_is_important_needs_the_challenge(api, ctx,
     data(api.reminder_save_sleep({**SLEEP, "guarded": True, "grey": True}))
     out = data(api.reminder_save_sleep({**SLEEP, "guarded": True, "grey": False}))
     assert out["needs_challenge"] and out["ticket"]
-    assert "Turn off the grey screen at bedtime" in out["changes"]
+    assert "Turn off the gray screen at bedtime" in out["changes"]
     assert sleep(ctx)["grey"] is True                                          # nothing changed yet
     data(api.challenge_cancel(out["ticket"]))
     assert sleep(ctx)["grey"] is True
@@ -67,7 +67,7 @@ def test_the_change_is_in_the_app_log_wording(api, ctx):
     old = {**reminders.DEFAULT_SLEEP}
     new = {**old, "grey": True}
     lines = applog_changes.HANDLERS["reminders.sleep"](__import__("json").dumps(old), __import__("json").dumps(new))
-    assert any("grey screen" in str(line) for line in lines), lines
+    assert any("gray screen" in str(line) for line in lines), lines
 
 
 @pytest.mark.parametrize("bedtime,wake,clock,wanted", [

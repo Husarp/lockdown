@@ -1,0 +1,134 @@
+/* Lockdown status styles: badges (.chip), kind and group tiles (.kic), rule tags (.tag), dots (.dot, .unread-dot and
+   the dot before an error line), meters, banners, the supervisor request bar and notices.
+   A kind (.k-*) or a group hue (.hue-*) sets --k. Tiles have --k behind a white icon, dots and meters are drawn in
+   --k, and banners, notices and boxes of a kind have the --k-soft tint. The red kinds are neutral with a red glyph,
+   and text is always in the text colors. All icon backgrounds have the same soft single-hue light (--k-bg).
+   Defines: .k-* kind classes (--k, --k-dot, --k-on, --k-bg, --k-soft), .chip*, .old-badge, .tag, .tags, .kic, .dot,
+   .unread-dot, .meter, .hbar, .banner, .request-bar*, .notice and the error line dot. Loaded right after
+   components.css. */
+
+/* ---------- kinds and group hues, with the colors from css/tokens.css ---------- */
+.k-block { --k: var(--k-block); }
+.k-limit { --k: var(--k-limit); }
+.k-sched { --k: var(--k-sched); }
+.k-temp { --k: var(--k-temp); }
+.k-mode { --k: var(--k-mode); }
+.k-protect { --k: var(--k-protect); }
+.k-grey { --k: var(--k-grey); }
+.k-emerg, .btn-emerg { --k: var(--k-emerg); }
+.k-ok { --k: var(--ok); }
+.k-brand { --k: var(--brand); }
+/* (resolved on the element with the class: tiles, dots and bars inside have this kind's color) */
+:is(.k-block, .k-limit, .k-sched, .k-temp, .k-mode, .k-protect, .k-grey, .k-emerg, .k-ok, .k-brand, .btn-emerg,
+  .hue-red, .hue-orange, .hue-amber, .hue-green, .hue-teal, .hue-blue, .hue-indigo, .hue-violet, .hue-pink, .hue-slate) {
+  --k-dot: var(--k);
+  --k-on: var(--on-k);
+  --k-soft: color-mix(in oklab, var(--k) var(--tint), var(--surface));
+  --k-bg: radial-gradient(125% 115% at 28% 14%, color-mix(in oklch, var(--k) 90%, white), var(--k) 58%,
+    color-mix(in oklch, var(--k) 88%, black));
+}
+.k-brand { --k-on: var(--on-brand); --k-soft: var(--brand-soft); }   /* (js/theme.js: neutral on dark for a warm accent) */
+
+/* ---------- badges: neutral words, flat color fills for limits and modes, red marks for blocked and emergency states
+   ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: calc(22px * var(--s));
+  padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap;
+}
+.chip .ic { width: calc(13px * var(--s)); height: calc(13px * var(--s)); stroke-width: 2.2; }
+.chip-low { background: var(--k-limit); color: var(--on-k-limit); }
+.chip-mode { background: var(--k-mode); color: var(--on-k); }
+/* blocked and emergency are never a red badge: the icon is white on a small red circle, or a red dot is placed first */
+.chip-block { --mark: var(--alert); }
+.chip-emerg { --mark: var(--k-emerg); }
+.chip-block .ic, .chip-emerg .ic { box-sizing: content-box; padding: calc(2px * var(--s)); border-radius: 50%; background: var(--mark); color: var(--on-alert); }
+.chip-block:not(:has(.ic))::before, .chip-emerg:not(:has(.ic))::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mark); }
+.chip-ok, .chip-paused { background: transparent; color: var(--text-2); padding-left: 0; }
+/* allowed: the green dot before the words */
+.chip-ok::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+/* a neutral badge with the state's dot first: blocked where blocked is common on the screen (Blocking: the status column, group cards) */
+.chip-dot::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--k-dot, var(--text-3)); }
+/* a request that is 3 hours old or older (js/age.js oldBadge): a neutral badge with the red dot first */
+.old-badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-2); border-radius: var(--r-pill);
+  background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; }
+.old-badge::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--alert); }
+
+/* ---------- rule tags: the glyph in white on a small circle of its kind, the words in the secondary text color ---------- */
+.tag { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+.tag .ic { box-sizing: content-box; width: calc(11px * var(--s)); height: calc(11px * var(--s)); padding: calc(2px * var(--s));
+  border-radius: 50%; background: var(--k-bg, transparent); color: var(--k-on, var(--text-2)); }
+.tags { display: flex; gap: var(--sp-3); align-items: center; overflow: hidden; min-width: 0; }
+
+/* ---------- kind and group tiles: a white icon on the color, or a neutral tile without a kind ---------- */
+.kic { display: inline-grid; place-items: center; width: calc(28px * var(--s)); height: calc(28px * var(--s));
+  border-radius: var(--r-md); background: var(--k-bg, var(--surface-3)); color: var(--k-on, var(--text)); flex: none; }
+.kic .ic { width: var(--icon); height: var(--icon); }
+.card-h > .kic:not(button) { width: calc(30px * var(--s)); height: calc(30px * var(--s)); }
+.card-h > button.kic { width: calc(32px * var(--s)); height: calc(32px * var(--s)); }
+.card-h > .kic .ic { width: calc(18px * var(--s)); height: calc(18px * var(--s)); }
+
+/* ---------- dots: 8 px and solid in --k-dot (.k-ok green, .k-block red, .hue-*: the group's color) ---------- */
+.dot { display: inline-block; vertical-align: middle; width: 8px; height: 8px; border-radius: 50%; background: var(--k-dot, var(--text-3)); flex: none; }
+/* (the service is running: a widening ring on the dot, CSS only, paused in components.css while the window is hidden) */
+.dot.pulse { position: relative; }
+.dot.pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: pulse 2s ease-out infinite; }
+@keyframes pulse { from { transform: scale(1); opacity: .5; } to { transform: scale(2.8); opacity: 0; } }
+/* something new to read */
+.unread-dot { display: inline-block; flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--alert); }
+/* an error line, a number in a bad state (.t-bad) or a blocked state: a small solid alert dot is placed before its words */
+:is(.ch-err, .ch-msg.err, .ch-status.err, .fs-err, .rb-error, .rule-err, .cat-err, .ab-count.bad, .ab-err, .sx-err, .md-err, .wl-err, .al-row.bad .x,
+  .nt-err, .rem .err, .set-err, .set-msg.bad, .em-err, .ml-err, .sr-error, .pl-bad, .t-bad, .cal-cardbox .v .blocked):not(:empty)::before {
+  content: ""; display: inline-block; vertical-align: middle; width: 8px; height: 8px; border-radius: 50%;
+  margin-inline-end: var(--sp-2); background: var(--alert); }
+:is(.sr-row, .sr-detail) :is([data-status="declined"], [data-status="late"], [data-status="failed"])::before {
+  content: ""; display: inline-block; vertical-align: middle; width: 8px; height: 8px; border-radius: 50%;
+  margin-inline-end: var(--sp-2); background: var(--alert); }
+/* a good note has the green dot before its words, a warning the amber one */
+:where(.t-ok, .t-warn, .set-msg:not(.bad), .ab-note.ok, .pl-good, .cal-cardbox .v .allowed, .ab-row .ab-run, .sl-soft, .sl-unset,
+  :is(.sr-row, .sr-detail) [data-status="approved"]):not(:empty)::before {
+  content: ""; display: inline-block; vertical-align: middle; width: 8px; height: 8px; border-radius: 50%;
+  margin-inline-end: var(--sp-2); background: var(--ok); }
+:where(.t-warn, .sl-soft, .sl-unset):not(:empty)::before { background: var(--k-limit); }
+
+/* ---------- meters: a neutral track and a fill in the kind's or group's color (the accent without one) ---------- */
+.meter { height: calc(6px * var(--s)); border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--k, var(--brand)); }
+.hbar { display: grid; grid-template-columns: var(--app-icon-sm) minmax(80px, 1fr) minmax(60px, 2fr) calc(64px * var(--s)); gap: var(--sp-3); align-items: center; height: calc(30px * var(--s)); }
+.hbar .meter { height: calc(8px * var(--s)); }
+
+/* ---------- banners: a band, tinted for a kind, with a white glyph on a circle in the kind's color ---------- */
+.banner { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--surface); color: var(--text); border-bottom: 1px solid var(--line); min-height: calc(40px * var(--s)); }
+.banner > .ic { color: var(--text-2); }
+:is(.banner, .notice):is(.k-block, .k-limit, .k-sched, .k-temp, .k-mode, .k-protect, .k-grey, .k-emerg, .k-ok, .k-brand) > .ic {
+  box-sizing: content-box; padding: calc(4px * var(--s)); border-radius: 50%; background: var(--k-bg); color: var(--k-on); }
+:is(.banner, .notice):is(.k-sched, .k-temp, .k-mode, .k-protect, .k-grey, .k-ok, .k-brand) {
+  background: var(--k-soft); border-color: transparent; }
+/* blocked and emergency are never a red band: the surface color and the line border, the glyph on its red circle and
+   the regular buttons */
+:is(.banner, .notice):is(.k-block, .k-emerg) { background: var(--surface); border-color: var(--line); }
+/* the main action on a kind's tint is a solid button of that kind under white */
+:is(.banner, .notice):is(.k-sched, .k-temp, .k-mode, .k-protect, .k-grey, .k-ok) .btn-primary:not(:disabled) {
+  background: var(--k); color: var(--k-on); }
+:is(.banner, .notice):is(.k-sched, .k-temp, .k-mode, .k-protect, .k-grey, .k-ok) .btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--k) 86%, var(--text)); }
+.banner b { font-weight: var(--fw-semibold); }
+.banner .grow { flex: 1; min-width: 0; }
+.banner[data-banner="whats-new"] > .grow { display: none; }
+.banner[data-banner="whats-new"] > .icon-btn { margin-inline-start: auto; }
+
+/* ---------- the waiting supervisor request (js/request_bar.js): above every page, in its own row, on the accent's tint ---------- */
+.request-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--brand-soft); color: var(--text); border-bottom: 1px solid var(--line); }
+.request-bar[hidden] { display: none; }
+.request-bar .rb-icon { display: grid; padding: calc(4px * var(--s)); border-radius: 50%; background: var(--k-bg); color: var(--k-on); }
+.request-bar .rb-text { flex: 1 1 calc(240px * var(--s)); min-width: 0; max-height: min(calc(120px * var(--s)), 28vh); overflow-y: auto; overflow-wrap: anywhere; }
+.request-bar ul, .request-bar p { margin: 0; padding: 0; list-style: none; }
+.request-bar .rb-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.request-bar .rb-error { color: var(--text); }
+.request-bar .rb-error:empty { display: none; }
+.request-bar-say { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
+/* ---------- notices: a neutral box, tinted for a kind, with the glyph on the kind's circle (above) ---------- */
+.notice { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--line); }
+.notice > .ic { color: var(--text-2); margin-top: 2px; }
+.notice:is(.k-block, .k-limit, .k-sched, .k-temp, .k-mode, .k-protect, .k-grey, .k-emerg, .k-ok, .k-brand) > .ic { margin-top: 0; }

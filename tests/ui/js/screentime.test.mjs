@@ -56,7 +56,7 @@ test("a row tells the shared menu what it is, and the chip says its category", (
   const r = { key: "code.exe", name: "Visual Studio Code", path: "C:\\x\\code.exe", cat_name: "Productive" };
   assert.deepEqual(targetOf("app", r), { kind: "app", name: "code.exe", display: "Visual Studio Code", path: "C:\\x\\code.exe" });
   assert.deepEqual(targetOf("site", { key: "docs.python.org", name: "docs.python.org", path: null }), { kind: "site", name: "docs.python.org", display: "docs.python.org", path: null });
-  assert.equal(chipText(r), "Productive ▾");
+  assert.equal(chipText(r), "Productive");
   assert.equal(typeof create("app").mount, "function");
   assert.equal(typeof create("site").render, "function");
 });

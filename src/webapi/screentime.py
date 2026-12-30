@@ -286,7 +286,8 @@ def _goal(db) -> float | None:
 
 def _css_color(cat: dict) -> str:
     """A built-in category keeps the theme's own colour until the owner picks one; their own colours are as chosen."""
-    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)"}
+    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)", "games": "var(--cat-games)",
+           "unassigned": "var(--cat-unassigned)"}
     defaults = {c[0]: c[2] for c in categories.BUILTIN}
     if cat["key"] in own and cat["color"] in defaults[cat["key"]] and cat["color_light"] in defaults[cat["key"]]:
         return own[cat["key"]]
@@ -493,7 +494,7 @@ def _trend(req) -> dict:
             note = f"{'▼' if pct < 0 else '▲'} {abs(pct)}% vs last week · {avg_text}"
             tone = "ok" if pct < 0 else "bad"
     goal = req.goal
-    return {"title": f"Trend - last {span} days", "note": note, "tone": tone, "points": points,
+    return {"title": f"Trend over the last {span} days", "note": note, "tone": tone, "points": points,
             "goal": _minutes(goal) if goal else 0, "goal_label": f"{goal / 3600:g} h" if goal else ""}
 
 
@@ -692,7 +693,7 @@ SWITCH_SQL = (
     " FROM switch_events WHERE timestamp >= ? AND timestamp < ?) "
     "SELECT CAST(substr(ts, 12, 2) AS INTEGER), exe, site, dur IS NULL, COUNT(*), COALESCE(SUM(dur), 0), "
     "COALESCE(SUM(dur < ?), 0), MIN(ts), MIN(CASE WHEN dur < ? THEN ts END) FROM ev GROUP BY 1, 2, 3, 4")
-VISIT_STYLES = {"checking": ("Short visits - often just checking", "warn"),
+VISIT_STYLES = {"checking": ("Short checking visits", "warn"),
                 "focused": ("Long, focused stretches", "ok"),
                 "mixed": ("Mixed use", "muted")}
 
@@ -753,7 +754,7 @@ def _switches(req) -> dict:
     if n:
         best = max(hours)           # (a tie goes to the hour that had its first switch earliest, as Counter.most_common does)
         hour = min((h for h in range(24) if hours[h] == best), key=lambda h: sw["hour_first"][h])
-        peak = f"Peak between {hour:02d}:00 and {hour + 1:02d}:00 - {best} switch{'es' * (best != 1)}."
+        peak = f"Peak between {hour:02d}:00 and {hour + 1:02d}:00 with {best} switch{'es' * (best != 1)}."
     rows = []
     for (kind, name), count, avg in sw["targets"][:5]:
         text, tone = VISIT_STYLES[stats.visit_style(count, avg)]

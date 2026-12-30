@@ -96,7 +96,7 @@ def test_the_week_starts_on_monday_and_navigates(env):
     assert view["start"] == MON and [d["label"] for d in view["dates"]] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     assert view["prev"] == "2026-09-28" and view["next"] == "2026-10-12"
     assert [d["today"] for d in view["dates"]] == [False] * 6 + [True]
-    assert view["title"] == "05 – 11 October" and view["head"] == "WEEK TOTAL"
+    assert view["title"] == "05 to 11 October" and view["head"] == "WEEK TOTAL"
 
 
 def test_titles_and_heads_for_every_view(env):
@@ -105,7 +105,7 @@ def test_titles_and_heads_for_every_view(env):
     other = get(env, "2026-10-08")
     assert other["head"] == "BLOCKED THAT DAY" and not other["is_today"]
     three = get(env, "2026-10-30", 3)
-    assert three["head"] == "3-DAY TOTAL" and three["title"] == "30 Oct – 01 Nov"
+    assert three["head"] == "3-DAY TOTAL" and three["title"] == "30 Oct to 01 Nov"
     assert [d["label"] for d in three["dates"]] == ["Fri 30", "Sat 31", "Sun 01"]
 
 
@@ -123,7 +123,7 @@ def test_emergency_marks_land_on_their_day_and_show_items_without_clock_rules(en
     env.db.add_unlock([iid], ["Reddit"], start, start + timedelta(minutes=15))
     r = row(get(env, MON, 7), "Reddit")
     assert r["marks"][4] == [21 * 60 + 30] and r["days"] == [[]] * 7
-    assert r["mark_tips"][4] == ["Emergency unlock 21:30–21:45 (Reddit)"] and r["mark_tips"][3] == []
+    assert r["mark_tips"][4] == ["Emergency unlock 21:30 to 21:45 (Reddit)"] and r["mark_tips"][3] == []
     assert get(env, "2026-10-11", 1)["rows"] == []              # not that day
 
 
@@ -140,8 +140,8 @@ def test_the_cards_for_a_fixed_day(env):
     add(env, "Twitch", [sched("block", [(EVERY_DAY, "18:00", "20:00")])])
     s = get(env, "2026-10-11", 1)["summary"]                    # now = 15:42
     assert s["next"] == {"at": "18:00", "text": "Twitch blocked", "kind": "blocked"}
-    assert s["busiest"] == "10:00–12:00 — 2 items blocked together"
-    assert s["free"] == "00:00–09:00 — nothing but the lists"
+    assert s["busiest"] == "10:00 to 12:00 with 2 items blocked together"
+    assert s["free"] == "00:00 to 09:00 with nothing but the lists"
     later = cal.summarize([[(540, 720)], [(600, 780)]], ["a", "b"], 12 * 60 + 30, "today")
     assert later["next"] == {"at": "13:00", "text": "b allowed again", "kind": "allowed"}
 
@@ -150,14 +150,14 @@ def test_the_cards_when_nothing_is_left(env):
     add(env, "Reddit", [sched("block", [(EVERY_DAY, "09:00", "10:00")])])
     assert get(env, "2026-10-11", 1)["summary"]["next"] == {"at": None, "text": "no more changes today", "kind": None}
     other = get(env, "2026-10-08", 1)["summary"]
-    assert other["next"]["text"] == "(not today)" and other["busiest"] == "09:00–10:00 — 1 item blocked"
+    assert other["next"]["text"] == "(not today)" and other["busiest"] == "09:00 to 10:00 with 1 item blocked"
 
 
 def test_a_day_blocked_all_day_has_no_free_window(env):
     add(env, "TikTok", [{"rule_type": "permanent"}])
     s = get(env, "2026-10-11", 1)["summary"]
-    assert s["free"] == "none today — something is blocked all day"
-    assert s["busiest"] == "00:00–24:00 — 1 item blocked"
+    assert s["free"] == "none today: something is blocked all day"
+    assert s["busiest"] == "00:00 to 24:00 with 1 item blocked"
 
 
 def test_week_and_three_day_views_have_no_cards(env):

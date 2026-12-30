@@ -113,7 +113,7 @@ def test_the_switches_tab_says_what_switch_summary_says(fresh, rng):
     top = [name_of(kind, name, items) for kind, name in want["short_top"]]
     assert cards["short"]["sub"] == (f"mostly {' and '.join(top)}" if top else "")
     peak = max(want["per_hour"], key=want["per_hour"].get)
-    assert d["peak"] == f"Peak between {peak:02d}:00 and {peak + 1:02d}:00 - {want['per_hour'][peak]} switches."
+    assert d["peak"] == f"Peak between {peak:02d}:00 and {peak + 1:02d}:00 with {want['per_hour'][peak]} switches."
     rows = d["targets"]
     assert len(rows) == min(5, len(want["targets"]))
     for row, ((kind, name), count, avg) in zip(rows, want["targets"][:5]):
@@ -161,14 +161,14 @@ def test_equal_peaks_pick_the_hour_with_the_earliest_switch(tmp_path):
     d = data(api.screentime_get("switches", "Today"))
     want = old(db, "Today")
     peak = max(want["per_hour"], key=want["per_hour"].get)
-    assert peak == 9 and d["peak"].startswith("Peak between 09:00 and 10:00 - 2 switches")
+    assert peak == 9 and d["peak"].startswith("Peak between 09:00 and 10:00 with 2 switches")
 
 
 def test_the_peak_in_the_last_hour_ends_at_24_00_like_the_old_window(tmp_path):
     ctx, api, db = blank(tmp_path)
     put(db, TODAY, "09:00")
     switch(db, TODAY, "23:10:00")
-    assert data(api.screentime_get("switches", "7 days"))["peak"] == "Peak between 23:00 and 24:00 - 1 switch."
+    assert data(api.screentime_get("switches", "7 days"))["peak"] == "Peak between 23:00 and 24:00 with 1 switch."
 
 
 def test_an_empty_switch_log_is_an_empty_tab(tmp_path):

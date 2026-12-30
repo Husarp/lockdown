@@ -1,55 +1,73 @@
-"""Native firewall rules for blocked apps, video addresses and browser QUIC paths."""
+"""Lockdown's network blocks as Windows Filtering Platform filters: blocked apps, browser QUIC, video hosts, DNS lock.
+
+Each block is a named set of filters in the service's dynamic WFP session (blocker/wfp.py). Windows deletes the
+filters at a stop of the service, and the next start adds them again. All sets are read back and compared.
+Defines: add(), remove(), rule_name(), SiteRule, SiteRules, quic_rule(), video_rule(), inventory(), close(),
+session_losses(), DNS_LOCK, dns_lock_filters(), set_dns_lock(), remove_dns_lock(), DnsLock."""
 import hashlib
 import ipaddress
 import logging
 import ntpath
-import subprocess
-import sys
-from contextlib import contextmanager
 from dataclasses import dataclass
 
+from blocker import wfp
 from blocker.connections import is_loopback
 
 log = logging.getLogger("lockdown.service")
 RULE_PREFIX = "Lockdown block "
-QUIC_PREFIX = "Lockdown no QUIC "
+QUIC_PREFIX = "Lockdown no QUIC "        # (the Windows Firewall rule names of older versions: firewall_legacy.py)
 VIDEO_RULE = "Lockdown video hosts"
-_OWNER = "Lockdown managed site transport rule v2"
 _CURRENT = {"quic": "Lockdown Site QUIC ", "video": "Lockdown Site Video "}
 _RECHECK_SEC = 10.0
 VIDEO_DOMAINS = ("googlevideo.com", "nflxvideo.net", "ttvnw.net")
+UDP = 17
+BLOCK_WEIGHT = 8                         # inside Lockdown's sublayer the higher weight decides
+ALL_LAYERS = ("connect4", "connect6", "accept4", "accept6")
+OUT_LAYERS = ("connect4", "connect6")
+DNS_LOCK = "Lockdown DNS lock"
+DNS_PORTS = (53, 853)                    # DNS, and DNS over TLS (and over QUIC, UDP 853)
+DNS_LOCK_WEIGHT = {"block": 4, "server": 6, "app": 7}   # under BLOCK_WEIGHT: an app's own block has priority
 
 
-def _netsh(*args: str) -> bool:
-    if sys.platform != "win32":
-        return False
-    try:
-        result = subprocess.run(["netsh", "advfirewall", "firewall", *args], capture_output=True,
-                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=4)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        log.warning("Firewall native %s failed: %s", " ".join(args[:2]), type(error).__name__)
-        return False
-    if result.returncode:
-        log.warning("Firewall native %s returned status %d", " ".join(args[:2]), result.returncode)
-    return result.returncode == 0
+def _engine():
+    return wfp.session()
+
+
+def _specs(layers, action, weight, conditions) -> frozenset:
+    conditions = frozenset(conditions)
+    return frozenset(wfp.FilterSpec(layer, action, weight, conditions) for layer in layers)
+
+
+_WARNED = set()
+
+
+def _no_app_id(name, path) -> bool:
+    if (name, path) not in _WARNED:
+        _WARNED.add((name, path))
+        log.warning("Firewall rule %s not added: Windows has no program id for %s", name, path)
+    return False
 
 
 def rule_name(exe: str) -> str:
     return RULE_PREFIX + exe
 
 
+def app_filters(app: str) -> frozenset:
+    """Every connection of the program, out and in, loopback excepted (as with the Windows Firewall rule before)."""
+    return _specs(ALL_LAYERS, "block", BLOCK_WEIGHT, {("app", app), ("not_loopback", True)})
+
+
 def add(exe: str, path: str) -> bool:
     """Block all outgoing and incoming traffic of the program at `path`."""
-    remove(exe)
-    ok = True
-    for direction in ("out", "in"):
-        ok &= _netsh("add", "rule", f"name={rule_name(exe)}", f"dir={direction}", "action=block",
-                     f"program={path}", "enable=yes")
-    return ok
+    app = wfp.app_id(path)
+    if not app:
+        return _no_app_id(rule_name(exe), path)
+    return _engine().install(rule_name(exe), app_filters(app), {"kind": "app", "target": program_path(path)},
+                             f"Lockdown: network blocked for {exe}")
 
 
 def remove(exe: str) -> bool:
-    return _netsh("delete", "rule", f"name={rule_name(exe)}")
+    return _engine().uninstall(rule_name(exe))
 
 
 def is_video_host(name: str) -> bool:
@@ -94,121 +112,143 @@ def video_rule(ips):
     return SiteRule("video", _addresses(ips))
 
 
+def quic_filters(app: str) -> frozenset:
+    return _specs(OUT_LAYERS, "block", BLOCK_WEIGHT,
+                  {("app", app), ("protocol", UDP), ("remote_port", 443), ("not_loopback", True)})
+
+
+def video_filters(ips) -> frozenset:
+    specs = set()
+    for layer, version in (("connect4", 4), ("connect6", 6)):
+        addresses = {("remote_addr", ip) for ip in ips if ipaddress.ip_address(ip).version == version}
+        if addresses:
+            specs.add(wfp.FilterSpec(layer, "block", BLOCK_WEIGHT, frozenset(addresses)))
+    return frozenset(specs)
+
+
 def add_quic(name: str, path: str) -> bool:
-    return _netsh("add", "rule", f"name={name}", f"description={_OWNER}", "dir=out", "action=block",
-                  "protocol=UDP", "remoteport=443", f"program={path}", "enable=yes", "profile=any")
+    app = wfp.app_id(path)
+    if not app:
+        return _no_app_id(name, path)
+    return _engine().install(name, quic_filters(app), {"kind": "quic", "target": path},
+                             f"Lockdown: QUIC (UDP 443) off for {ntpath.basename(path)}")
 
 
 def set_video_block(ips) -> bool:
-    """Install an IPv4/IPv6 rule alongside any preceding generation."""
+    """Install an IPv4/IPv6 filter set alongside any preceding generation."""
     rule = video_rule(ips)
     if not rule.target:
         return False
-    return _netsh("add", "rule", f"name={rule.name}", f"description={_OWNER}", "dir=out", "action=block",
-                  f"remoteip={','.join(rule.target)}", "enable=yes", "profile=any")
+    return _engine().install(rule.name, video_filters(rule.target), {"kind": "video", "target": list(rule.target)},
+                             "Lockdown: video host addresses blocked")
 
 
-@contextmanager
-def _firewall_apartment():
-    if sys.platform != "win32":
-        yield
-        return
-    import pythoncom
+def dns_lock_filters(apps, servers=()) -> frozenset:
+    """Outbound DNS blocked for every program except `apps` (WFP program ids), loopback, and `servers` on port 53."""
+    ports = {("remote_port", port) for port in DNS_PORTS}
+    specs = set(_specs(OUT_LAYERS, "block", DNS_LOCK_WEIGHT["block"], ports | {("not_loopback", True)}))
+    specs |= _specs(OUT_LAYERS, "permit", DNS_LOCK_WEIGHT["app"], ports | {("app", app) for app in apps})
+    for layer, version in (("connect4", 4), ("connect6", 6)):
+        addresses = {("remote_addr", ip) for ip in servers if ipaddress.ip_address(ip).version == version}
+        if addresses:
+            specs.add(wfp.FilterSpec(layer, "permit", DNS_LOCK_WEIGHT["server"],
+                                     frozenset(addresses | {("remote_port", 53)})))
+    return frozenset(specs)
 
-    initialized = False
-    try:
+
+def set_dns_lock(programs, servers=()) -> bool:
+    """Install the DNS lock: DNS only from these program files, and to `servers` (DNS servers a VPN keeps)."""
+    apps = sorted({app for app in (wfp.app_id(path) for path in programs) if app})
+    if not apps:
+        return _no_app_id(DNS_LOCK, ", ".join(programs))
+    servers = _addresses(servers)
+    return _engine().install(DNS_LOCK, dns_lock_filters(apps, servers), {"kind": "dns_lock", "target": list(servers)},
+                             "Lockdown: DNS only through Lockdown's DNS filter")
+
+
+def remove_dns_lock() -> bool:
+    return _engine().uninstall(DNS_LOCK)
+
+
+def _rule(kind, target):
+    if kind == "quic" and isinstance(target, str) and ntpath.isabs(target):
+        return quic_rule(target)
+    if kind == "video" and isinstance(target, list) and all(isinstance(ip, str) for ip in target):
         try:
-            pythoncom.CoInitializeEx(pythoncom.COINIT_APARTMENTTHREADED)
-            initialized = True
-        except pythoncom.com_error as error:
-            if error.hresult != -2147417850:  # RPC_E_CHANGED_MODE: this thread already has an apartment
-                raise
-        yield
-    finally:
-        if initialized:
-            pythoncom.CoUninitialize()
-
-
-def _native_rules():
-    if sys.platform != "win32":
-        return ()
-    # The automation API avoids parsing localized netsh column labels and shows the
-    # actual program, protocol and scope of the rules, including externally changed ones.
-    from win32com.client import Dispatch
-    return Dispatch("HNetCfg.FwPolicy2").Rules
-
-
-def _native_ips(text):
-    try:
-        values = []
-        for entry in text.split(","):
-            network = ipaddress.ip_network(entry.strip(), strict=True)
-            if network.num_addresses != 1 or is_loopback(str(network.network_address)):
-                return ()
-            values.append(str(network.network_address))
-        return tuple(sorted(set(values)))
-    except ValueError:
-        return ()
-
-
-def _restriction(native, kind):
-    if (native.Direction != 2 or native.Action != 0 or not native.Enabled
-            or native.Profiles not in (-1, 0x7FFFFFFF) or native.LocalAddresses != "*"
-            or native.InterfaceTypes != "All" or native.ServiceName):
-        return None
-    if kind == "quic":
-        if (native.Protocol == 17 and native.RemotePorts == "443" and native.LocalPorts == "*"
-                and native.RemoteAddresses == "*" and native.ApplicationName):
-            return quic_rule(native.ApplicationName)
-    elif native.Protocol == 256 and not native.ApplicationName:
-        values = _native_ips(native.RemoteAddresses)
-        if values:
-            return SiteRule("video", values)
+            return video_rule(target)
+        except ValueError:
+            return None
     return None
 
 
-def inventory(kind, legacy):
-    """Names present in the native store, owned rules, and exactly verified protections."""
-    with _firewall_apartment():
-        return _inspect_rules(_native_rules(), kind, legacy)
+def _expected(rule):
+    if rule.kind == "video":
+        return video_filters(rule.target)
+    app = wfp.app_id(rule.target)
+    return quic_filters(app) if app else None
 
 
-def _inspect_rules(rules, kind, legacy):
-    present, owned, installed, duplicates = set(), set(), {}, set()
-    legacy = {name.casefold(): rule for name, rule in legacy.items()}
-    for native in rules:
-        name = native.Name.casefold()
-        if not name.startswith(_CURRENT[kind].casefold()) and name not in legacy:
+def inventory(kind, legacy=None):
+    """Names of Lockdown's filter sets of this kind, the owned ones, and the ones with filters that match the name
+    exactly. (`legacy` is for Windows Firewall rules of older versions and is always empty for WFP filters.)"""
+    present, installed = set(), {}
+    for name, found in _engine().inventory().items():
+        key = name.casefold()
+        identity = found.identity or {}
+        if identity.get("kind") != kind and not key.startswith(_CURRENT[kind].casefold()):
             continue
-        if name in present:
-            duplicates.add(name)
-        present.add(name)
-        actual = _restriction(native, kind)
-        if getattr(native, "Description", None) == _OWNER and name.startswith(_CURRENT[kind].casefold()):
-            owned.add(name)
-            if actual and name == actual.name.casefold():
-                installed[name] = actual
-        elif name in legacy and actual == legacy[name] and not getattr(native, "Description", None):
-            # Old versions had no marker. Migrate only an exact previously saved rule.
-            owned.add(name)
-            installed[name] = actual
-    return present, owned - duplicates, {name: rule for name, rule in installed.items() if name not in duplicates}
+        present.add(key)
+        rule = _rule(kind, identity.get("target"))
+        if rule is not None and rule.name.casefold() == key and found.specs == _expected(rule):
+            installed[key] = rule
+    return present, set(present), installed
 
 
-def remove_site_rule(kind, name, legacy):
-    present, owned, _installed = inventory(kind, legacy)
+def remove_site_rule(kind, name, legacy=None):
+    present, _owned, _installed = inventory(kind, legacy)
     canonical = name.casefold()
     if canonical not in present:
         return True
-    if canonical not in owned:
-        return False
-    return _netsh("delete", "rule", f"name={name}") and canonical not in inventory(kind, legacy)[0]
+    return _engine().uninstall(name) and canonical not in inventory(kind, legacy)[0]
 
 
 def remove_video_block():
-    """Remove the marked video rules (legacy cleanup uses the persisted evidence)."""
+    """Remove every video filter set."""
     _, owned, _ = inventory("video", {})
     return all([remove_site_rule("video", name, {}) for name in sorted(owned)])
+
+
+def close():
+    """Close the service's WFP session; Windows deletes its filters with it."""
+    wfp.close_session()
+
+
+def session_losses() -> int:
+    """How many times the service's WFP session was lost; its filters went with it each time."""
+    return _engine().losses
+
+
+class DnsLock:
+    """The DNS lock in step with the DNS filter: on while the filter serves, off otherwise, and added again after a
+    lost WFP session."""
+
+    def __init__(self, programs=None):
+        self.programs = list(programs) if programs else [wfp.own_program()]
+        self.on, self.servers, self._losses = False, (), session_losses()
+
+    def update(self, wanted: bool, servers=()) -> bool:
+        servers = _addresses(servers)
+        losses = session_losses()
+        if losses != self._losses:
+            self._losses, self.on = losses, False
+        if wanted and (not self.on or servers != self.servers):
+            self.on, self.servers = set_dns_lock(self.programs, servers), servers
+            if self.on:
+                log.info("DNS lock on: outbound DNS is allowed only for the DNS filter")
+        elif not wanted and self.on and remove_dns_lock():
+            self.on = False
+            log.info("DNS lock off")
+        return self.on
 
 
 class SiteRules:

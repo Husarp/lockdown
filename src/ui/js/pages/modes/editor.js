@@ -12,7 +12,7 @@ import { ld } from "../../bridge.js";
 import { colorOf } from "../../categories.js";
 import { CANCELLED, guarded } from "../../challenge.js";
 import { confirmButton, csec, days as dayChips, el, esc, field, ic, kic, setText, stepper, sw, tpRange } from "../../ui.js";
-import { createWays, defaultWays, groupOf, GROUPS, wayText } from "../../ways.js";
+import { createWays, defaultWays, groupOf, GROUPS, isListCategory, wayText } from "../../ways.js";
 
 export const POMODORO_FIELDS = [["work", "Focus", "min"], ["break", "Break", "min"], ["rounds", "Rounds", ""], ["long", "Long break", "min"]];
 const CAT_HELP = "Categories are set on Screen Time > Apps / Websites; blocked sites and apps count as Distracting unless you chose otherwise.";
@@ -33,7 +33,8 @@ export function chipsOf(mode, brief) {
     if (i) out.push({ key: `i:${id}`, kind: "item", id, label: i.name, icon: iconOfTarget(i.kind, i.target) });
   }
   mode.extra.forEach((e, n) => out.push({ key: `x:${n}`, kind: "extra", id: n, label: e.name,
-    icon: iconOfTarget(e.kind, (e.targets || [])[0]), way: e.kind === "site" ? wayText("site", e.block_type || "dns") : "" }));
+    icon: iconOfTarget(e.kind, (e.targets || [])[0]),
+    way: e.kind === "site" || isListCategory({ kind: e.kind, target: (e.targets || [])[0] }) ? wayText("site", e.block_type || "dns") : "" }));
   return out;
 }
 
@@ -55,7 +56,7 @@ const SKELETON = `<header class="card-h">${kic("k-mode", "pencil")}<h3 data-k="t
   <div class="card-b md-form">
     <p class="md-held" data-k="held" hidden>${ic("lock")} This mode is on and held (locked, or its automatic times are running): making it block less asks for the challenge.</p>
     <label class="field col lead"><span class="field-l"><b>Name</b></span><input class="input" data-k="name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="e.g. Gaming-free evening"></label>
-    ${csec(K, "ban", "What it blocks", `
+    ${csec(K, "ban", "Blocked items", `
       <div class="field col"><div class="field-l"><b>Block these categories</b><span>Set on Screen Time &gt; Apps / Websites.</span></div>
         <div class="hstack wrap" style="gap:var(--sp-2) var(--sp-4)"><div class="hstack wrap" data-k="cats" style="gap:var(--sp-2) var(--sp-4)"></div>
           <button class="icon-btn icon-btn-sm" type="button" data-act="cat-help" aria-expanded="false" aria-label="About categories">${ic("info")}</button></div>
@@ -79,7 +80,7 @@ const SKELETON = `<header class="card-h">${kic("k-mode", "pencil")}<h3 data-k="t
     ${csec(K, "calendar", "Automatic", `
       ${field("Turn on automatically", "At these times, every week.", sw(false, 'data-k="auto-on" aria-label="Turn on automatically"'))}
       <div class="field sub md-sub" data-k="auto" hidden><div data-k="wins"></div><div><button class="btn btn-sm" type="button" data-act="win-add">${ic("plus")}Add time window</button></div></div>`)}
-    ${csec(K, "mute", "While it's on", field("Mute notifications", "Lockdown's own notifications wait while this mode is on - the same as Do Not Disturb.", sw(false, 'data-k="mute" aria-label="Mute notifications"')))}
+    ${csec(K, "mute", "While it's on", field("Mute notifications", "Lockdown's notifications are held while this mode is on, like with Do Not Disturb.", sw(false, 'data-k="mute" aria-label="Mute notifications"')))}
     <p class="md-err" data-k="err" role="alert"></p>
   </div>`;
 

@@ -1,26 +1,29 @@
-// Blocking > Overview: everything blocked, as one list - loose rules, groups as boxes with their members, and the
-// Disabled ones last. Python (blocking_overview_get) works out every status and rule chip; this file sorts nothing
-// itself (the order comes from Python), only filters and searches what it got, and paints it.
-//
-// One virtual list (vlist) holds every row - a loose item, a group's header, one of its members, the "Disabled (N)"
-// heading and its rows. Rows can grow as their Rules wrap, and 200 items still cost about 30 DOM rows. A reload (a push, a draft change,
-// every 30 s) replaces the rows with keyed reuse: nodes keep their place and only the text that changed is written.
-// Countdowns ("Unlocked · 12m left") tick locally from their end time.
-//
-// What a click does: Edit -> js/pages/blocking.js entry points; Remove / Disable / Alerts -> the draft (js/draft.js); the
-// challenge, if Python wants one, opens by itself and the row stays until it is passed.
-import { iconKey, iconUrl, wireIconReady } from "../../appicon.js";
+// Blocking > Overview: all blocked items in 1 list. Groups are 1 row (the members open under the arrow), followed by
+// the loose items and the Disabled ones (also behind an arrow). Python (blocking_overview_get) computes the status,
+// rules and order. This file filters, searches, opens and closes groups, and passes rows to overview_rows.js for
+// painting.
+// 1 virtual list (vlist) has all rows. A reload (a push, a draft change, every 30 s) reuses the nodes by key and
+// writes only the changes. Countdowns ("Unlocked · 12m left") use the page's clock.
+// Clicks: a group or the Disabled heading opens or closes, a member opens the member's own blockers, Edit calls
+// js/pages/blocking.js, and Remove / Disable / Alerts use the draft (js/draft.js) with the challenge when needed.
+// Exports: flatten, matchesFilter, hayOf, statusText, durationText, FILTERS, mount, load, patch, hide (and chipsHtml,
+// statusParts, commonStatus from overview_rows.js). Styles: overview_style.js.
 import { ld } from "../../bridge.js";
 import { CANCELLED, parseNaive } from "../../challenge.js";
 import { openDialog } from "../../dialog.js";
 import { draftCall, FAILED } from "../../draft.js";
-import { paint, setHue } from "../../groupicons.js";
 import { closeMenu, openMenu } from "../../menu.js";
-import { el, empty, esc, ic, setText } from "../../ui.js";
+import { empty, esc, ic, setText } from "../../ui.js";
 import { createVList } from "../../vlist.js";
+import { wireIconReady } from "../../appicon.js";
 import { takeEarlyOverview } from "./early.js";
 import { blockNow } from "./block_now.js";
 import { addTimeItem } from "./add_time.js";
+import { createBatch } from "./batch.js";
+import { commonStatus, createRow, paintStatus, renderRow } from "./overview_rows.js";
+import { STYLE } from "./overview_style.js";
+
+export { chipsHtml, statusParts, commonStatus } from "./overview_rows.js";
 
 export const freshMs = 10_000;
 export const REFRESH_TICKS = 30;          // a reload every 30 s while shown (used times move)
@@ -28,7 +31,7 @@ export const SEARCH_MS = 120;
 
 export const FILTERS = [["all", "All"], ["block", "Blocked now"], ["low", "Running low"], ["apps", "Apps & files"], ["sites", "Websites"], ["groups", "Groups"]];
 const BLOCKED = new Set(["blocked", "pending"]);
-const COUNTDOWN = { paused: "Paused · ", unlocked: "Unlocked · " };
+const COUNTDOWN = { paused: "Paused \u00b7 ", unlocked: "Unlocked \u00b7 " };
 
 // ---------------------------------------------------------------- plain helpers (tested in node)
 
@@ -50,7 +53,7 @@ export function statusText(status, nowMs) {
 const typeOf = (e) => e.type;
 const isBlocked = (e) => BLOCKED.has(e.status.k);
 
-/** Does this entry (an item or a group box) pass the filter pill? */
+/** Does this entry (an item or a group) pass the filter pill? */
 export function matchesFilter(e, filter) {
   const members = e.t === "group" ? e.members : null;
   switch (filter) {
@@ -63,61 +66,53 @@ export function matchesFilter(e, filter) {
   }
 }
 
+/** Does this member of a group pass the search and the filter (a filter that looks inside groups)? */
+function memberMatches(m, filter, query) {
+  if (query && !`${m.name} ${(m.icon && m.icon.n) || ""}`.toLowerCase().includes(query)) return false;
+  switch (filter) {
+    case "block": return isBlocked(m);
+    case "low": return !!m.low;
+    case "apps": return typeOf(m) === "app" || typeOf(m) === "category";
+    case "sites": return typeOf(m) === "site" || typeOf(m) === "category";
+    default: return true;
+  }
+}
+
 /** Lower-case text to search in: names, what it covers, the hosts / programs. A group also holds its members'. */
 export function hayOf(e) {
   if (e._hay === undefined) {
-    const own = [e.name, e.sub, e.icon && e.icon.n].filter(Boolean);
+    const own = [e.name, e.sub, e.icon && e.icon.n];
     for (const m of e.members || []) own.push(m.name, m.icon && m.icon.n);
     Object.defineProperty(e, "_hay", { value: own.filter(Boolean).join(" ").toLowerCase(), enumerable: false });
   }
   return e._hay;
 }
 
-/** The rows of the list for the entries Python sent, the search and the filter. Keys are stable across reloads. */
-export function flatten(entries, disabled, { q = "", filter = "all" } = {}) {
-  const query = q.trim().toLowerCase();
+/** The list rows for the entries from Python, the search, the filter and the groups opened or closed by hand (`open`,
+ *  `shut`: ids, `disabledOpen`: the Disabled heading is open). An open group shows all members. During a search or a
+ *  member filter, matching members are shown unless the group was closed by hand. `same` marks members with the
+ *  group's most common status, shown without their own status. Keys are stable across reloads. */
+export function flatten(entries, disabled, { q = "", filter = "all", open = new Set(), shut = new Set(), disabledOpen = true } = {}) {
+  const query = q.trim().toLowerCase(), inside = !!query || ["block", "low", "apps", "sites"].includes(filter);
   const rows = [];
   for (const e of entries) {
     if (!matchesFilter(e, filter) || (query && !hayOf(e).includes(query))) continue;
-    if (e.t === "item") rows.push({ key: `i:${e.id}`, k: "item", e });
-    else {
-      rows.push({ key: `g:${e.id}`, k: "ghead", e });
-      for (const m of e.members) rows.push({ key: `m:${e.id}:${m.id}`, k: "member", e: m, g: e });
-    }
+    if (e.t === "item") { rows.push({ key: `i:${e.id}`, k: "item", e }); continue; }
+    const found = inside && !shut.has(e.id) ? e.members.filter((m) => memberMatches(m, filter, query)) : [];
+    const shown = open.has(e.id) ? e.members : found;
+    rows.push({ key: `g:${e.id}`, k: "ghead", e, open: shown.length > 0 });
+    const common = commonStatus(e.members);
+    for (const m of shown) rows.push({ key: `m:${e.id}:${m.id}`, k: "member", e: m, g: e, same: m.status.text === common });
   }
   if (filter === "all") {
     const off = disabled.filter((d) => !query || `${d.name} ${(d.icon && d.icon.n) || ""}`.toLowerCase().includes(query));
     if (off.length) {
-      rows.push({ key: "dh", k: "dhead", n: off.length });
-      for (const d of off) rows.push({ key: `d:${d.t}:${d.id}`, k: "drow", e: d });
+      const shownOff = disabledOpen || !!query;
+      rows.push({ key: "dh", k: "dhead", n: off.length, open: shownOff });
+      if (shownOff) for (const d of off) rows.push({ key: `d:${d.t}:${d.id}`, k: "drow", e: d });
     }
   }
   return rows;
-}
-
-const STATUS_STYLE = {
-  unsaved: ["chip-low", "alert"], disabled: ["chip-paused", ""], paused: ["chip-paused", "pause"], unlocked: ["chip-emerg", "lifebuoy"],
-  allowance: ["chip-mode", "clock"], allowed: ["chip-ok", ""], pending: ["chip-low", "alert"], blocked: ["chip-block", "ban"], empty: ["chip-paused", ""],
-};
-const CHIP_CLASS = { danger: "k-block", warn: "k-limit", ok: "k-ok", allowance: "k-mode", neutral: "k-grey" };
-const CHIP_ICON = { permanent: "ban", scheduled: "clock", temporary: "hourglass", time_limit: "timer", switch_limit: "touch", allowance: "clock", group: "layers" };
-
-/** The markup of a row's chips (a string; set only when the chips changed). */
-export function chipsHtml(chips) {
-  const rows = [];
-  for (const chip of chips) {
-    const previous = rows.at(-1);
-    if (chip.r === "allowance" && (previous?.r === "scheduled" || previous?.r === "time_limit")) {
-      previous.t += ` (${chip.t.replace(/^\+\s+/, "+").replace(" allowed during blocked hours", " during blocked hours")})`;
-    } else {
-      const t = chip.r === "time_limit" ? chip.t.replace(
-        / \+ ([\dhm ]+) extra today(?: \(([^)]+)\))?/,
-        (_, extra, period = "today") => ` ${period} (+${extra})`,
-      ) : chip.t;
-      rows.push({ ...chip, t });
-    }
-  }
-  return rows.map((c) => `<span class="bchip ${CHIP_CLASS[c.k] || "k-grey"}">${ic(CHIP_ICON[c.r] || "clock")}<span>${esc(c.t)}</span></span>`).join("");
 }
 
 // ---------------------------------------------------------------- state
@@ -127,158 +122,15 @@ let data = null, rows = [], query = "", filter = "all";
 let clock = { base: 0, at: 0 };
 let loadedRev;
 let searchTimer = 0, ticks = 0, reloadQueued = false, expired = false;
+const open = new Set(), shut = new Set();      // groups opened / closed by hand
+let disabledOpen = true;                        // (the Disabled ones are listed until the heading is closed)
 const els = {};
+let batch = null;                // the picked rows and the bar in the list's heading (./batch.js)
 
 const trustedNow = () => clock.base + (performance.now() - clock.at);
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
-
-const STYLE = `<style>
-.bo { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; min-height: 0; min-width: 0; }
-.bo .list-card { container-type: inline-size; min-width: 0; }
-#bo-list { overflow-anchor: none; }
-.bo .toolbar .search { width: min(260px, 100%); }
-.bo-h { padding-bottom: var(--sp-2); flex-wrap: wrap; }
-.bo-h h3 { flex: none; }
-.bo-grid { --bo-name: minmax(calc(140px * var(--s)), 1.1fr); --bo-rules: minmax(0, 2fr); --bo-status: calc(190px * var(--s));
-  grid-template-columns: var(--app-icon) var(--bo-name) var(--bo-rules) var(--bo-status) calc(40px * var(--s)); }
-.bo-head { display: grid; align-items: center; gap: var(--sp-3); height: calc(34px * var(--s)); padding: 0 var(--sp-4); background: var(--surface-2); border-bottom: 1px solid var(--line); }
-.bo-row { height: auto; min-height: var(--row-h); padding-block: var(--sp-1); padding-right: var(--sp-3); }
-.bo-row .name { gap: 1px; }
-.bo-nl { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.bo-nl b { min-width: 0; }
-.bo-type { flex: none; font-style: normal; font-weight: var(--fw-regular); }
-.bo-type[hidden] { display: none; }
-.bo-chips { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
-.bchip { display: inline-flex; align-items: center; gap: 4px; min-height: calc(20px * var(--s)); max-width: 100%; padding: 2px var(--sp-2); border-radius: var(--r-pill);
-  background: var(--k-soft); color: var(--text); font-size: var(--fs-sm); line-height: 1.3; }
-.bchip .ic { flex: none; color: var(--k); width: calc(12px * var(--s)); height: calc(12px * var(--s)); }
-.bchip span { min-width: 0; overflow-wrap: anywhere; }
-.bo-st { min-width: 0; display: flex; }
-.bo-st .chip { max-width: 100%; }
-.bo-st .chip span { overflow: hidden; text-overflow: ellipsis; }
-.bo-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); justify-content: flex-end; }
-.bo-ic .aic { position: relative; }
-.bo-ic .aic .bo-tile { width: 62%; height: 62%; stroke-width: 2; }
-.bo-ic.tile .aic { --c: var(--brand); --fg: var(--on-brand); }
-.bo-ic.bo-grp .aic { --c: var(--k-soft); --fg: var(--k); }
-.bo-ic.tile img, .bo-ic:not(.tile) .bo-tile { display: none; }
-.bo-row[data-t="ghead"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--brand); }
-.bo-row[data-t="member"] { cursor: pointer; background: var(--surface-2); box-shadow: inset 3px 0 0 var(--line-strong); padding-left: calc(var(--sp-4) + var(--sp-4)); }
-.bo-row[data-t="member"]:hover { background: var(--surface-3); }
-.bo-row[data-t="member"] .name b { font-weight: var(--fw-regular); }
-.bo-row[data-t="dhead"] { background: var(--surface-2); }
-.bo-row[data-t="dhead"] > :not(.name) { display: none; }
-.bo-row[data-t="dhead"] .name { grid-column: 1 / -1; }
-.bo-row[data-t="dhead"] .name b { font-size: var(--fs-cap); letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
-.bo-row[data-t="drow"] > .bo-chips, .bo-row[data-t="drow"] > .bo-st { visibility: hidden; }
-.bo-row[data-t="drow"] .name b { color: var(--text-2); }
-.bo-empty { flex: 1; display: grid; align-content: center; }
-.bo-empty[hidden] { display: none; }
-.bo-note { padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-sm); }
-@container (max-width: 900px) {
-  .bo-grid { --bo-name: minmax(calc(120px * var(--s)), 1fr); --bo-rules: minmax(0, 1.4fr); --bo-status: calc(140px * var(--s)); }
-}
-@container (max-width: 730px) {
-  .bo-grid { grid-template-columns: var(--app-icon) minmax(0, 1fr) minmax(0, calc(125px * var(--s))) auto; }
-  .bo-head .h-chips { display: none; }
-  .bo-row { row-gap: var(--sp-1); }
-  .bo-row > .name { grid-column: 2; grid-row: 1; }
-  .bo-row > .name > span { display: none; }
-  .bo-row > .bo-chips { grid-column: 2 / -1; grid-row: 2; }
-  .bo-row > .bo-chips:empty { display: none; }
-  .bo-row > .bo-ic { grid-column: 1; grid-row: 1; }
-  .bo-row > .bo-st { grid-column: 3; grid-row: 1; }
-  .bo-row > .bo-acts { grid-column: 4; grid-row: 1; }
-  .bo-row[data-t="dhead"] > .name { grid-column: 1 / -1; }
-}
-</style>`;
-
-const ROW_HTML = `<span class="bo-ic"><span class="aic"><img alt="" loading="lazy" decoding="async" draggable="false">${ic("layers", "bo-tile")}</span></span>
-  <div class="name"><div class="bo-nl"><b class="ellip"></b><em class="chip chip-soft chip-xs bo-type" hidden></em></div><span class="ellip"></span></div>
-  <div class="bo-chips"></div>
-  <div class="bo-st"><span class="chip">${ic("ban")}<span></span></span></div>
-  <div class="acts bo-acts"><button class="btn btn-sm" type="button" data-act="more" aria-label="More options" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
-
-// ---------------------------------------------------------------- rows
-
-function createRow() {
-  const node = el(`<div class="row bo-row bo-grid">${ROW_HTML}</div>`);
-  node._refs = {
-    ic: node.querySelector(".bo-ic"), img: node.querySelector("img"), use: node.querySelector(".bo-tile use"),
-    b: node.querySelector(".name b"), type: node.querySelector(".bo-type"), sub: node.querySelector(".name > span"), chips: node.querySelector(".bo-chips"),
-    chip: node.querySelector(".bo-st .chip"), chipUse: node.querySelector(".bo-st .chip use"), chipText: node.querySelector(".bo-st .chip span"),
-  };
-  return node;
-}
-
-function setIcon(r, e, group) {
-  if (group) { r.ic.classList.add("tile", "bo-grp"); paint(r.ic, e); return; }       // (the group's own icon and colour)
-  r.ic.classList.remove("bo-grp");
-  setHue(r.ic, null);
-  const icon = e.icon;
-  if (!icon || icon.k === "category") { r.ic.classList.add("tile"); r.use.setAttribute("href", "#i-folder"); return; }
-  r.ic.classList.remove("tile");
-  const key = iconKey(icon.k, icon.n);
-  if (r.img.dataset.icon !== key) { r.img.dataset.icon = key; r.img.src = iconUrl(icon.k, icon.n); }
-}
-
-function setStatus(r, status) {
-  const [cls, icon] = STATUS_STYLE[status.k] || ["chip-paused", ""];
-  const className = `chip ${cls}`;
-  if (r.chip.className !== className) r.chip.className = className;
-  r.chipUse.parentNode.style.display = icon ? "" : "none";
-  if (icon) r.chipUse.setAttribute("href", `#i-${icon}`);
-  // a countdown shows Python's own words until a second has passed (the page's clock then takes over, see tick())
-  setText(r.chipText, performance.now() - clock.at < 1000 ? status.text : statusText(status, trustedNow()));
-  r.chip.title = r.chipText.textContent;
-}
-
-function setChips(node, chips) {
-  const r = node._refs, sig = JSON.stringify(chips);
-  if (node._chipSig !== sig) {
-    node._chipSig = sig;
-    r.chips.innerHTML = chipsHtml(chips);
-  }
-}
-
-const TYPE_WORDS = { site: "Site", app: "App", category: "Category" };
-
-/** The small "Site / App / Category" badge after a name (hidden for a group and for the Disabled heading). */
-function setType(r, type) {
-  const word = TYPE_WORDS[type] || "";
-  setText(r.type, word);
-  r.type.hidden = !word;
-}
-
-function renderRow(node, row) {
-  const r = node._refs;
-  node._row = row;
-  node.dataset.t = row.k;
-  if (row.k === "member") node.tabIndex = 0; else node.removeAttribute("tabindex");        // (a member line opens its item: Enter / Space too)
-  const e = row.e;
-  if (row.k === "dhead") {
-    setChips(node, []);
-    setText(r.b, `Disabled (${row.n})`);
-    setType(r, "");
-    setText(r.sub, "Kept with their blockers, but nothing is enforced. Edit one to turn it back on.");
-    return;
-  }
-  setIcon(r, e, row.k === "ghead" || (row.k === "drow" && e.t === "group"));
-  if (row.k === "drow") {
-    setChips(node, []);
-    setText(r.b, e.t === "group" ? `${e.name} (group)` : e.name);
-    setType(r, e.t === "group" ? "" : e.type);
-    setText(r.sub, "");
-    return;
-  }
-  setText(r.b, e.name);
-  setType(r, row.k === "ghead" ? "" : e.type);
-  if (row.k === "ghead") setText(r.sub, `group · ${e.count} member${e.count === 1 ? "" : "s"}`);
-  else if (row.k === "member") setText(r.sub, e.note || "");
-  else setText(r.sub, e.sub);
-  setChips(node, e.chips);
-  setStatus(r, e.status);
-}
+// a countdown shows Python's own words until a second has passed (the page's clock then takes over, see tick())
+const statusNow = (status) => (performance.now() - clock.at < 1000 ? status.text : statusText(status, trustedNow()));
 
 // ---------------------------------------------------------------- what a click does
 
@@ -335,21 +187,40 @@ function rowMenu(btn, row) {
   openRowMenu(btn, items);
 }
 
+/** Open or close a group's members (or the Disabled heading). */
+function toggle(row) {
+  if (row.k === "dhead") disabledOpen = !row.open;
+  else if (row.open) { open.delete(row.e.id); shut.add(row.e.id); }
+  else { open.add(row.e.id); shut.delete(row.e.id); }
+  applyView(true);
+}
 
 function onClick(e) {
   const node = e.target.closest(".vl-row");
   if (!node || !node._row) return;
-  const row = node._row, btn = e.target.closest("[data-act]");
-  if (!btn) { if (row.k === "member") tab.editItem(row.e.id); return; }
-  if (btn.dataset.act === "more") rowMenu(btn, row);
+  const row = node._row, index = rows.indexOf(row);
+  if (e.target.closest(".bo-pick")) { batch.pick(row, index, e.shiftKey); return; }
+  const btn = e.target.closest("[data-act]");
+  if (btn && btn.dataset.act === "more") { rowMenu(btn, row); return; }
+  if (!btn && batch.click(e, row, index)) return;              // (Ctrl / Shift + click picks, a plain click clears the picks)
+  if (row.k === "ghead" || row.k === "dhead") toggle(row);
+  else if (row.k === "member") tab.editItem(row.e.id);
+}
+
+function onKey(e) {
+  const node = e.target.closest && e.target.closest(".vl-row");
+  if (!node || e.target !== node || !node._row || (e.key !== "Enter" && e.key !== " ")) return;
+  const row = node._row;
+  if (row.k === "ghead" || row.k === "dhead") { e.preventDefault(); toggle(row); }
+  else if (row.k === "member") { e.preventDefault(); tab.editItem(row.e.id); }
 }
 
 // ---------------------------------------------------------------- the toolbar
 
-const HELP = "A group is one box: its rules at the top, its members underneath - click a member to open its own blockers, or Edit to change the group. A rule is red while it is blocking, orange while it is about to, green while it isn't. Status is what is enforced right now; \"Not applied\" means the change is still waiting for Save changes.";
+const HELP = "Groups are 1 row, and the arrow shows the members. Members have a status only when different from the group. Choose a member to see the member's own blockers, or Edit to change the group. The tile before a rule shows the kind of blocker, and a red dot marks rules that are blocking now. The boxes, Ctrl and Shift select several rows to disable, enable, move to a group or remove together. Status shows the rules enforced now. \"Not applied\" marks changes waiting for Save changes.";
 
 function openHelp() {
-  openDialog({ key: "bo-help", title: "How to read this list", body: `<p>${esc(HELP)}</p>`, buttons: [{ label: "OK", kind: "primary" }] });
+  openDialog({ key: "bo-help", title: "About this list", body: `<p>${esc(HELP)}</p>`, buttons: [{ label: "OK", kind: "primary" }] });
 }
 
 function openSort(btn) {
@@ -364,13 +235,14 @@ function openSort(btn) {
 
 function setFilter(value) {
   filter = value;
+  shut.clear();
   for (const b of root.querySelectorAll("[data-filter]")) b.setAttribute("aria-pressed", String(b.dataset.filter === value));
   applyView(false);
 }
 
 function onSearch() {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { query = els.search.value; applyView(false); }, SEARCH_MS);
+  searchTimer = setTimeout(() => { query = els.search.value; shut.clear(); applyView(false); }, SEARCH_MS);
 }
 
 function showEmergency() {
@@ -381,7 +253,7 @@ function showEmergency() {
 
 function applyView(keepScroll = true) {
   closeMenu();
-  rows = flatten(data.entries, data.disabled, { q: query, filter });
+  rows = flatten(data.entries, data.disabled, { q: query, filter, open, shut, disabledOpen });
   const none = data.counts.total === 0 && data.disabled.length === 0;
   els.empty.hidden = !none;
   els.card.hidden = none;
@@ -389,6 +261,7 @@ function applyView(keepScroll = true) {
   list.hidden = !rows.length;                     // (shown before the rows are set: the list needs its height to place them)
   els.toolbar.hidden = none;
   vl.setRows(rows, { keepScroll });
+  batch.view(rows);
 }
 
 function render() {
@@ -411,25 +284,25 @@ export function mount(host, t) {
       <div class="pills" role="group" aria-label="Filter">${FILTERS.map(([v, l]) => `<button class="pill" type="button" data-filter="${v}" aria-pressed="${v === "all"}">${l}</button>`).join("")}</div>
     </div>
     <div class="card list-card" data-k="card">
-      <header class="card-h bo-h"><h3 data-k="title">Everything blocked</h3><button class="icon-btn icon-btn-sm" type="button" data-k="help" aria-label="How to read this list" title="How to read this list">${ic("info")}</button>
+      <header class="card-h bo-h"><h3 data-k="title">Everything blocked</h3><button class="icon-btn icon-btn-sm" type="button" data-k="help" aria-label="About this list" title="About this list">${ic("info")}</button>
         <span class="grow"></span><span class="small muted" data-k="count"></span>
         <button class="btn btn-sm" type="button" data-k="sortbtn" aria-haspopup="menu">${ic("sort")}<span class="muted">Sort:</span><span data-k="sort">&nbsp;</span></button>
         <button class="btn btn-sm btn-emerg" type="button" data-k="emergency" hidden>${ic("lifebuoy")}Emergency unlock</button>
         <button class="btn btn-sm btn-primary" type="button" data-k="add">${ic("plus")}Add</button></header>
-      <div class="bo-head bo-grid"><span></span><span class="cap">Item</span><span class="cap h-chips">Rules</span><span class="cap">Status</span><span></span></div>
+      <div class="bo-head bo-grid" data-k="head"><span class="bo-pick" role="checkbox" tabindex="0" aria-checked="false" aria-label="Select all" aria-keyshortcuts="Control+A" data-k="all">${ic("check")}</span><span></span><span></span><span class="cap">Item</span><span class="cap h-chips">Rules</span><span class="cap">Status</span><span></span></div>
       <div id="bo-list" data-k="list"></div>
       <div class="bo-empty" data-k="nomatch" hidden>${empty("k-grey", "search", "Nothing matches", "Try another word, or pick All.")}</div>
     </div>
-    <div class="card bo-empty" data-k="empty" hidden>${empty("k-block", "ban", "Nothing blocked yet", "Nothing blocked yet - use + Add to block a site, an app or a whole category.", `<button class="btn btn-primary" type="button" data-k="add2">${ic("plus")}Add</button>`)}</div>
+    <div class="card bo-empty" data-k="empty" hidden>${empty("k-block", "ban", "Nothing blocked yet", "Use + Add to block a site, an app or a whole category.", `<button class="btn btn-primary" type="button" data-k="add2">${ic("plus")}Add</button>`)}</div>
   </div>`;
   for (const k of ["toolbar", "search", "count", "sort", "emergency", "title", "list", "nomatch", "empty", "card"]) els[k] = q(k);
   list = els.list;
-  vl = createVList(list, { rowVar: "--row-h", measureRows: true, rows: [], key: (row) => row.key, create: createRow, render: renderRow });
+  batch = createBatch({ host, list, head: q("head"), all: q("all"), reload: () => tab.reload(), done: (text) => { tab.confirm(text); tab.reload(); },
+    groups: () => (data ? [...data.entries, ...data.disabled].filter((e) => e.t === "group") : []) });
+  vl = createVList(list, { rowVar: "--row-h", measureRows: true, rows: [], key: (row) => row.key, create: createRow,
+    render: (node, row) => { renderRow(node, row, statusNow); batch.mark(node); } });
   list.addEventListener("click", onClick);
-  list.addEventListener("keydown", (e) => {
-    const node = e.target.closest && e.target.closest('.vl-row[data-t="member"]');
-    if (node && e.target === node && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tab.editItem(node._row.e.id); }
-  });
+  list.addEventListener("keydown", onKey);
   els.search.addEventListener("input", onSearch);
   host.querySelector(".pills").addEventListener("click", (e) => { const b = e.target.closest("[data-filter]"); if (b) setFilter(b.dataset.filter); });
   q("sortbtn").addEventListener("click", (e) => openSort(e.currentTarget));
@@ -455,12 +328,12 @@ function tick() {
   const now = trustedNow();
   for (const node of list.querySelectorAll(".vl-row:not([hidden])")) {
     const row = node._row;
-    if (!row || !row.e || !row.e.status) continue;
+    if (!row || !row.e || !row.e.status || row.same || row.k === "drow") continue;
     const s = row.e.status;
     if (!COUNTDOWN[s.k] || !s.until) continue;
     if (parseNaive(s.until) <= now) {
       if (!expired) { expired = true; tab.reload(); }              // it ran out: Python says what it is now
-    } else setText(node._refs.chipText, statusText(s, now));
+    } else paintStatus(node._refs, s, statusText(s, now));
   }
   if (++ticks % REFRESH_TICKS === 0) tab.reload();
 }
@@ -483,5 +356,6 @@ export function patch({ event, payload }) {
 
 export function hide() {
   closeMenu();
+  batch.clear();
   clearTimeout(searchTimer);
 }

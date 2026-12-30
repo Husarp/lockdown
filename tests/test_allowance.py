@@ -6,7 +6,7 @@ from datetime import datetime
 import alerts
 from rules import Usage, allowance_left, describe_rule
 
-NOW = datetime(2026, 9, 20, 23, 0)          # inside 22:00-07:00
+NOW = datetime(2026, 9, 20, 23, 0)          # inside 22:00 to 07:00
 EVERY_DAY = [0, 1, 2, 3, 4, 5, 6]
 
 

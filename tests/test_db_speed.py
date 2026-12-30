@@ -306,30 +306,31 @@ def test_a_waiting_setting_does_not_overwrite_a_newer_value_from_another_connect
     """Review (anti-bypass #2): a value the window kept in memory for the lock used to be written whenever the lock
     freed - on top of anything written meanwhile. It is now compare-and-set: the newer value stays."""
     monkeypatch.setattr(dbmod, "UI_BUSY_SEC", 0.1)
+    key = "dash.layout"          # (a display setting the App log doesn't watch: a watched one writes a line under the lock)
     path = tmp_path / "t.db"
     ui = Database(path, ui=True)
-    Database(path).set_setting("ui.theme", "start")
+    Database(path).set_setting(key, "start")
     locked, deferred = threading.Event(), threading.Event()
 
     def other():                                             # holds the lock, and writes a newer value under it
         con = sqlite3.connect(path, isolation_level=None)
         con.execute("BEGIN IMMEDIATE")
         locked.set()
-        deferred.wait(5)
-        con.execute("UPDATE settings SET value = 'NEWER_FROM_OTHER' WHERE key = 'ui.theme'")
+        assert deferred.wait(30)                             # (until the window's value waits in memory)
+        con.execute("UPDATE settings SET value = 'NEWER_FROM_OTHER' WHERE key = ?", (key,))
         clock.sleep(0.3)
         con.execute("COMMIT")
         con.close()
     t = threading.Thread(target=other)
     t.start()
-    locked.wait(5)
-    ui.set_setting("ui.theme", "STALE_FROM_GUI")             # deferred: the lock is held
+    assert locked.wait(30)
+    ui.set_setting(key, "STALE_FROM_GUI")                    # deferred: the lock is held
     assert ui._pending
     deferred.set()
     t.join()
     assert ui.flush(10)
-    assert Database(path).get_setting("ui.theme") == "NEWER_FROM_OTHER"
-    assert ui.get_setting("ui.theme") == "NEWER_FROM_OTHER"
+    assert Database(path).get_setting(key) == "NEWER_FROM_OTHER"
+    assert ui.get_setting(key) == "NEWER_FROM_OTHER"
 
 
 def test_compare_and_set_skips_a_key_changed_since_it_was_deferred(tmp_path):

@@ -85,13 +85,13 @@ class CornerReminderUI:
         self.hub.win.minimize_all(snapshot.break_allowed(self.hub.snapshot))
         now = getattr(self.engine, "now", None)
         left = max(1, round((until - now).total_seconds() / 60)) if now else 1
-        self.hub.notify(BlockingMessage(f"Break started - your windows are minimised for {left} min. Step away from the screen."),
+        self.hub.notify(BlockingMessage(f"Break started. Your windows are minimized for {left} min. Step away from the screen."),
                         force=True)
         self._break_cover(until)
 
     def break_end(self):
         self.close(BREAK_COVER_KEY)
-        self.hub.notify("Break over - welcome back.", force=True)
+        self.hub.notify("The break is over. Welcome back.", force=True)
 
     def break_blocked(self):
         """(MinimizeWorker's thread) You tried to open something during the strict break and it was sent back down:

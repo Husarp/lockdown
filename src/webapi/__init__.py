@@ -30,6 +30,7 @@ PAGE_MODULES = [
     "groups",
     "screentime",
     "blocking_edit",
+    "blocking_batch",
     "notifications",
     "settings",
     "applog_api",

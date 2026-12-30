@@ -211,5 +211,5 @@ def test_the_colour_tokens_exist_in_light_dark_and_as_classes():
     dark = _block(css, "[data-theme=\"dark\"], [data-theme=\"amoled\"] {", "/* ================= AMOLED")
     for hue in group_look.HUES:
         for part in (light, dark):
-            assert re.search(rf"--hue-{hue}: #[0-9A-Fa-f]{{6}};", part) and re.search(rf"--hue-{hue}-soft: #[0-9A-Fa-f]{{6}};", part), hue
-        assert f".hue-{hue} {{ --k: var(--hue-{hue}); --k-soft: var(--hue-{hue}-soft); }}" in css
+            assert re.search(rf"--hue-{hue}: #[0-9A-Fa-f]{{6}};", part), hue
+        assert f".hue-{hue} {{ --k: var(--hue-{hue}); }}" in css          # (status.css makes the dot, tile and text colors of --k)

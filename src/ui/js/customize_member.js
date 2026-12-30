@@ -25,19 +25,19 @@ export function openMemberWay({ name, kind, hosted, groupWay, itemWay, way, onDo
   const ways = createWays({ groups: [group], compact: true, locked: isApp ? {} : { site: String(base || "dns").split(",").filter(Boolean) } });
   ways.set(group, isApp ? way || base || "close" : way);
   const note = isApp
-    ? `This way replaces the group's${groupWay != null ? "" : " (the group hasn't chosen: the way it was set when it was added)"}.${hosted ? " A program file is closed or minimised only." : ""}`
-    : `Greyed: ${groupWay != null ? "the group's way, which always applies" : "the way it was set when it was added (the group hasn't chosen)"}. Tick more to make it stricter for this member only.`;
+    ? `${groupWay != null ? "This block method replaces the group's method." : "The group has no block method. This one was set when the member was added."}${hosted ? " A program file is closed or minimized only." : ""}`
+    : `${groupWay != null ? "The grayed options are the group's block method." : "The grayed options were set when the member was added. The group has no block method."} More options apply to this member only.`;
   const body = el(`<div class="stack-sm"><p class="muted small" style="margin:0">${esc(note)}</p><p class="rule-err" data-k="err" role="alert" hidden></p></div>`);
   body.insertBefore(ways.el, body.querySelector("[data-k=err]"));
   openDialog({
-    key: "member-way", title: `How ${name} is blocked`, body,
+    key: "member-way", title: `Block method for ${name}`, body,
     buttons: [{ label: "Cancel" }, {
       label: "OK", kind: "primary",
       onClick: (h) => {
         const value = ways.value(group);
         if (isApp && !value) {
           const err = body.querySelector("[data-k=err]");
-          err.textContent = "Tick Close app, Minimize, Grey it or Block internet for its own way.";
+          err.textContent = "Choose Close app, Minimize, Gray it or Block internet.";
           err.hidden = false;
           return false;
         }

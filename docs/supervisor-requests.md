@@ -6,7 +6,7 @@ invitation between the two PCs. The existing supervisor codes can be used
 independently.
 
 The challenge can offer **Send request** for Add time, app and site rule edits,
-emergency unlock settings, Pause my blocks, stopping a locked mode, and
+emergency unlock settings, Pause blocks, stopping a locked mode, and
 changing or switching off the challenge. A supervisor can approve those exact changes even when Protect the
 challenge is on. A pause of a fixed duration starts when approval arrives. A
 rest-of-day pause ends at the original reset time.
@@ -60,7 +60,7 @@ PCs, when that ends:
 | Request | Expires |
 | --- | --- |
 | Add time | when the daily limit resets |
-| Pause my blocks, silence notifications | at the next reset time after it was asked |
+| Pause blocks, silence notifications | at the next reset time after it was asked |
 | Start a fresh limit day now | when the current limit day ends |
 | Stop a locked mode, or start another one over it | when that mode or schedule ends |
 

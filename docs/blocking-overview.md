@@ -13,4 +13,13 @@ flowchart TD
     wrap -->|Window resized or rules refreshed| show
     show -->|Member selected| member[Open the member's blockers]
     show -->|Edit selected in the row menu| edit[Open the item or group editor]
+    load -->|Row boxes, Ctrl or Shift selection, or Select all| picked[Show the batch bar with the count in the list's heading]
+    picked -->|Escape, a row without Ctrl or Shift, or Clear the selection| load
+    picked -->|Disable, Enable, Move to group or Remove| batch[Save 1 draft edit for all picked rows]
+    batch -->|Autosave off| pending[Keep the batch in the unsaved draft]
+    batch -->|Anti-Bypass locked and the batch loosens a block| challenge[Show 1 challenge with all changes]
+    challenge -->|Cancel| picked
+    challenge -->|Challenge completed| applied[Apply the batch and show the notice]
+    batch -->|No challenge needed| applied
+    applied -->|List reloaded| load
 ```

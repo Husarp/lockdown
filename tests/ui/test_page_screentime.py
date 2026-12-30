@@ -156,7 +156,7 @@ def test_the_overview_says_what_stats_says(shell, page, harness):
         assert page.inner_text(f'[data-card="{c["key"]}"] .v') == c["value"]
         assert page.inner_text(f'[data-card="{c["key"]}"] .d') == c["sub"]
         assert page.inner_text(f'[data-card="{c["key"]}"] .cap').lower() == c["label"].lower()
-    assert page.inner_text('[data-card="trend"] h3') == "Trend - last 30 days"
+    assert page.inner_text('[data-card="trend"] h3') == "Trend over the last 30 days"
     assert "avg" in page.inner_text('[data-card="trend"] [data-n="note"]')
     assert [t.strip() for t in page.eval_on_selector_all('[data-card="streaks"] .st-streak b', "els => els.map(e => e.textContent)")] == \
         [s["text"] for s in d["streaks"]]
@@ -167,7 +167,7 @@ def test_the_overview_says_what_stats_says(shell, page, harness):
 
 def test_hovering_a_trend_day_shows_the_four_lines_of_the_api_text(shell, page, harness):
     """Date, screen time, the week so far, and one line per emergency unlock that started that day (the synthetic history has
-    one 14:00-14:20 three days ago); the chart adds nothing of its own."""
+    1 from 14:00 to 14:20, 3 days ago). The chart adds nothing of its own."""
     harness.db.set_setting("screentime.range", "30 days")
     open_st(shell, page, width=1280, height=900)
     tip = harness.api.screentime_get("overview", "30 days")["data"]["trend"]["points"][26]["tip"]
@@ -177,7 +177,7 @@ def test_hovering_a_trend_day_shows_the_four_lines_of_the_api_text(shell, page, 
     lines = page.inner_text(".ch-tip").split("\n")
     assert "\n".join(lines) == tip and len(lines) == 4
     assert re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} [A-Z][a-z]{2}", lines[0]) and lines[1].startswith("Screen time ")
-    assert lines[2].startswith("Week average ") and lines[3] == "Emergency unlock 14:00\u201314:20"
+    assert lines[2].startswith("Week average ") and lines[3] == "Emergency unlock 14:00 to 14:20"
     page.mouse.move(*[page.evaluate("(() => { const r = document.querySelectorAll('[data-card=\"trend\"] .ch-hit')[29].getBoundingClientRect(); return r.x + r.width / 2; })()"), box[1]])
     page.wait_for_function("document.querySelector('.ch-tip').textContent.includes('so far')")
     assert page.inner_text(".ch-tip").split("\n")[1].endswith(" so far") and "used" not in page.inner_text(".ch-tip")
@@ -404,7 +404,7 @@ def test_a_row_has_the_name_the_exe_the_share_the_time_the_count_and_the_categor
     r = d[0]
     assert row.locator(".name b").inner_text() == r["name"] and row.locator(".name span").inner_text() == r["sub"]
     assert row.locator(".st-time").inner_text() == r["time"] and row.locator(".sw").inner_text() == str(r["count"])
-    assert row.locator(".st-chip").inner_text() == f"{r['cat_name']} ▾"
+    assert row.locator(".st-chip").inner_text() == r["cat_name"] and row.locator(".st-chip use").get_attribute("href") == "#i-chev-d"
     assert row.locator(".meter i").evaluate("e => e.style.width") == "100%"
     assert row.locator("img").get_attribute("src").endswith(f"/icon/app/{r['key']}.png")
 
@@ -446,12 +446,12 @@ def test_the_category_chip_opens_the_category_menu_and_picking_one_changes_the_r
     page.wait_for_selector("#menu:not([hidden])")
     labels = page.eval_on_selector_all("#menu button", "els => els.map(e => e.textContent.trim())")
     assert labels[:4] == ["Productive", "Neutral", "Games", "Distracting"] and "Not assigned" in labels and "New category…" in labels and "Edit categories…" in labels
-    assert "‹ Back" in labels
+    assert "Back" in labels
     page.click('#menu button:has-text("Productive")')
     page.wait_for_function("(k) => document.querySelector('[data-pane=\"apps\"] .vl-row .name span').textContent === k && "
                            "document.querySelector('[data-pane=\"apps\"] .vl-row .st-chip').textContent.startsWith('Productive')", arg=key)
     assert harness.db.categories()[("app", key)] == "productive"
-    assert page.inner_text('[data-pane="apps"] .vl-row .st-chip') == "Productive ▾"
+    assert page.inner_text('[data-pane="apps"] .vl-row .st-chip') == "Productive"
 
 
 def test_right_click_anywhere_on_a_row_opens_the_app_menu(shell, page, harness):
@@ -494,7 +494,7 @@ def test_browse_all_apps_opens_the_app_browser_in_browse_mode(shell, page, harne
     open_st(shell, page)
     page.click('[data-pane="apps"] [data-k="browse"]')
     page.wait_for_selector("dialog[open] .ab-browse .ab-row")
-    assert "Right-click an app to set its category" in page.inner_text("dialog[open] .ab")
+    assert "options are in the right-click menu" in page.inner_text("dialog[open] .ab")
     page.keyboard.press("Escape")
 
 

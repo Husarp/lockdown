@@ -635,7 +635,8 @@ def test_message_box_is_a_native_top_most_ok_box_on_windows_only(monkeypatch):
 def test_release_lets_another_instance_take_the_port(monkeypatch):
     import socket
     from gui import single_instance
-    monkeypatch.setattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR, raising=False)
+    if not hasattr(socket, "SO_EXCLUSIVEADDRUSE"):                       # (a Windows option: elsewhere SO_REUSEADDR stands in)
+        monkeypatch.setattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR, raising=False)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]

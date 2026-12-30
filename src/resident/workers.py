@@ -707,10 +707,10 @@ class WatcherWorker(Worker):
                 details = [alerts.BlockWatcher._started({"names": [b["item"]["display_name"]],
                            "reason": b["reason"], "until": b["until"], "rule": b["rule"]}, snap.now)
                            for b in snap.block_list]
-                self.hub.notify(BlockingMessage(f"Focus - round {ph['round']} of {ph['rounds']}, until {end:%H:%M}.\n"
+                self.hub.notify(BlockingMessage(f"Focus round {ph['round']} of {ph['rounds']} lasts until {end:%H:%M}.\n"
                                                + "\n".join(details)), force=True)
             else:
-                self.hub.notify(f"{ph['name'].capitalize()} until {end:%H:%M} - blocks are off.", force=True)
+                self.hub.notify(f"Blocks are off during the {ph['name']} until {end:%H:%M}.", force=True)
         elif last and not phase and self.last_end and snap.now >= datetime.fromisoformat(self.last_end):
             self.hub.notify("Focus session done.", force=True)
         self.last_phase = phase
@@ -791,7 +791,7 @@ class MinimizeWorker(Worker):
         if self.hub.win.minimize_foreground(allowed):     # you tried to open something - send it back and say why
             if now.timestamp() - self._break_notice_at > BREAK_NOTICE_SEC:
                 self._break_notice_at = now.timestamp()
-                self.hub.notify(BlockingMessage(f"Break in progress - {max(1, round((until - now).total_seconds() / 60))} min left."),
+                self.hub.notify(BlockingMessage(f"The break has {max(1, round((until - now).total_seconds() / 60))} min left."),
                                 force=True)
             blocked = getattr(self.reminder_ui, "break_blocked", None)
             if blocked is not None:     # (the new window: the cover comes back, unless it is up; any thread is fine)
@@ -948,7 +948,7 @@ class UpdateWorker(Worker):
             get = ("Install", lambda: hub.install_update(found))
         else:
             get = ("Open the page", lambda: webbrowser.open(found["url"]))
-        if hub.notify(f"{updates.label(found)} - you have {VERSION}.", sticky=True,
+        if hub.notify(f"{updates.label(found)}. You have {VERSION}.", sticky=True,
                       actions=[get, ("Remind me later", self.remind_later)]):
             updates.said(db, found["version"])
 
@@ -1022,8 +1022,8 @@ class WordNotices:
                 return
             self._batch = []
             self._timer_handle = self._schedule(WORDS_BATCH_SEC, self._summary)
-        done = "closing the tab" if action == "close" else "going back"
-        self.hub.notify(BlockAlert(f'"{word.rstrip("*")}" is a blocked word - {done}.'))
+        done = "The tab is closed" if action == "close" else "The tab is sent back a page"
+        self.hub.notify(BlockAlert(f'"{word.rstrip("*")}" is a blocked word. {done}.'))
 
     def _summary(self):
         with self._lock:
