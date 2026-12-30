@@ -31,8 +31,8 @@ LATE_FIRE_MIN = 30             # a set-time reminder still fires up to 30 min la
 SLEEP_KEY, BREAK_KEY, CUSTOM_KEY = "reminders.sleep", "reminders.break", "reminders.custom"
 # What each reminder says when you haven't written your own. {placeholders} are filled in; anything else you
 # type is left as it is.
-SLEEP_WARN_TEXT = "Bedtime is at {bedtime} - time to wrap up."
-SLEEP_TEXT = "It's {time}. Sleep well - the screen can wait until tomorrow."
+SLEEP_WARN_TEXT = "Bedtime is at {bedtime}. Time to wrap up."
+SLEEP_TEXT = "It's {time}. Time to sleep."
 BREAK_TEXT = "You've been at the PC for {every} min. Take {length} min away from the screen."
 TWENTY_TEXT = "20-20-20: look at something 20 feet (6 m) away for 20 seconds."
 # Alert intervals are in seconds ("every_sec", "repeat_sec", "snooze_sec"); settings saved before that had them in
@@ -80,14 +80,14 @@ BACKOFF_AFTER = 3      # waved away this many times in a row: it asks half as of
 
 # Short public-domain quotes
 PACKS = {
-    "Stoic": ["You have power over your mind - not outside events. - Marcus Aurelius",
-              "Waste no more time arguing what a good man should be. Be one. - Marcus Aurelius",
-              "We suffer more often in imagination than in reality. - Seneca",
-              "It is not that we have a short time to live, but that we waste a lot of it. - Seneca",
-              "First say to yourself what you would be; then do what you have to do. - Epictetus"],
-    "Motivation": ["Well begun is half done. - Aristotle",
-                   "The secret of getting ahead is getting started. - attributed to Mark Twain",
-                   "It does not matter how slowly you go as long as you do not stop. - attributed to Confucius",
+    "Stoic": ["You have power over your mind and not over outside events. (Marcus Aurelius)",
+              "Waste no more time arguing what a good man should be. Be one. (Marcus Aurelius)",
+              "We suffer more often in imagination than in reality. (Seneca)",
+              "It is not that we have a short time to live, but that we waste a lot of it. (Seneca)",
+              "First say to yourself what you would be; then do what you have to do. (Epictetus)"],
+    "Motivation": ["Well begun is half done. (Aristotle)",
+                   "The secret of getting ahead is getting started. (attributed to Mark Twain)",
+                   "It does not matter how slowly you go as long as you do not stop. (attributed to Confucius)",
                    "Small steps every day.", "Future you will thank you."],
     "Health": ["Drink a glass of water.", "Roll your shoulders and stretch your neck.",
                "Look out of the window for a moment.", "Stand up and walk around for a minute."],
@@ -358,8 +358,8 @@ def break_allow_exe(text) -> str:
     if not name:
         raise ValueError("Pick an app, or write its file name like discord.exe.")
     if not name.endswith(".exe"):
-        raise ValueError("Only programs (.exe) can stay open during a break - a Java game or a script runs inside "
-                         "another program and can't be told apart. Pick that program itself, or its own .exe.")
+        raise ValueError("Only programs (.exe) can stay open during a break. Java games and scripts run inside "
+                         "another program. Pick that program or an .exe file.")
     if len(name) > 100 or not re.fullmatch(r"[a-z0-9 ._()+&@~-]+", name):
         raise ValueError("That isn't a program file name.")
     return name
@@ -510,11 +510,11 @@ def schedule_text(r: dict) -> str:
     if r["kind"] == "interval":
         text = f"every {seconds_text(r['every_sec'])} of use"
         if r.get("hours"):
-            text += f", {r['window'][0]}-{r['window'][1]}"
+            text += f", {r['window'][0]} to {r['window'][1]}"
     elif r["kind"] == "times":
         text = f"{days_text(r['days'])} at {', '.join(r['times'])}"
     else:
-        text = f"once a day, at a random time {r['window'][0]}-{r['window'][1]}"
+        text = f"once a day, at a random time {r['window'][0]} to {r['window'][1]}"
     if r["kind"] != "times" and r["days"] != list(range(7)):
         text += f" · {days_text(r['days'])}"
     if r.get("per_day"):
@@ -594,8 +594,8 @@ class Engine:
             self.backed_off[key] = now.date()
             self.streak[key] = 0
             short = name if len(name) <= 40 else name[:39].rstrip() + "…"
-            self.ui.toast(f'Skipped "{short}" {BACKOFF_AFTER} times in a row - it will ask half as often for the '
-                          f"rest of today.")
+            self.ui.toast(f'Skipped "{short}" {BACKOFF_AFTER} times in a row. This reminder appears half as often for '
+                          "the rest of the day.")
 
     def _overlay(self, key: str, title: str, text: str, until: datetime | None, buttons: list[tuple[str, str]]):
         if self.quiet:

@@ -1,7 +1,7 @@
 """App and site icons for the new window, served by the asset server and never made on the page's time.
 
   /icon/app/<exe>.png      the program's own icon      /icon/site/<host>.png   the site's favicon
-  /icon/letter/<text>.svg  a coloured letter tile
+  /icon/letter/<text>.svg  a letter tile (the neutral tile color, a white letter)
 
 A site icon is, in this order: 1) the disk cache (DATA_DIR/icons/site_<host>.png; one older than REFRESH_SEC is sent as it
 is and fetched again meanwhile), 2) the icon bundled with Lockdown (assets/sites, found through importer.popular.site_of,
@@ -32,7 +32,6 @@ path characters - or a host name; no folders, no "..", no control characters), a
 - the path comes from the app catalog or the owner's own list.
 """
 import collections
-import hashlib
 import queue
 import re
 import sys
@@ -43,7 +42,7 @@ from pathlib import Path, PureWindowsPath
 
 from resident.assets import Response
 
-PALETTE = ["#e5534b", "#c69026", "#57ab5a", "#539bf5", "#b083f0", "#dc6d1a", "#39c5cf", "#e275ad"]   # as gui/icons.py
+TILE_COLOR = "#6F6964"   # the neutral gray behind a white letter or glyph, the same on the light and the dark themes
 DOWNLOAD_KEY = "icons.download"   # Settings > "Download icons for my sites": "0" = off, anything else (or none) = on
 MAX_QUEUED = 64          # more distinct icons than this waiting at once: the extra ones keep their letter tile
 MAX_FAILED = 2000        # remembered failures (the oldest go first)
@@ -78,7 +77,7 @@ SYSTEM_NAMES = {
     **dict.fromkeys(("msmpeng", "nissrv", "mpdefendercoreservice", "securityhealthservice", "securityhealthsystray",
                      "smartscreen", "mssense"), "shield"),
 }
-SYSTEM_COLOR = "#5b6b7c"    # a neutral slate
+SYSTEM_COLOR = TILE_COLOR   # the system tile has the same neutral gray as the letter tile
 # The two glyphs, copied from src/ui/js/icons.js (PATHS.settings and PATHS.shield; a test keeps them equal).
 GLYPHS = {
     "gear": '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -115,11 +114,10 @@ def is_public_host(name: str) -> bool:
 
 
 def letter_svg(text: str) -> bytes:
-    """A rounded square in a colour picked from the text, with its first letter."""
-    color = PALETTE[int(hashlib.md5(text.lower().encode()).hexdigest(), 16) % len(PALETTE)]
+    """A rounded square in the neutral tile color, with the first letter of the text in white."""
     letter = escape(next((c for c in text if c.isalnum()), "?").upper()[:1])
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
-            f'<rect width="64" height="64" rx="14" fill="{color}"/>'
+            f'<rect width="64" height="64" rx="14" fill="{TILE_COLOR}"/>'
             '<text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="Segoe UI, system-ui, '
             f'sans-serif" font-weight="700" font-size="38" fill="#fff">{letter}</text></svg>').encode()
 
@@ -131,7 +129,7 @@ def system_kind(name: str) -> str | None:
 
 
 def system_svg(kind: str) -> bytes:
-    """The system tile: a rounded square as the letter tile, in slate, with the white stroke glyph."""
+    """The system tile: a rounded square as the letter tile, in the same neutral gray, with the white stroke glyph."""
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
             f'<rect width="64" height="64" rx="14" fill="{SYSTEM_COLOR}"/>'
             f'<g data-glyph="{kind}" transform="translate(16 16) scale(1.3333)" fill="none" stroke="#fff" stroke-width="2" '
@@ -152,7 +150,7 @@ def extractable(name: str) -> bool:
 
 
 def system_exe_path(name: str) -> str | None:
-    """%SystemRoot%\<exe> or %SystemRoot%\System32\<exe> if such a file exists (Windows only; `name` is a cleaned
+    r"""%SystemRoot%\<exe> or %SystemRoot%\System32\<exe> if such a file exists (Windows only, `name` is a cleaned
     ".exe" name, so it has no folder in it)."""
     root = _system_root()
     if root is None or not name.endswith(".exe"):

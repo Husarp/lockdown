@@ -264,7 +264,7 @@ export function mount(h, p) {
     <div class="tabs" role="tablist">${TABS.map(([id, label]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="false">${label}</button>`).join("")}</div>
     <div class="st-panes">${TABS.map(([id]) => `<div class="st-pane${id === "apps" || id === "websites" ? " st-fill" : ""}" data-pane="${id}" role="tabpanel" ${id === "overview" ? "" : "hidden"}>` +
       `<div class="st-content${id === "apps" || id === "websites" ? " st-fill" : ""}"></div>` +
-      `<div class="card st-empty" hidden>${empty("k-mode", "chart", "Tracking started - come back in a few minutes", "Lockdown records which app or site is in front. Nothing leaves this PC.")}</div></div>`).join("")}</div>
+      `<div class="card st-empty" hidden>${empty("k-mode", "chart", "Tracking started", "Come back in a few minutes. Lockdown records the app or site in front, and stores the data only on this PC.")}</div></div>`).join("")}</div>
   </div>`;
   host.querySelector(".tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tab]");

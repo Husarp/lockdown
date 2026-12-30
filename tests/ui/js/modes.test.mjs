@@ -15,11 +15,11 @@ test("nowView: nothing on", () => {
 test("nowView: until a time counts down h:mm:ss, then m:ss", () => {
   const a = { id: "work", name: "Work", ends_at: "2026-10-11T17:00:00", locked: false, by_schedule: false, phase: null };
   const v = nowView(a, NOW);
-  assert.equal(v.text, "Until 17:00 - 1:17:43 left");
+  assert.equal(v.text, "Until 17:00 (1:17:43 left)");
   assert.deepEqual(v.stop, { label: "Stop" });
   assert.equal(v.due, at("2026-10-11T17:00:00"));
-  assert.equal(nowView(a, at("2026-10-11T16:30:00")).text, "Until 17:00 - 30:00 left");
-  assert.equal(nowView(a, at("2026-10-11T17:00:05")).text, "Until 17:00 - 0:00 left");        // never negative
+  assert.equal(nowView(a, at("2026-10-11T16:30:00")).text, "Until 17:00 (30:00 left)");
+  assert.equal(nowView(a, at("2026-10-11T17:00:05")).text, "Until 17:00 (0:00 left)");        // never negative
 });
 
 test("nowView: a locked mode says when the lock ends", () => {
@@ -30,10 +30,10 @@ test("nowView: a locked mode says when the lock ends", () => {
 test("nowView: Pomodoro words, round and a phase that is not 'focus'", () => {
   const a = { name: "Focus", ends_at: "2026-10-11T17:52:17", locked: false, by_schedule: false,
     phase: { name: "focus", ends_at: "2026-10-11T16:07:17", round: 1, rounds: 4 } };
-  assert.equal(nowView(a, NOW).text, "Focus - 25:00 left (round 1 of 4)");
+  assert.equal(nowView(a, NOW).text, "Focus: 25:00 left (round 1 of 4)");
   assert.equal(nowView(a, NOW).due, at("2026-10-11T16:07:17"));
   const lb = { ...a, phase: { name: "long break", ends_at: "2026-10-11T17:52:17", round: 4, rounds: 4 } };
-  assert.equal(nowView(lb, at("2026-10-11T17:50:00")).text, "Long break - 2:17 left (round 4 of 4)");
+  assert.equal(nowView(lb, at("2026-10-11T17:50:00")).text, "Long break: 2:17 left (round 4 of 4)");
 });
 
 test("nowView: a mode on by its schedule has no Stop and says until when", () => {

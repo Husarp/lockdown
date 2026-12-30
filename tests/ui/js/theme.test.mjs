@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyLook, contrast, currentLook, deriveAccent, luminance, mix, parseHex, resolveTheme, scaleValue, toHex, CACHE_KEY } from "../../../src/ui/js/theme.js";
+import { applyLook, contrast, currentLook, deriveAccent, luminance, mix, muddyOnDark, parseHex, resolveTheme, scaleValue, toHex, CACHE_KEY } from "../../../src/ui/js/theme.js";
 
 const SWATCHES = { Orange: "#DB5126", Red: "#D1342F", Pink: "#D63F8C", Purple: "#7C4DDB", Blue: "#2F6FEB", Teal: "#12948A", Green: "#23945A", Yellow: "#C99A0E" };
 
@@ -35,6 +35,17 @@ test("the tint is light on light and dark on dark/amoled, and amoled's is darkes
   const d = luminance(parseHex(deriveAccent("#2F6FEB", "dark")["--brand-soft"]));
   const a = luminance(parseHex(deriveAccent("#2F6FEB", "amoled")["--brand-soft"]));
   assert.ok(l > 0.6 && d < 0.1 && a < d);
+});
+
+test("a warm accent's tint and wash are neutral on dark and amoled; light and cool accents keep theirs", () => {
+  for (const hex of ["#DB5126", "#D1342F", "#C99A0E"]) {
+    assert.deepEqual([deriveAccent(hex, "dark")["--brand-soft"], deriveAccent(hex, "amoled")["--brand-soft"]], ["#353331", "#232120"]);
+    assert.equal(deriveAccent(hex, "dark")["--brand-wash"], "#FFFFFF12");
+    assert.equal(deriveAccent(hex, "light")["--brand-wash"], hex + "24");
+  }
+  assert.equal(deriveAccent("#2F6FEB", "dark")["--brand-wash"], "#2F6FEB24");
+  assert.notEqual(deriveAccent("#D63F8C", "dark")["--brand-soft"], "#353331");
+  assert.equal(muddyOnDark([128, 128, 128]), false);                      // a gray has no hue
 });
 
 test("white text on the accent unless the accent is too pale for it", () => {

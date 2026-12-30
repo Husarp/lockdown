@@ -91,8 +91,8 @@ def test_it_is_saved_and_loaded_for_items_and_groups(tmp_path):
 
 
 def test_the_text_says_which_days():
-    assert day_limits_text(WEEKDAYS_3H_WEEKEND_2H) == "3h 00m Mon–Fri, 2h 00m Sat–Sun"
-    assert day_limits_text([60, 60, 90, 60, 60, 60, None]) == "1h 00m Mon–Tue, 1h 30m Wed, 1h 00m Thu–Sat, no limit Sun"
+    assert day_limits_text(WEEKDAYS_3H_WEEKEND_2H) == "3h 00m Mon to Fri, 2h 00m Sat to Sun"
+    assert day_limits_text([60, 60, 90, 60, 60, 60, None]) == "1h 00m Mon to Tue, 1h 30m Wed, 1h 00m Thu to Sat, no limit Sun"
 
 
 

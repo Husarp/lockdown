@@ -11,17 +11,20 @@
 .rail-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-1); }
 .rail-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2);
   padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1); transition: border-color var(--dur) var(--ease); }
-.rail-row.open { border-color: var(--brand); box-shadow: inset 3px 0 0 var(--brand); }
-.rail-row.bad { border-color: var(--k-block); }
-.rail-main { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: var(--sp-2); border: 0; border-radius: var(--r-md);
+.rail-row.open { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.rail-main { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); border: 0; border-radius: var(--r-md);
   background: transparent; color: inherit; text-align: left; font: inherit; }
 .rail-main:hover { background: var(--surface-2); }
+/* the blocker's tile has the kind's color while on and is neutral while off, the name wraps, and the summary is 1
+   line */
 .rail-txt { display: grid; min-width: 0; line-height: 1.3; }
 .rail-txt b { font-weight: var(--fw-semibold); }
 .rail-txt .sum { color: var(--text-2); font-size: var(--fs-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rail-row:not(.on) .sum { color: var(--text-3); }
-.rail-row:not(.on) .kic { --k: var(--text-3); --k-soft: var(--surface-3); }
-.rail-row.bad .sum { color: var(--k-block); }
+.rail-row:not(.on) .kic { --k-bg: var(--surface-3); --k-on: var(--text-3); }
+.rail-row.bad .sum { color: var(--text); }
+.rail-row.bad .sum::before { content: ""; display: inline-block; vertical-align: middle; width: 8px; height: 8px; border-radius: 50%;
+  margin-inline-end: var(--sp-2); background: var(--alert); }
 .rail-row .chev { color: var(--text-3); }
 .rail-note { margin: 0; }
 .rail-panel { min-width: 0; }
@@ -38,21 +41,80 @@
 
 /* ---------- an editor ---------- */
 .rule-ed { display: grid; gap: var(--sp-3); min-width: 0; }
+/* an editor's own controls (week view, days, range control, its pills and choices) are in its kind's color */
+.rule-ed[data-type="scheduled"] { --k: var(--k-sched); }
+.rule-ed[data-type="time_limit"], .rule-ed[data-type="switch_limit"] { --k: var(--k-limit); }
+.rule-ed[data-type="permanent"] { --k: var(--k-block); }
+.rule-ed[data-type="temporary"] { --k: var(--k-temp); }
+.rule-ed :is(.pill, .seg button)[aria-pressed="true"] { background: var(--k, var(--brand)); color: var(--on-k); }
 .rule-ed p { margin: 0; text-wrap: pretty; }
 .rule-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-width: 0; }
 .rule-lbl { color: var(--text-2); }
 .rule-amt { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .rule-amt .input, .rule-ed .input.rule-box { width: calc(88px * var(--s)); text-align: center; }
+/* a limit's day, week and month boxes: one under the other, after their label */
+.rule-ed .rule-periods { display: grid; grid-template-columns: max-content max-content; justify-content: start; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.rule-ed .rule-periods > .rule-lbl { grid-row: span 3; align-self: start; line-height: var(--control-h); }
+.rule-ed .rule-periods > .rule-amt { grid-column: 2; }
 .rule-ed .input[aria-invalid="true"], .rule-ed .stepper:has(input[aria-invalid="true"]) { border-color: var(--k-block); }
-.rule-ed .win-row[aria-invalid="true"] { box-shadow: inset 3px 0 0 var(--k-block); padding-left: var(--sp-2); }
-.rule-err { color: var(--k-block); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.rule-ed .win-row[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--k-block); }
+.rule-err { color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .rule-hint { color: var(--text-2); font-size: var(--fs-sm); }
 .rule-ed .day-grid .input { width: 100%; text-align: center; padding: 0 var(--sp-1); }
 .rule-ed .day-grid { max-width: calc(560px * var(--s)); }
 .rule-ed .day-grid label { gap: var(--sp-1); justify-items: stretch; }
 .rule-ed .day-grid .input:disabled, .rule-amt .input:disabled { opacity: .45; cursor: not-allowed; }
 .rule-fill .input { width: calc(64px * var(--s)); text-align: center; }
-.rule-ed .win-row { padding-left: 0; }
-.rule-ed .win-row .grow { min-width: 0; }
 .rule-ed .pill:focus-visible { outline-offset: 1px; }
 .rule-ed [data-f="gap"] { width: calc(64px * var(--s)); }
+
+/* ---------- By time: the week view (js/rules/weekview.js), with a fixed column for the day names that aligns range
+   controls with the day tracks ---------- */
+.rule-ed .hw-week { display: grid; grid-template-columns: calc(32px * var(--s)) minmax(0, 1fr); align-items: center;
+  gap: calc(4px * var(--s)) var(--sp-2); padding: var(--sp-1) 0; }
+.rule-ed .hw-dn { color: var(--text-2); font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
+.rule-ed .hw-track { position: relative; height: calc(14px * var(--s)); margin: 0 calc(9px * var(--s)); border-radius: var(--r-xs); background: var(--surface-3); }
+.rule-ed .hw-g { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.rule-ed .hw-seg { position: absolute; top: calc(3px * var(--s)); bottom: calc(3px * var(--s)); min-width: 2px; border-radius: 2px; background: var(--k, var(--brand)); cursor: pointer; }
+.rule-ed .hw-seg.sel { top: 0; bottom: 0; z-index: 1; }
+.rule-ed .hw-scale { position: relative; height: calc(22px * var(--s)); margin: 0 calc(9px * var(--s)); color: var(--text-2); font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
+.rule-ed .hw-axis { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line-strong); }
+.rule-ed .hw-scale i { position: absolute; top: 0; width: 1px; height: calc(4px * var(--s)); background: var(--line-strong); }
+.rule-ed .hw-scale i.big { height: calc(7px * var(--s)); background: var(--text-3); }
+.rule-ed .hw-scale span { position: absolute; top: calc(8px * var(--s)); transform: translateX(-50%); }
+.rule-ed .hw-scale span:first-of-type { transform: none; }
+.rule-ed .hw-scale span:last-of-type { transform: translateX(-100%); }
+
+/* ---------- By time: one row per window: days, From and To, the range control (js/rules/hoursbar.js), remove ---------- */
+.rule-ed .hw-list { container-type: inline-size; display: grid; gap: var(--sp-1); min-width: 0; }
+.rule-ed .hw-row { display: grid; grid-template-columns: auto auto minmax(calc(120px * var(--s)), 1fr) auto; grid-template-areas: "days times bar del";
+  align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2); border-radius: var(--r-md); }
+.rule-ed .hw-row + .hw-row { border-top: 0; }
+.rule-ed .hw-row.sel { background: var(--surface-2); }
+.rule-ed .hw-row .days { grid-area: days; gap: calc(3px * var(--s)); }
+.rule-ed .hw-row .days button { width: calc(24px * var(--s)); height: calc(24px * var(--s)); border: 0; border-radius: var(--r-sm);
+  background: var(--surface-3); color: var(--text-2); font-size: var(--fs-cap); font-weight: var(--fw-semibold); }
+.rule-ed .hw-row .days button:hover { color: var(--text); }
+.rule-ed .hw-row .days button[aria-pressed="true"] { background: var(--k, var(--brand)); color: var(--on-k); }
+.rule-ed .hw-times { grid-area: times; display: flex; align-items: center; gap: calc(6px * var(--s)); white-space: nowrap; min-width: 0; }
+/* a hidden note still has its place, and the range control does not move during a drag */
+.rule-ed .hw-next { display: inline-block; width: calc(100px * var(--s)); }
+.rule-ed .hw-row .hb { grid-area: bar; min-width: 0; }
+.rule-ed .hw-row [data-remove] { grid-area: del; }
+@container (max-width: 620px) {
+  .rule-ed .hw-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "days times del" "bar bar bar"; column-gap: var(--sp-2); }
+  .rule-ed .hw-row .days { gap: 2px; }
+  .rule-ed .hw-row .hb { margin: 0 calc(-1 * var(--sp-2)) 0 calc(32px * var(--s)); }    /* under the week view's day tracks */
+}
+@container (max-width: 440px) {
+  .rule-ed .hw-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "days del" "times times" "bar bar"; }
+}
+.rule-ed .hb { padding: 0 calc(9px * var(--s)); }
+.rule-ed .hb-track { position: relative; height: calc(8px * var(--s)); margin: calc(6px * var(--s)) 0; border-radius: var(--r-pill);
+  background: var(--surface-3); cursor: pointer; touch-action: none; }
+.rule-ed .hb-fill { position: absolute; top: 0; bottom: 0; border-radius: var(--r-pill); background: var(--k, var(--brand)); }
+.rule-ed .hb-h { position: absolute; top: 50%; width: calc(18px * var(--s)); height: calc(18px * var(--s)); margin: calc(-9px * var(--s)) 0 0 calc(-9px * var(--s));
+  border-radius: 50%; background: var(--k, var(--brand)); box-shadow: 0 0 0 2px var(--surface); cursor: grab; }
+.rule-ed .hb-h:active { cursor: grabbing; }
+.rule-ed .hb-h:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.rule-ed .hb-off .hb-fill, .rule-ed .hb-off .hb-h { visibility: hidden; }

@@ -81,11 +81,12 @@ def test_the_hours_chart_has_07_to_22_and_marks_the_peak_and_two_more(shell, pag
     chart = '[data-k="chart"] svg.ch'
     bars = page.locator(f"{chart} path.ch-bar")
     assert bars.count() >= 16
-    assert page.locator(f"{chart} path.ch-bar.now").count() == 1 and page.locator(f"{chart} path.ch-bar.over").count() == 2
+    assert page.locator(f"{chart} path.ch-bar.peak").count() == 1 and page.locator(f"{chart} path.ch-bar.over").count() == 2
+    assert page.locator(f"{chart} path.ch-bar.now").count() == 0               # (the accent is only for today's bar)
     d = harness.api.screentime_get("switches", "Today")["data"]["hours"]["counts"]
     peak = d.index(max(d))
     tips = page.eval_on_selector_all(f"{chart} rect.ch-hit", "els => els.map(e => e.getAttribute('data-tip'))")
-    assert any(t.startswith(f"{peak:02d}:00-") and t.endswith(f"{max(d)} switches") for t in tips)
+    assert any(t.startswith(f"{peak:02d}:00 to ") and t.endswith(f"{max(d)} switches") for t in tips)
 
 
 def test_the_label_follows_the_range_and_the_chart_updates_in_place(shell, page, harness):
@@ -305,12 +306,13 @@ def test_the_cells_are_reused_when_the_month_changes(shell, page, harness):
     assert page.evaluate("() => window.__cells.length === 42 && window.__cells.every((c, i) => c === document.querySelectorAll('[data-pane=\"calendar\"] .dc')[i])")
 
 
-def test_the_help_button_explains_the_colours(shell, page, harness):
+def test_the_help_button_explains_the_shades(shell, page, harness):
     open_st(shell, page)
     go_tab(page, "calendar")
     page.click('[data-pane="calendar"] [data-k="help"]')
     page.wait_for_selector("dialog[open]")
-    assert "red dot" in page.inner_text("dialog[open]")
+    text = page.inner_text("dialog[open]")
+    assert "stronger shade" in text and "have a dot" in text and "red" not in text
     page.keyboard.press("Escape")
 
 

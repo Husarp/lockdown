@@ -13,8 +13,8 @@ export function pickKind(kinds) {
 
 export const unlockLabel = (kind) => `Unlock for ${kind.minutes} min`;
 
-/** "Confirm - uses 1 of 3" (+ "this week" when there are several kinds, so it is clear which one). */
-export const confirmLabel = (kind, several) => `Confirm - uses 1 of ${kind.left}${several ? ` ${kind.per_text}` : ""}`;
+/** "Confirm (uses 1 of 3)", with "this week" when there are several kinds. */
+export const confirmLabel = (kind, several) => `Confirm (uses 1 of ${kind.left}${several ? ` ${kind.per_text}` : ""})`;
 
 /** What a kind says about itself: "3 of 3 left this week · resets Mon 12 Oct 00:00" / "none left · resets ...". */
 export function kindText(kind) {
@@ -33,7 +33,7 @@ const STYLE = `<style>
 .em-kind input { position: absolute; opacity: 0; pointer-events: none; }
 .em-kind { position: relative; }
 .em-kind:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
-.em-err { color: var(--k-block); font-size: var(--fs-sm); }
+.em-err { color: var(--text); font-size: var(--fs-sm); }
 .em-err:empty { display: none; }
 </style>`;
 
@@ -53,7 +53,7 @@ export async function openEmergency({ onDone } = {}) {
     `<span class="grow"><b>${k.minutes} min</b><span class="small muted">${esc(kindText(k))}</span></span>` +
     `<span class="uses" aria-hidden="true">${Array.from({ length: k.allowed }, (_, i) => `<i class="${i < k.allowed - k.left ? "used" : ""}"></i>`).join("")}</span></label>`).join("");
   const body = `${STYLE}<p class="small muted">Lift all personal app and site blocks for the chosen duration. Blocking alerts are silent during the unlock.</p>
-    <div class="stack-sm"><span class="cap">How long</span><div class="em-kinds" data-k="kinds">${kindsHtml}</div></div>
+    <div class="stack-sm"><span class="cap">Duration</span><div class="em-kinds" data-k="kinds">${kindsHtml}</div></div>
     <p class="em-err" data-k="err" role="alert"></p>`;
 
   const handle = openDialog({ key: "emergency", title: "Emergency unlock", body, buttons: [{ label: "Close", value: "closed" }] });
@@ -68,7 +68,7 @@ export async function openEmergency({ onDone } = {}) {
     const kind = kinds.find((k) => k.id === chosen);
     const next = kind && kind.left > 0
       ? confirmButton({ label: unlockLabel(kind), confirmLabel: confirmLabel(kind, several), cls: "btn btn-primary", onConfirm: unlock })
-      : el(`<span class="small muted grow">${esc(kinds.length ? `No emergency unlocks left - next one ${nextUse(kinds)}` : "No emergency unlock set up.")}</span>`);
+      : el(`<span class="small muted grow">${esc(kinds.length ? `No emergency unlocks left until ${nextUse(kinds)}.` : "No emergency unlock set up.")}</span>`);
     if (button) button.replaceWith(next); else foot.append(next);
     button = next;
   };

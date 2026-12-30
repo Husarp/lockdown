@@ -5,6 +5,7 @@ Used by the service (db.blocks) and the GUI - standard library only."""
 import json
 from datetime import datetime, timedelta
 
+import site_categories
 from blocker.apps import block_flags, exe_name, make_block_type
 from rules import TIME_FMT, schedule_until
 
@@ -171,6 +172,9 @@ def targets(mode: dict, items: list[dict], groups: list[dict], categories: dict[
         in_groups = any(item["id"] in g["members"] for g in groups if g["id"] in mode.get("groups", []))
         if in_cat or item["id"] in mode.get("items", []) or in_groups:
             add(item)
+            if item["item_type"] == "category":          # (a category stands for what is in it)
+                for member in category_members({item["target"]}, items, categories, block_type=item.get("block_type")):
+                    add(member)
     for item in category_members(cats, items, categories, blocklist=False):
         add(item)
     for extra in mode.get("extra", []):
@@ -191,8 +195,9 @@ def targets(mode: dict, items: list[dict], groups: list[dict], categories: dict[
 def category_members(cats: set[str], items: list[dict], categories: dict[tuple[str, str], str],
                      blocklist: bool = True, block_type: str | None = None) -> list[dict]:
     """Everything in `cats`: the sites and apps you put in that category on Screen Time (made-up items, id None)
-    and - with blocklist=True - the things on your blocklist that count as being in it. A category means the
-    same for a mode and for a blocker on the category itself."""
+    and, with blocklist=True, the blocklist items that count as part of the category. For a category of the built-in
+    site list ("list:news"), all sites of the category, blocked with `block_type` (site_categories.py). A category
+    means the same for a mode and for a blocker on the category."""
     cats = category_keys(cats)
     out, seen = [], set()
 
@@ -211,6 +216,10 @@ def category_members(cats: set[str], items: list[dict], categories: dict[tuple[s
             add({"id": None, "display_name": name, "target": name, "item_type": kind,
                  "block_type": (block_type or "close") if kind == "app" else None,
                  "app_path": None, "notify": None})
+    for key in sorted(cats):
+        if site_categories.is_list(key):
+            for member in site_categories.members(key, block_type):
+                add(member)
     return out
 
 

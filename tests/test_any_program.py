@@ -132,7 +132,7 @@ def test_program_file_resolves_shortcuts():
         applist.program_file(r"C:\Users\me\Desktop\Notes.lnk", read)
     with pytest.raises(ValueError, match="Couldn't read"):
         applist.program_file(r"C:\Users\me\Desktop\Broken.lnk", read)
-    with pytest.raises(ValueError, match="not notes.txt"):
+    with pytest.raises(ValueError, match="notes.txt can't be blocked"):
         applist.program_file(r"C:\x\notes.txt", read)
 
 

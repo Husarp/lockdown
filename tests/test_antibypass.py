@@ -182,7 +182,7 @@ def test_time_zone_change_counts_after_24_hours():
     state, shift, _ = zone_step(state, "Central European Standard Time", 3600, 100)     # winter time: follows
     assert shift == 0 and state["offset"] == 3600
     state, shift, msg = zone_step(state, "Pacific Standard Time", -25200, 200)         # someone changes the zone
-    assert shift == 3600 + 25200 and "keeps Central European" in msg
+    assert shift == 3600 + 25200 and "Central European Standard Time is used for 24 more hours" in msg
     state, shift, msg = zone_step(state, "Pacific Standard Time", -25200, 200 + ZONE_DELAY_SEC - 1)
     assert shift == 3600 + 25200 and msg is None
     state, shift, msg = zone_step(state, "Pacific Standard Time", -25200, 200 + ZONE_DELAY_SEC)

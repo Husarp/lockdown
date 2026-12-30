@@ -26,8 +26,8 @@ test("listStatus is the 5-condition table", () => {
   assert.deepEqual(s({ state: "downloading", text: "12.3 of 44.8 MB (part 1 of 2)" }), { count: "…", text: "downloading 12.3 of 44.8 MB (part 1 of 2)" });
   assert.deepEqual(s({ state: "updated", count: 1234567, updated: "2026-10-11T15:00:00" }), { count: "1,234,567", text: "updated 42 min ago" });
   assert.deepEqual(s({ state: "update_failed", count: 99 }), { count: "99", text: "update failed · retrying in 1 h" });
-  assert.deepEqual(s({ state: "failed" }), { count: "–", text: "download failed · retrying in 1 h" });
-  assert.deepEqual(s({ state: "waiting" }), { count: "–", text: "waiting for the service" });
+  assert.deepEqual(s({ state: "failed" }), { count: "", text: "download failed · retrying in 1 h" });
+  assert.deepEqual(s({ state: "waiting" }), { count: "", text: "waiting for the service" });
   assert.deepEqual(s({ state: "off" }), { count: "", text: "off" });
 });
 
@@ -187,4 +187,12 @@ test("countText of a list", () => {
   assert.equal(ml.countText(0), "0 sites");
   assert.equal(ml.countText(1), "1 site");
   assert.equal(ml.countText(20000), "20,000 sites");
+});
+
+test("listStatus names each source a partial download left out", () => {
+  const row = { state: "partial", count: 2917, missing: [{ source: "URLhaus", error: "HTTP Error 410: Gone" }], retry: true };
+  assert.deepEqual(pl.listStatus(row, NOW), { count: "2,917", text: "URLhaus failed (HTTP Error 410: Gone) · retrying in 1 h" });
+  assert.deepEqual(pl.listStatus({ ...row, retry: false }, NOW), { count: "2,917", text: "URLhaus failed (HTTP Error 410: Gone)" });
+  const two = [{ source: "HaGeZi", error: "TimeoutError: timed out" }, { source: "URLhaus", error: "HTTP Error 503: Service Unavailable" }];
+  assert.equal(pl.missingText(two), "HaGeZi failed (TimeoutError: timed out); URLhaus failed (HTTP Error 503: Service Unavailable)");
 });

@@ -7,6 +7,7 @@ programs and Windows' core processes can't be picked).
 """
 import sys
 
+import search_limits
 from blocker.apps import PROGRAM_TYPES, PROTECTED, exe_name, hosted_kind, interpreter
 from resident import catalog as app_catalog
 
@@ -43,15 +44,17 @@ def long_path(path: str | None) -> str | None:
 
 @read
 def apps_list(ctx, filter="all", query=""):
-    """The apps to pick from: {apps: [{name, exe, path, running, steam}] (best match first, at most 60), total,
-    loading}. `filter`: "all" / "running" / "games". While the catalog is still loading `loading` is true and the page
-    asks again when it gets the `apps_ready` push."""
+    """The apps to pick from: {apps: [{name, exe, path, running, steam}] (best match first, at most the App browser's
+    cap of Settings > Search, 0 = no limit), total, loading}. `filter`: "all" / "running" / "games". While the catalog
+    is loading, `loading` is true, and the page requests the list again after the `apps_ready` push."""
     filter = filter or "all"
     if filter not in app_catalog.FILTERS:
         raise ApiError("Unknown filter.")
     if not isinstance(query, str):
         raise ApiError("Bad request: the search must be text.")
-    return _catalog(ctx).search(filter, query)
+    found = _catalog(ctx).search(filter, query, search_limits.cap(ctx.db, "apps"))
+    found.pop("scores", None)                      # (the ranking's own numbers: the page has no use for them)
+    return found
 
 
 @core.internal

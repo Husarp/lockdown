@@ -407,7 +407,7 @@ def test_unlock_accepts_only_a_configured_kind(env):
         assert not unlock(env, kind)["ok"], kind
     assert not unlock(env, "t1", 600)["ok"]
     assert not unlock(env, "t1", True)["ok"]
-    assert unlock(env, "no-such-kind")["error"] == "That kind is gone - pick another."
+    assert unlock(env, "no-such-kind")["error"] == "That kind was deleted. Pick another one."
     assert env.db.unlocks_since(NOW - timedelta(days=1)) == []
 
 

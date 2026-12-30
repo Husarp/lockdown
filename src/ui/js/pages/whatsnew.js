@@ -5,7 +5,7 @@ let notes;
 
 export function mount(el, page) {
   el.innerHTML = `<div class="page" style="max-width:760px">
-    <div class="page-h"><div class="grow"><h1>What's new</h1></div>
+    <div class="page-h"><div class="grow"><h1>Release notes</h1></div>
       <button class="btn btn-sm" type="button">About</button></div>
     <div class="stack" data-release-notes></div>
   </div>`;

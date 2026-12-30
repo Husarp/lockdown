@@ -133,7 +133,7 @@ def test_the_two_switches_are_saved(rig, shell, page, harness):
 @pytest.mark.parametrize("found, kind, text", [
     (None, "unreachable", "Couldn't ask GitHub just now"),
     (release(), "installable", "Lockdown 9.9.9 is out (40 MB)."),
-    (release(asset=None), "page", "Lockdown 9.9.9 is out - open the GitHub page to get it."),
+    (release(asset=None), "page", "Lockdown 9.9.9 is available on the GitHub page."),
     (release(version="0.0.1", newer=False), "newest", "This is the newest version."),
 ])
 def test_check_now_shows_each_outcome(rig, shell, page, found, kind, text):
@@ -194,7 +194,7 @@ def test_the_banner_appears_on_another_page_after_an_update_push_and_can_be_hidd
     text = banner(page).inner_text()
     assert "Lockdown 9.9.9 is available" in text
     assert banner(page).locator("button", has_text="Update").count() == 1
-    assert banner(page).locator("button", has_text="What's new").count() == 1
+    assert banner(page).locator("button", has_text="Release notes").count() == 1
     banner(page).locator('button[aria-label="Hide"]').click()
     assert banner(page).count() == 0
     push("update", {"seq": 2, "found": {"version": "9.9.9", "size": SIZE, "installable": True}})
@@ -230,7 +230,7 @@ def test_whats_new_goes_to_the_about_page(rig, shell, page, push):
     shell(route="dashboard")
     push("update", {"seq": 1, "found": {"version": "9.9.9", "size": SIZE, "installable": True}})
     banner(page).wait_for()
-    banner(page).locator("button", has_text="What's new").click()
+    banner(page).locator("button", has_text="Release notes").click()
     page.wait_for_selector('[data-page="about"] [data-a="ver"]')
     assert page.evaluate("location.hash") == "#about"
 

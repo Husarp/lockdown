@@ -47,7 +47,7 @@ def test_the_page_shows_every_part(shell, page, harness):
     assert len(set(tops[:4])) == 1 and len(set(tops[4:])) == 1 and tops[4] > tops[0]
     for label in ("Don't repeat for the same site within", "Show as", "Warn me", "While I'm using it, remind me again every",
                   "Notify me when a block starts", "Every", "Per-site override", "Send a test",
-                  "Warn before the app in front gets blocked - even in games and muting modes", "Minutes before",
+                  "Warn before the app in front gets blocked, even in games and muting modes", "Minutes before",
                   "Play a short sound"):
         assert label in page.inner_text(".nt"), label
     assert page.locator('[data-seg="nfmt"] button').all_inner_texts() == [

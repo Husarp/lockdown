@@ -55,7 +55,7 @@ def test_what_weakens_the_check():
     old = {**CFG, "words": ["abc", "def"]}
     assert kw.looser(old, {**old, "words": ["abc", "def", "ghi"], "action": "back"}) == []   # more words: fine
     assert kw.looser(old, {**old, "lists": {**CFG["lists"], "adult_pl": False}}) == \
-        ["Turn the Adult words - Polish list off"]
+        ["Turn the Adult words (Polish) list off"]
     assert kw.looser(old, {**old, "off": ["milf*"], "words": ["abc"]}) == ["Stop blocking 2 words: def, milf*"]
     assert kw.looser(old, {**old, "exceptions": ["reddit.com"]}) == ["New exceptions: reddit.com"]
     assert kw.looser(old, {**old, "enabled": False, "safesearch": False}) == \

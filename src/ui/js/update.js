@@ -49,7 +49,7 @@ function renderBanner() {
   if (!host) return;
   if (f) hideWhatsNew();
   if (!f || f.version === state.closed) { host.banners.hide("update"); return; }
-  const actions = [{ label: "What's new", onClick: () => host.go("about") }];
+  const actions = [{ label: "Release notes", onClick: () => host.go("about") }];
   if (f.installable) actions.push({ label: "Update", primary: true, onClick: () => openUpdateDialog() });
   else actions.push({ label: "Open the page", primary: true, onClick: () => ld.call("open_url").catch((e) => toast(e.message)) });
   host.banners.show("update", {
@@ -70,7 +70,7 @@ async function showWhatsNew() {
   if (!version || state.found || !ld.isVisible()) return;
   host.banners.show("whats-new", {
     tone: "k-brand", icon: "sparkle", order: 3,
-    actions: [{ label: `What's new in ${version} ›`, onClick: () => { hideWhatsNew(); host.go("whatsnew"); } }],
+    actions: [{ label: `Release notes for ${version}`, icon: "chev-r", onClick: () => { hideWhatsNew(); host.go("whatsnew"); } }],
     onClose: hideWhatsNew,
   });
   whatsNewTimer = setTimeout(hideWhatsNew, WHATS_NEW_NOTICE_MS);
@@ -90,7 +90,8 @@ function paintDialog() {
   if (!dialog) return;
   const dl = state.dl, v = downloadView(dl);
   setText(dialog.s, v.text || "Starting…");
-  dialog.s.style.color = v.tone === "bad" ? "var(--k-block)" : v.tone === "ok" ? "var(--ok)" : "";
+  dialog.s.classList.toggle("t-bad", v.tone === "bad");       // (the state's dot before neutral words: css/status.css)
+  dialog.s.classList.toggle("t-ok", v.tone === "ok");
   setText(dialog.n, v.nums);
   const w = `${v.pct}%`;
   if (dialog.bar.style.width !== w) dialog.bar.style.width = w;
@@ -143,11 +144,11 @@ export async function openUpdateDialog() {
   if (!f || !f.installable) return;
   const body = document.createElement("div");
   body.className = "stack";
-  body.innerHTML = `<div class="hstack"><span class="logo-tile" style="width:40px;height:40px;border-radius:8px">${ic("logo")}</span>` +
+  body.innerHTML = `<div class="hstack"><span class="logo-tile k-brand" style="width:40px;height:40px;border-radius:8px">${ic("logo")}</span>` +
     `<div class="grow"><b></b><p class="small muted" data-up="sub"></p></div></div>` +
     `<div class="stack-sm"><div class="hstack small"><span class="grow" data-up="s"></span><span class="num muted" data-up="n"></span></div>` +
     `<div class="meter k-brand"><i data-up="bar" style="width:0%"></i></div></div>` +
-    `<div class="stack-sm"><span class="cap">What's new</span><ul class="changelog small" data-up="notes"></ul>` +
+    `<div class="stack-sm"><span class="cap">Release notes</span><ul class="changelog small" data-up="notes"></ul>` +
     `<div data-up="more" hidden><button class="btn btn-sm" type="button">Release notes on GitHub</button></div></div>` +
     `<p class="small faint">Your settings are kept. Blocking pauses briefly while setup replaces the program and restarts Lockdown.</p>`;
   body.querySelector("b").textContent = `Lockdown ${f.version}`;

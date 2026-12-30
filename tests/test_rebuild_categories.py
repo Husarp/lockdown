@@ -227,7 +227,7 @@ def test_the_list_starts_with_the_built_ins(api):
     rows = data(api.categories_list())
     assert [r["key"] for r in rows] == ["productive", "neutral", "games", "distracting", "unassigned"]
     assert all(r["builtin"] for r in rows)
-    assert rows[0]["color"] == "#27AE60" and rows[0]["color_light"] == "#1E7A46"      # dark / light variants
+    assert rows[0]["color"] == "#47B777" and rows[0]["color_light"] == "#0D8124"      # dark / light variants
 
 
 # ---------------------------------------------------------------- free: status "free" writes at once

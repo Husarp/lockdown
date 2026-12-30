@@ -192,7 +192,7 @@ def test_check_outcomes_are_mapped_to_words():
     newer = update_flow.outcome(release())
     assert newer["kind"] == "installable" and newer["text"] == "Lockdown 9.9.9 is out (40 MB)."
     page = update_flow.outcome(release(asset=None))
-    assert page["kind"] == "page" and "open the GitHub page" in page["text"] and not page["installable"]
+    assert page["kind"] == "page" and "on the GitHub page" in page["text"] and not page["installable"]
     same = update_flow.outcome(release(version="0.0.1", newer=False))
     assert same["kind"] == "newest" and same["text"] == "This is the newest version."
     assert update_flow.outcome(release(version="0.0.1", newer=False))["installable"] is False

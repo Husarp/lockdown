@@ -138,7 +138,7 @@ def test_a_game_counts_without_keyboard_or_mouse(tmp_path, monkeypatch):
 
 
 def _youtube_group(db):
-    """Adam's setup: YouTube in a group blocked 21:00-05:00 with 15 minutes allowed in those hours (one pot for
+    """Adam's setup: YouTube in a group blocked 21:00 to 05:00 with 15 minutes allowed in those hours (one pot for
     the group) and 2 h a day for the group; YouTube itself 1 h a day."""
     yt = db.add_item("YouTube", ["youtube.com", "googlevideo.com"], "site", rules=[])
     sched = rules.make_schedule("block", [(list(range(7)), "21:00", "05:00")])
@@ -436,7 +436,7 @@ def test_open_connections_are_taken_from_the_cache_before_it_is_flushed(monkeypa
     """The video stream's name (rr1---sn-....googlevideo.com) can't be resolved in advance; this PC's own DNS
     cache knows it - until the hosts rewrite flushes it."""
     e = object.__new__(service.Enforcer)
-    e.closing = {}
+    e.closing, e.dns_blocks = {}, {}                  # (as __init__ leaves them: on Windows the direct lookups read dns_blocks)
     monkeypatch.setattr(netlog, "dns_names", lambda: {"1.2.3.4": "rr1---sn-ab.googlevideo.com",
                                                       "5.6.7.8": "www.youtube.com", "9.9.9.9": "example.com",
                                                       "127.0.0.1": "youtube.com"})
