@@ -202,6 +202,9 @@ class FakeWindow:
     def restore(self):
         pass
 
+    def maximize(self):
+        pass
+
 
 class FakeWin(windows.Windows):
     def __init__(self):

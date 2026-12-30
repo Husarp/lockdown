@@ -626,7 +626,7 @@ def test_check_a_site(env):
     assert [x["key"] for x in check("https://www.Other-Shop.com/path")["lists"]] == ["scam"]
     assert [x["key"] for x in check("a.b.adult.example")["lists"]] == ["adult"]           # a "*." entry: subdomains too
     assert check("adult.example")["lists"][0]["key"] == "adult"
-    assert check("sub.fake-shop.com")["lists"] == []                                        # an exact entry: not subdomains
+    assert [x["key"] for x in check("sub.fake-shop.com")["lists"]] == ["scam"]            # a listed domain: subdomains too
     got = check("bet.example.com")
     assert got["lists"] == [{"key": "gambling", "name": "Gambling", "on": False, "mine": False}]
     assert check("nothing.example")["lists"] == []
