@@ -10,6 +10,7 @@ import monitor
 import service
 from blocker import connections, dns_adapters, dnsfilter, firewall, hosts, netlog
 from db import Database
+from wfp_fake import FakeWfp as NativeFirewall, program_id
 
 NOW = datetime(2026, 11, 24, 21)
 CHROME = r"C:\Chrome\chrome.exe"
@@ -17,34 +18,6 @@ CHROME_OTHER = r"D:\Chrome\chrome.exe"
 CHROME_NEW = r"C:\Chrome-2\chrome.exe"
 ZEN = r"E:\Zen\zen.exe"
 VIDEO4, VIDEO6 = "192.0.2.10", "2001:db8::10"
-
-
-class NativeFirewall:
-    def __init__(self, monkeypatch):
-        self.rules = {}
-        self.commands = []
-        self.fail = set()
-        monkeypatch.setattr(firewall, "_native_rules", lambda: list(self.rules.values()))
-        monkeypatch.setattr(firewall, "_netsh", self.netsh)
-
-    def netsh(self, action, _rule, *arguments):
-        args = dict(arg.split("=", 1) for arg in arguments)
-        name = args["name"].casefold()
-        self.commands.append((action, name))
-        if (action, name) in self.fail:
-            return False
-        if action == "delete":
-            self.rules.pop(name, None)
-        else:
-            self.add_native(name, args.get("program"), args.get("remoteip", "*"), args["description"])
-        return True
-
-    def add_native(self, name, path=None, ips="*", description=""):
-        self.rules[name.casefold()] = SimpleNamespace(
-            Name=name, ApplicationName=path or "", RemoteAddresses=ips, LocalAddresses="*",
-            Description=description, Direction=2, Action=0, Enabled=True, Profiles=0x7fffffff,
-            ServiceName="", InterfaceTypes="All", Protocol=17 if path else 256,
-            RemotePorts="443" if path else "", LocalPorts="*")
 
 
 @pytest.fixture
@@ -66,8 +39,6 @@ def test_quic_discovery_migrates_legacy_and_handles_multiple_paths(enforcer, nat
     e, tick = enforcer
     e.db.set_setting(service.QUIC_KEY, json.dumps({"chrome.exe": CHROME}))
     e._load_site_transport()
-    old = firewall.QUIC_PREFIX + "chrome.exe"
-    native.add_native(old, CHROME)
     procs = {1: ("chrome.exe", CHROME), 2: ("chrome.exe", CHROME_OTHER), 3: ("zen.exe", ZEN),
              4: ("embed.exe", r"C:\Embed\embed.exe")}
     monkeypatch.setattr(service.apps, "list_processes", lambda: [(p, value[0]) for p, value in procs.items()])
@@ -77,19 +48,20 @@ def test_quic_discovery_migrates_legacy_and_handles_multiple_paths(enforcer, nat
     e.update_quic(True)
     assert {rule.target for rule in e.quic_state.installed.values()} == {
         firewall.program_path(path) for path in (CHROME, CHROME_OTHER, ZEN)}
-    assert old.casefold() not in native.rules
+    # The old Windows Firewall rule name is never a WFP filter set. The saved evidence is deleted here, and
+    # firewall_legacy.py deletes the rule.
     assert not json.loads(e.db.get_setting(service.QUIC_KEY))["legacy"]
 
     other = firewall.quic_rule(CHROME_OTHER).name.casefold()
-    native.rules.pop(other)  # native loss with equal desired paths
+    native.sets.pop(other)  # filters lost with equal desired paths
     tick.now += 11
     e.update_quic(True)
     assert other in native.rules
 
-    native.rules[other].ApplicationName = CHROME
+    native.tamper(other, "app", program_id(CHROME))
     tick.now += 11
     e.update_quic(True)
-    assert native.rules[other].ApplicationName == firewall.program_path(CHROME_OTHER)
+    assert native.values(other, "app") == {program_id(firewall.program_path(CHROME_OTHER))}
 
     del procs[2]
     procs[5] = ("chrome.exe", CHROME_NEW)
@@ -118,7 +90,7 @@ def test_video_replacement_retry_and_partial_teardown(enforcer, native):
     new = firewall.video_rule([VIDEO6]).name.casefold()
     e.update_video_block()
     assert set(e.video_state.installed) == {old}
-    assert native.rules[old].RemoteAddresses == f"{VIDEO4},{VIDEO6}"
+    assert native.values(old, "remote_addr") == {VIDEO4, VIDEO6}
 
     e.dns_blocks = {"nflxvideo.net": {}}            # reset releases only YouTube
     native.fail.add(("add", new))
@@ -133,7 +105,8 @@ def test_video_replacement_retry_and_partial_teardown(enforcer, native):
     assert set(e.video_state.installed) == {old, new}
     assert e.video_state.pending_removal == {old}
 
-    # Restart can find the still-present old rule even though only Netflix evidence was persisted.
+    # A new Enforcer in the same service process (same WFP session) finds the old set, though only
+    # Netflix evidence was saved.
     e = service.Enforcer(e.db)
     e.dns_blocks = {"nflxvideo.net": {}}
     e.update_video_block()
@@ -149,20 +122,17 @@ def test_video_replacement_retry_and_partial_teardown(enforcer, native):
     assert not native.rules and not e.video_state.pending_removal
 
 
-def test_foreign_rule_and_unconfirmed_legacy_are_never_removed(enforcer, native, monkeypatch):
+def test_a_set_whose_identity_names_another_rule_is_replaced(enforcer, native, monkeypatch):
     e, _tick = enforcer
-    legacy = firewall.QUIC_PREFIX + "chrome.exe"
-    native.add_native(legacy, CHROME_OTHER)  # same old display name, different path
-    e.db.set_setting(service.QUIC_KEY, json.dumps({"chrome.exe": CHROME}))
-    e._load_site_transport()
-    quic = firewall.quic_rule(CHROME).name.casefold()
-    native.add_native(quic, CHROME, description="company policy")
+    quic = firewall.quic_rule(CHROME)
+    native.install(quic.name, firewall.quic_filters(program_id(CHROME_OTHER)), {"kind": "quic", "target": CHROME_OTHER})
+    native.commands.clear()
     monkeypatch.setattr(service.apps, "list_processes", lambda: [(1, "chrome.exe")])
     monkeypatch.setattr(service.apps, "process_path", lambda pid: CHROME)
     e.update_quic(True)
-    e.update_quic(False)
-    assert set(native.rules) == {legacy.casefold(), quic}
-    assert not native.commands
+    assert native.commands == [("delete", quic.name.casefold()), ("add", quic.name.casefold())]
+    assert set(e.quic_state.installed) == {quic.name.casefold()}
+    assert native.values(quic.name, "app") == {program_id(quic.target)}
 
 
 def test_cache_failure_preserves_remembered_cdn_and_never_cuts_shared_or_loopback(enforcer, monkeypatch, caplog):
@@ -237,7 +207,7 @@ def test_dns_bind_retry_restores_before_pointing_at_listening_filter(enforcer, t
         def wait(self, seconds):
             tick.now += seconds
 
-    def point(db, log, ready):
+    def point(db, log, ready, vpn=None):
         assert events[-1] == "listening"
         events.append("point")
         ready(["192.0.2.53"])

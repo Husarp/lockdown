@@ -7,8 +7,9 @@ sites. A listener on 127.0.0.1:80/443 records attempts to open blocked sites for
 Network log (every 2 s, own thread): new connections per app and site, kept for an hour.
 Protection lists (scam / phishing / malware / adult ...): downloaded daily, blocked by the DNS filter (own threads).
 Blocked apps (checked 4x per second): started while blocked -> killed at once; already open when the block
-began -> the tray agent asks them to close, force-killed after 10 s. Block type firewall/both adds a Windows
-Firewall rule ("Block internet"). "Minimize" is handled by the tray agent (it can see the desktop).
+began -> the tray agent sends a close request, force-killed after 10 s. Block type firewall/both adds WFP filters
+("Block internet", blocker/firewall.py). "Minimize" is handled by the tray agent, with access to the desktop. While
+the DNS filter is on, WFP filters block DNS to all other servers (the DNS lock, blocker/firewall.py).
 Needs admin/SYSTEM rights.
 
 Usage:
@@ -33,7 +34,7 @@ import antibypass
 import applog
 import enforcement_wake
 from blocker import apps, browser_policy, connections, dnsfilter, firewall, hosts, netlog, pause_request, protection, site_block
-from blocker import dns_adapters
+from blocker import dns_adapters, firewall_legacy
 import keywords
 from blocker.listener import BlockListener
 from db import Database
@@ -52,7 +53,7 @@ VISIT_DEDUPE_SEC = 10
 APP_CHECK_SEC = 0.25
 APP_GRACE_SEC = 10          # app already open when its block began: asked to close, force-killed after this
 LAUNCH_SLACK_SEC = 1        # started more than this after the block began = launched while blocked
-FIREWALL_KEY = "firewall_rules"   # JSON {exe: path} of firewall rules Lockdown has added
+FIREWALL_KEY = "firewall_rules"   # JSON {exe: path} of the app blocks in the running service's WFP session
 QUIC_KEY = "firewall_quic"        # known browser paths and any legacy rules still to migrate
 VIDEO_KEY = "firewall_video"      # remembered video address evidence
 MEDIA_PAGES = {"youtube.com": "googlevideo.com", "youtu.be": "googlevideo.com",
@@ -155,7 +156,8 @@ class Enforcer:
         self.block_since: dict[str, float] = {}    # exe -> when its block began
         self.helpers: dict[str, set[int]] = {}     # exe -> pids it started ("also close background processes")
         self.path_cache: dict[int, tuple[str, str]] = {}   # pid -> (exe, lowercase path)
-        self.firewalled: dict[str, str] = json.loads(db.get_setting(FIREWALL_KEY, "{}"))
+        self.firewalled: dict[str, str] = {}   # a new service process has a new WFP session, with no filters
+        self.firewall_losses = firewall.session_losses()
         self._load_site_transport()
         self.flush_at, self.flush_delay = None, INTERVAL_SEC
         self.stop = None
@@ -800,24 +802,35 @@ class Enforcer:
             log.info("Learned where %s is installed: %s", exe, path)
 
     def update_firewall(self):
-        """Firewall rules for blocked apps with block type 'firewall'/'both'; remove the rest."""
+        """Add WFP filters for blocked apps with block type 'firewall'/'both' and remove the rest. A failed change is
+        tried again on the next pass (the filtering engine may start later than the service at boot)."""
         wanted = {}
         for exe, b in self.app_blocks.items():
             if apps.firewalls(b["item"]["block_type"]):
                 path = b["item"]["app_path"] or self._learn_path(exe, b["item"]["id"])
                 if path:
                     wanted[exe] = path
+        losses = firewall.session_losses()
+        if losses != self.firewall_losses:     # a lost WFP session took its filters with it: all go in again
+            self.firewall_losses, self.firewalled = losses, {}
         if wanted == self.firewalled:
             return
-        for exe in set(self.firewalled) - set(wanted):
-            firewall.remove(exe)
-            log.info("Firewall rule removed: %s", exe)
+        done = {}
+        for exe, path in self.firewalled.items():
+            if exe in wanted:
+                continue
+            if firewall.remove(exe):
+                log.info("Firewall rule removed: %s", exe)
+            else:
+                done[exe] = path
         for exe, path in wanted.items():
-            if self.firewalled.get(exe) != path:
-                firewall.add(exe, path)
+            if self.firewalled.get(exe) == path:
+                done[exe] = path
+            elif firewall.add(exe, path):
+                done[exe] = path
                 log.info("Firewall rule added: %s (%s)", exe, path)
-        self.firewalled = wanted
-        self.db.set_setting(FIREWALL_KEY, json.dumps(wanted))
+        self.firewalled = done
+        self.db.set_setting(FIREWALL_KEY, json.dumps(done))
 
     def _learn_path(self, exe: str, item_id: int) -> str | None:
         """Exe path of a running copy of the app (for apps added by name only)."""
@@ -900,6 +913,11 @@ def dns_loop(enforcer: Enforcer, stop=None):
     server = None
     retry_at, retry_delay = float("-inf"), INTERVAL_SEC
     next_adapters = float("-inf")
+    dns_lock, lock_wanted = firewall.DnsLock(), False
+    tunnel_dns: list[str] = []   # DNS servers of connected VPN adapters, reachable through the DNS lock
+
+    def keep_tunnel_dns(found):
+        tunnel_dns[:] = found
     try:
         while not (stop and stop.is_set()):
             try:
@@ -931,17 +949,23 @@ def dns_loop(enforcer: Enforcer, stop=None):
                         log.info("DNS filter listening on IPv4 and IPv6 loopback")
                 if server is not None and now >= next_adapters:
                     next_adapters = now + DNS_ADAPTER_CHECK_SEC
-                    if filter_wanted(enforcer, safe):
-                        server.upstreams = dns_adapters.point_to_filter(db, log,
-                                                                        lambda value: setattr(server, "upstreams", value))
+                    lock_wanted = filter_wanted(enforcer, safe)
+                    if lock_wanted:
+                        server.upstreams = dns_adapters.point_to_filter(
+                            db, log, lambda value: setattr(server, "upstreams", value), vpn=keep_tunnel_dns)
                         if not server.upstreams:
                             log.warning("DNS filter has no usable adapter upstreams")
                     elif db.get_setting(dns_adapters.SAVED_KEY, "{}") != "{}":
                         dns_adapters.restore(db, log)
+                # DNS to other servers is blocked only while the filter is on and has an upstream server. The DNS
+                # servers of a connected VPN are allowed.
+                dns_lock.update(lock_wanted and server is not None and server.serving() and bool(server.upstreams),
+                                tunnel_dns)
             except Exception:
                 log.exception("DNS filter adapter configuration/upkeep failed")
             (stop.wait if stop else time.sleep)(INTERVAL_SEC)
     finally:
+        dns_lock.update(False)   # (before the adapters get their own DNS back)
         if server and stop is not None:
             try:
                 dns_adapters.restore(db, log)
@@ -988,14 +1012,13 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
         browser_policy.remove()
         db = Database()
         dns_adapters.restore(db, log)
-        for exe in json.loads(db.get_setting(FIREWALL_KEY, "{}")):
-            firewall.remove(exe)
+        legacy_removed = firewall_legacy.remove_legacy()   # (WFP filters end with the service's session)
         db.set_setting(FIREWALL_KEY, "{}")
         enforcer = Enforcer(db)
         enforcer.update_quic(False)
         enforcer.update_video_block()
         pending = enforcer.quic_state.pending_removal | enforcer.video_state.pending_removal
-        incomplete = pending or not (enforcer.quic_state.verified and enforcer.video_state.verified)
+        incomplete = pending or not (enforcer.quic_state.verified and enforcer.video_state.verified) or not legacy_removed
         hosts.apply([])   # (the Lockdown section of the hosts file goes too)
         flushed = hosts.flush_dns()
         if incomplete or flushed is False:
@@ -1008,6 +1031,7 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
         enforcer.enforce_once()
         return 0
     log.info("Service started")
+    firewall_legacy.migrate(enforcer.db)
     from version import VERSION
     applog.set_source("service")
     applog.install_crash_hooks()
@@ -1036,6 +1060,7 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
         if dns_thread.is_alive():
             dns_thread.join(timeout=2)
         wake.close()
+        firewall.close()
     log.info("Service stopped")
     applog.process_stopped(enforcer.db)
     return 0

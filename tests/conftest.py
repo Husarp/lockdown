@@ -233,6 +233,17 @@ def _cover_glue_reads_only(monkeypatch):
     monkeypatch.setattr(overlay, "_user32", lambda: _ReadOnlyUser32(real()))
 
 
+# --------------------------------------------------------------------------- WFP filters, in memory
+@pytest.fixture(autouse=True)
+def _wfp_in_memory(request, monkeypatch):
+    """No test adds a real WFP filter: firewall.py talks to an in-memory store unless a test is marked `elevated`."""
+    if request.node.get_closest_marker("elevated"):
+        yield None
+        return
+    from wfp_fake import FakeWfp
+    yield FakeWfp(monkeypatch)
+
+
 # --------------------------------------------------------------------------- the window notes, on Windows too
 # resident/diag.py writes to %TEMP%\lockdown-newui.log, the file of the installed Lockdown. In tests the notes are
 # written to the test data folder.

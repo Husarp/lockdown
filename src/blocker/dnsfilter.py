@@ -204,6 +204,7 @@ class Server:
         self.pool = ThreadPoolExecutor(max_workers=32)
         self.on_block = None
         self.sockets = []
+        self.threads: list[threading.Thread] = []
         self.stopped = threading.Event()
 
     def start(self):
@@ -223,14 +224,19 @@ class Server:
                 sock.close()
             raise
         self.sockets = [sock for _, sock in sockets]
-        for target, sock in sockets:
-            threading.Thread(target=target, args=(sock,), daemon=True).start()
+        self.threads = [threading.Thread(target=target, args=(sock,), daemon=True) for target, sock in sockets]
+        for thread in self.threads:
+            thread.start()
 
     def close(self):
         self.stopped.set()
         for sock in self.sockets:
             sock.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
+
+    def serving(self) -> bool:
+        """Every listening thread is alive and the server isn't closed (the DNS lock follows this)."""
+        return not self.stopped.is_set() and bool(self.threads) and all(t.is_alive() for t in self.threads)
 
     def answer(self, msg: bytes, tcp: bool = False) -> bytes | None:
         q = question(msg)

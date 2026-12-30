@@ -4,8 +4,8 @@ Reason: the filter is the first DNS server on connected adapters (IPv4 "127.0.0.
 adapter's own servers are listed after the filter for lookups while the service is stopped. Tunnel and VPN adapters
 are never rewritten. The filter forwards to the DNS servers of the interface for internet traffic, the tunnel while a
 VPN is connected. Originals are saved for restore (uninstall, repair, all lists switched off).
-Globals: SAVED_KEY, TUNNEL_IF_TYPES, set_dns, is_tunnel, adapters, best_interface, choose_upstreams, plan,
-point_to_filter, network_upstreams, restore
+Globals: SAVED_KEY, TUNNEL_IF_TYPES, set_dns, is_tunnel, adapters, best_interface, choose_upstreams, tunnel_servers,
+plan, point_to_filter, network_upstreams, restore
 Standard library only (runs in the service)."""
 import ctypes
 import ipaddress
@@ -200,6 +200,22 @@ def choose_upstreams(servers: dict[str, list[str]], current: dict[str, dict], be
     return out
 
 
+def tunnel_servers(current: dict[str, dict]) -> list[str]:
+    """The DNS servers set on connected tunnel and VPN adapters (static IPv4, from the network, static IPv6). A WFP
+    address condition has no field for a scope id, and the list has no scope ids (fe80::1%12 is fe80::1)."""
+    found = []
+    for info in current.values():
+        if info.get("tunnel"):
+            for server in (s.split("%")[0] for s in _own(info["v4"]) + _own(info["dhcp"]) + _own(info["v6"])):
+                try:
+                    ipaddress.ip_address(server)
+                except ValueError:
+                    continue
+                if server not in found:
+                    found.append(server)
+    return found
+
+
 def plan(current: dict[str, dict], saved: dict[str, dict], best: int | None = None) -> tuple[dict, list, list[str]]:
     """The changes that set the filter as the first DNS server on all adapters except tunnels. `best`: interface index
     of the best route (best_interface()). Returns (saved originals, [(guid, servers, ipv6)] to set, upstream DNS
@@ -251,12 +267,15 @@ def _log_route(current: dict[str, dict], best: int | None, upstreams: list[str],
         log.info("DNS filter: internet route via %s, forwarding to %s", route, ", ".join(upstreams) or "no server")
 
 
-def point_to_filter(db, log=None, ready=None) -> list[str]:
-    """Make every adapter except tunnels use the filter (new networks too). Returns the upstream DNS servers."""
+def point_to_filter(db, log=None, ready=None, vpn=None) -> list[str]:
+    """Make every adapter except tunnels use the filter (new networks too). Returns the upstream DNS servers.
+    `vpn(servers)` hears the connected VPN adapters' own DNS servers (tunnel_servers)."""
     current, best = adapters(), best_interface()
     saved, changes, upstreams = plan(current, _load(db), best)
     if ready is not None:
         ready(upstreams)
+    if vpn is not None:
+        vpn(tunnel_servers(current))
     db.set_setting(SAVED_KEY, json.dumps(saved))
     for guid, servers, ipv6 in changes:
         err = set_dns(guid, servers, ipv6)

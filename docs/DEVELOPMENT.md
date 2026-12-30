@@ -111,8 +111,9 @@ The page for users is the [README](../README.md).
   force-closed after 10 s. "Minimize" keeps the app running but the tray agent minimizes it whenever it comes to the
   front; "Grey it" keeps it open too, but the whole screen goes grey while it is in front and the colour comes back
   when you leave it (the tray agent does it with Windows' Magnification API, no admin needed; Windows' own Color
-  filters are a separate setting, never touched - Lockdown only undoes the grey it applied); "Block internet" adds a
-  Windows Firewall rule. "Also close its background processes" (with Close app)
+  filters are a separate setting. Lockdown undoes only its own gray); "Block internet" adds
+  Windows Filtering Platform filters and also applies with Windows Firewall off. "Also close its background
+  processes" (with Close app)
   closes, once the app is gone, what it started and whatever runs from its install folder. Windows' own processes
   can't be blocked.
 - Groups (Blocking > Groups) hold shared rules; members inherit them, and a group daily limit is one total for
@@ -268,7 +269,10 @@ are in `assets/fonts`.
 
 - The hosts file has no wildcards and blocks only `reddit.com` and `www.reddit.com`. The DNS filter blocks all other
   subdomains of your sites and of the domains on the protection lists, for lookups that use the filter.
-- Lockdown does not change the DNS settings of tunnel and VPN adapters. Lookups that Windows sends to the DNS servers
-  of a connected VPN skip the DNS filter. The hosts file still blocks the exact names on your list.
 - Closing open connections works for IPv4 TCP only, and uses the site's IPs as resolved at block time
   (big sites on CDNs may use other IPs too).
+- While the DNS filter is on, WFP filters block DNS (ports 53 and 853) to all other servers, including DNS servers set
+  by hand and the fallback DNS. Stopping the service turns the filter and this block off.
+- Lockdown does not change the DNS settings of tunnel and VPN adapters, and the WFP filters allow the DNS servers of
+  these adapters. Lookups that Windows sends to the DNS servers of a connected VPN skip the DNS filter. The hosts file
+  still blocks the exact names on your list.
