@@ -26,6 +26,7 @@ def setup(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "INSTALL_DIR", tmp_path / "Lockdown")
     heartbeats = count()
     monkeypatch.setattr(module, "service_heartbeat", lambda: str(next(heartbeats)))
+    monkeypatch.setattr(module, "installed_version", lambda: None)   # (not the version of the Lockdown installed on this PC)
     return module
 
 

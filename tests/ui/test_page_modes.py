@@ -11,6 +11,7 @@ from datetime import timedelta
 import antibypass as ab
 import modes
 from harness import NOW
+from webapi import categories
 
 
 def open_page(shell, page, **kw):
@@ -289,7 +290,7 @@ def test_the_editor_for_a_new_mode_has_every_option(shell, page, harness):
     assert page.inner_text('.md-editor [data-k="title"]') == "New mode"
     assert page.get_attribute('.md-editor [data-k="name"]', "placeholder").startswith("e.g.")
     assert page.is_hidden('.md-editor [data-k="del"]')
-    assert page.locator(".md-editor [data-cat]").count() == 4
+    assert page.locator(".md-editor [data-cat]").count() == len(categories.BUILTIN)
     assert page.is_checked('.md-editor [data-cat="distracting"]') and not page.is_checked('.md-editor [data-cat="neutral"]')
     # the category checkboxes carry their colours
     assert re.fullmatch(r"#[0-9A-Fa-f]{6}", page.evaluate("getComputedStyle(document.querySelector('.md-cat')).getPropertyValue('--cat').trim()"))
