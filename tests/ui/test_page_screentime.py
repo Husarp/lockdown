@@ -494,7 +494,7 @@ def test_browse_all_apps_opens_the_app_browser_in_browse_mode(shell, page, harne
     open_st(shell, page)
     page.click('[data-pane="apps"] [data-k="browse"]')
     page.wait_for_selector("dialog[open] .ab-browse .ab-row")
-    assert "Right-click an app to set its category" in page.inner_text("dialog[open] .ab")
+    assert "options are in the right-click menu" in page.inner_text("dialog[open] .ab")
     page.keyboard.press("Escape")
 
 

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { siteCount, subText } from "../../../src/ui/js/suggest.js";
 import { rowOf, targetOf } from "../../../src/ui/js/targetpicker.js";
 import { groupOf, isListCategory } from "../../../src/ui/js/ways.js";
-import { categorySub, memberOfTarget, memberRows } from "../../../src/ui/js/pages/blocking/groups.js";
+import { categorySub, memberOfTarget, memberRows } from "../../../src/ui/js/pages/blocking/group_rows.js";
 
 const NEWS = { kind: "category", key: "list:news", name: "News", count: 55 };
 

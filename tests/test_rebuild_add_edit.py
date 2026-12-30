@@ -442,7 +442,7 @@ def test_adding_with_no_blocker_opens_the_existing_item(reddit):
 def test_adding_with_blockers_merges_them(reddit):
     got = new(reddit, {"kind": "site", "target": "reddit.com", "rules": [hours("22:00", "23:00")]})
     assert got["result"] == "merged" and got["id"] == reddit.reddit
-    assert got["notice"] == "Reddit was already on the list - blockers merged"
+    assert got["notice"] == "Reddit was already on the list. Blockers merged"
     assert set(rules_of(reddit, "Reddit")) == {"time_limit", "scheduled"}
     assert rules_of(reddit, "Reddit")["time_limit"]["daily_limit_min"] == 60          # (the one it had stays)
     assert len(reddit.db.list_items()) == 1

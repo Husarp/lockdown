@@ -457,7 +457,7 @@ def test_adding_what_is_on_the_list_with_blockers_merges_them(shell, page, env):
     tick(page, "permanent")
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Twitch was already on the list - blockers merged"
+    assert page.inner_text(NOTICE) == "✓ Twitch was already on the list. Blockers merged"
     assert {r["rule_type"] for r in items(env)["Twitch"]["rules"]} == {"scheduled", "permanent"}   # (what it had stays)
     assert len([i for i in env.db.list_items() if i["display_name"] == "Twitch"]) == 1
 

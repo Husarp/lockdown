@@ -381,25 +381,56 @@ def _merge(old: list[dict], new: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- adding, merging, saving
 
-def _add(d, spec: dict, target: dict, rules: list[dict]) -> dict:
+def _group_of(d, spec: dict) -> dict | None:
+    """The group for a new item (the Add tab's Group), or None. An id that isn't a whole number and a removed group
+    are mistakes."""
+    gid = spec.get("group_id")
+    if gid is None:
+        return None
+    if type(gid) is not int:
+        raise _Invalid([{"rule_type": None, "field": "group", "message": "The group id is not a whole number."}])
+    if gid not in d.groups:
+        raise _Invalid([{"rule_type": None, "field": "group", "message": "That group was removed. Choose another group."}])
+    return d.groups[gid]
+
+
+def _join(d, group: dict, item_id: int) -> bool:
+    """Put the item in the group as a plain member (the group's rules, no extra limits). False when it is in it already."""
+    if item_id in group["members"]:
+        return False
+    d.set_group(group["id"], group["name"], group["rules"], {**group["members"], item_id: {}})
+    return True
+
+
+def _add(d, spec: dict, target: dict, rules: list[dict], group: dict | None = None) -> dict:
     existing = d.find_item(target["targets"][0])
     if existing:
         name = existing["display_name"]
-        if not rules:       # nothing ticked: open it for editing, its blockers loaded
+        if not rules and not group:       # nothing ticked: open it for editing, its blockers loaded
             return {"result": "opened_existing", "id": existing["id"], "name": name,
                     "notice": f"{name} is already on the list - its blockers are loaded, change them and Save."}
-        d.set_rules(existing["id"], _merge(existing["rules"], rules))
+        joined = _join(d, group, existing["id"]) if group else False
+        if not rules:
+            return {"result": "grouped", "id": existing["id"], "name": name,
+                    "notice": f"{name} {'added to' if joined else 'is already in'} {group['name']}"}
+        current = d.find_item(target["targets"][0])        # (with Auto-save the join saved it: its id may be the real one now)
+        d.set_rules(current["id"], _merge(current["rules"], rules))
         note = " (it is disabled - enable it to apply them)" if existing.get("disabled") else ""
-        return {"result": "merged", "id": existing["id"], "name": name,
-                "notice": f"{name} was already on the list - blockers merged{note}"}
-    if not rules:
+        also = f". Group: {group['name']}" if joined else ""
+        return {"result": "merged", "id": current["id"], "name": name,
+                "notice": f"{name} was already on the list{note}. Blockers merged{also}"}
+    if not rules and not group:
         raise _Invalid([{"rule_type": None, "field": "rules", "message": "Tick at least one blocker."}])
     item = d.add_item(target["name"], target["targets"], target["source"], target["kind"], target["block_type"],
                       target["app_path"])
-    d.set_rules(item["id"], rules)
+    if group:                   # (first: an item without its own blocker needs a group)
+        _join(d, group, item["id"])
+    if rules:
+        current = d.find_item(target["targets"][0])    # (with Auto-save the join saved it: its id may be the real one now)
+        d.set_rules(current["id"], rules)
     saved = d.find_item(target["targets"][0])            # (with Auto-save it has its real id now)
-    return {"result": "added", "id": (saved or item)["id"], "name": target["name"],
-            "notice": f"{target['name']} blocker added"}
+    notice = f"{target['name']} added to {group['name']}" if group else f"{target['name']} blocker added"
+    return {"result": "added", "id": (saved or item)["id"], "name": target["name"], "notice": notice}
 
 
 def _edit(d, spec: dict, rules: list[dict]) -> dict:
@@ -426,9 +457,10 @@ def draft_submit_item(ctx, spec):
     """Add an item, or save the one being edited, over the draft.
     spec: {mode: "new" | "edit", rules: [form per ticked blocker (rule_forms)], name, ways: [flag]} and
       new:  kind "site" | "app" | "category", target (the address, the program's file name or path, the category's key),
-            app_path, picked (chosen from the app list rather than typed);
+            app_path, picked (chosen from the app list), group_id (the group for the new item, or
+            None, with a group no blocker is required);
       edit: id (the target itself can't change).
-    -> {dirty, autosave, change_summary, result: {result: added | merged | opened_existing | saved | deleted | invalid,
+    -> {dirty, autosave, change_summary, result: {result: added | merged | grouped | opened_existing | saved | deleted | invalid,
        id, name, notice | errors: [{rule_type, field, message}]}}. A mistake the owner can fix is `invalid` with its errors
     (rule_type null: the target, ways or "rules" as a whole), not an error. Something already on the list gets the new
     blockers merged into it; what loosens it while Anti-Bypass is locked comes back as {needs_challenge, ticket} and the
@@ -442,7 +474,7 @@ def draft_submit_item(ctx, spec):
 
         def mutate(d):
             d.refresh_if_clean()
-            return _add(d, spec, target, rules) if target else _edit(d, spec, _rules(ctx, spec, d))
+            return _add(d, spec, target, rules, _group_of(d, spec)) if target else _edit(d, spec, _rules(ctx, spec, d))
         return drafts.run_edit(ctx, mutate)
     except _Invalid as e:
         d = drafts.draft_of(ctx)

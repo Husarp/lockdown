@@ -37,6 +37,7 @@
 .ab-list { height: calc(var(--row-h-sm) * 9); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); flex: none; }
 .ab-row { grid-template-columns: var(--app-icon) minmax(0, 1fr) auto; width: 100%; box-sizing: border-box; cursor: pointer; }
 .ab-browse .ab-row { cursor: default; }
+.ab-many .ab-row { grid-template-columns: auto var(--app-icon) minmax(0, 1fr) auto; }
 .ab-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .ab-row .name { display: flex; align-items: baseline; gap: var(--sp-2); }
 .ab-row .name b { flex: none; max-width: 60%; }
