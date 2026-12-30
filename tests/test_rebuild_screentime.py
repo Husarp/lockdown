@@ -160,7 +160,7 @@ def test_categories_split_equals_the_old_one(fresh, rng):
     assert {k: v for k, v in got.items() if v} == {k: v for k, v in split.items() if v}
     assert sum(got.values()) == active
     assert donut["center"] == (stats.hm(active).replace(" h ", "h").replace(" m", "") if active else "0")
-    assert [p["key"] for p in donut["parts"]][:4] == ["productive", "neutral", "games", "distracting"]
+    assert [p["key"] for p in donut["parts"]][:6] == ["productive", "neutral", "games", "video", "social", "distracting"]
 
 
 def test_the_timeline_is_for_today_and_yesterday_only(fresh):
@@ -176,7 +176,8 @@ def test_the_timeline_is_for_today_and_yesterday_only(fresh):
         else:                                         # (a very broken-up day: the longest ones, in order)
             assert len(got) == st.MAX_SEGMENTS and got == sorted(got) and set(got) <= set(want)
         assert d["start_hour"] == min(6, int(rows[0]["minute"][11:13]))
-        assert {"idle", "productive"} <= set(d["names"]) and d["legend"][-1]["name"] == "Unclassified"
+        assert {"idle", "productive"} <= set(d["names"]) and d["legend"][-1]["name"] == "No activity"
+        assert d["legend"][-1]["about"] and all(e["about"] for e in d["legend"])
         assert d["names"]["unassigned"] == "Not assigned"
         assert any(c["key"] == "unassigned" and c["name"] == "Not assigned" for c in d["legend"])
     assert get(fresh.api, "overview", "7 days")["timeline"] is None
@@ -192,7 +193,7 @@ def test_trend_equals_the_daily_totals(fresh, rng):
     days = [TODAY - timedelta(days=span - 1 - i) for i in range(span)]
     vals = [daily.get(x.isoformat(), 0) for x in days]
     trend = d["trend"]
-    assert trend["title"] == f"Trend - last {span} days"
+    assert trend["title"] == f"Trend over the last {span} days"
     assert [p["value"] for p in trend["points"]] == [round(v / 60, 1) for v in vals]
     assert [p["avg"] for p in trend["points"]] == [round(sum(vals[max(0, i - 6):i + 1]) / len(vals[max(0, i - 6):i + 1]) / 60, 1)
                                                    for i in range(span)]
@@ -259,8 +260,8 @@ def test_the_trend_tooltip_lists_every_emergency_unlock_that_started_that_day(tm
     db.add_unlock([1], ["x"], at(9, 23, 50), at(10, 0, 20))             # past midnight: shows its real end
     d = get(api, "overview", "7 days")
     t = tips(d)
-    assert t["2026-10-08"][3:] == ["Emergency unlock 09:00–09:20", "Emergency unlock 14:05–14:25"]
-    assert t["2026-10-09"][3:] == ["Emergency unlock 23:50–00:20"]
+    assert t["2026-10-08"][3:] == ["Emergency unlock 09:00 to 09:20", "Emergency unlock 14:05 to 14:25"]
+    assert t["2026-10-09"][3:] == ["Emergency unlock 23:50 to 00:20"]
     assert t["2026-10-10"] == ["Sat, 10 Oct", "Screen time 0 m", "Week average 0 m"]       # (it started the day before)
     assert [p["unlocks"] for p in d["trend"]["points"]] == [0, 0, 0, 2, 1, 0, 0]
     assert "Emergency unlock" not in "".join(t["2026-10-07"])
@@ -397,10 +398,10 @@ def test_the_streaks_of_the_past_are_worked_out_once_a_day(tmp_path, monkeypatch
     start = datetime.combine(TODAY, datetime.min.time()) + timedelta(hours=8)
     db.add_unlock([1], ["x"], start, start + timedelta(hours=1))
     [row] = [x for x in get(api, "overview", "Today")["streaks"] if x["key"] == "no_unlock"]
-    assert (row["text"], row["sub"]) == ("Emergency unlock used today", "08:00–09:00")
+    assert (row["text"], row["sub"]) == ("Emergency unlock used today", "08:00 to 09:00")
     db.add_unlock([1], ["x"], start + timedelta(hours=7), start + timedelta(hours=7, minutes=20))
     [row] = [x for x in get(api, "overview", "Today")["streaks"] if x["key"] == "no_unlock"]
-    assert row["sub"] == "08:00–09:00, 15:00–15:20"                     # (every use of today, earliest first)
+    assert row["sub"] == "08:00 to 09:00, 15:00 to 15:20"                     # (every use of today, earliest first)
     # a change of the goal or more activity today is seen at once, too
     db.set_setting(st.GOAL_KEY, "0.5")
     assert [x["text"] for x in get(api, "overview", "Today")["streaks"] if x["key"] == "goal"] == ["Over your goal today"]

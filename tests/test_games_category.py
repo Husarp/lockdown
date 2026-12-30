@@ -70,7 +70,7 @@ def test_the_starter_list_puts_games_in_games(tmp_path):
     assert saved[("app", "cs2.exe")] == "games"          # the game
     assert saved[("app", "steam.exe")] == "distracting"  # the launcher it starts from
     assert saved[("site", "poki.com")] == "games"
-    assert saved[("site", "netflix.com")] == "distracting"
+    assert saved[("site", "netflix.com")] == "video"         # (streaming: Video, a kind of Distracting)
 
 
 def test_the_starter_list_moves_its_own_games_over_once(tmp_path):

@@ -191,6 +191,8 @@ class RetentionThread(threading.Thread):
                 return
 
     def run_once(self) -> int:
+        """The service runs it (service_writes: retention_run), at most a short stretch per call, until it is done."""
+        import service_writes
         from db import Database
         from trusted_time import now_from_db
         db = self._open_db() if self._open_db else Database()
@@ -198,9 +200,14 @@ class RetentionThread(threading.Thread):
             today = self._today() if self._today else now_from_db(db).date()
             if not due(db, today):
                 return 0
-            started = datetime.now()
-            n = run(db, today, self.stop_event)
+            started, n = datetime.now(), 0
+            while not self.stop_event.is_set():
+                answer = service_writes.write(db, "retention_run", now=datetime.combine(today, datetime.min.time()))
+                n += answer["rolled"]
+                if answer["done"] or not answer["rolled"]:
+                    break           # (done, or a stretch that rolled nothing: tried again at the next check)
             if n:
+                _announce()        # (the service deleted the rows: cached sums here are computed again)
                 log.info("Retention: rolled %d detail rows older than %s into daily totals (%.1f s)", n,
                          cutoff(today), (datetime.now() - started).total_seconds())
             return n

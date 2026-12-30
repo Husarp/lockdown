@@ -51,6 +51,7 @@ MAX_WORDS, MAX_WORD = 5000, 80
 MAX_ONLINE_LIST_EDIT_BYTES = 64 * 1024
 PREVIEW_TTL_SEC = 600         # a good preview can be connected for this long
 MAX_PREVIEWS = 2              # downloads running at once
+MAX_CONNECT_COUNT = 50_000_000  # sites a connected list may report (a preview stops at 150 MB of list)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _KEY = re.compile(r"[a-z0-9]{1,30}")              # (fullmatch: "$" would let a trailing line break in)
 OWN_LISTS = {"words": ("Your words", "a word or a few words"),
@@ -318,13 +319,14 @@ def _set_enabled(cfg: dict, key: str, on: bool):
 # ---------------------------------------------------------------- reads
 
 def _state(info: dict, enabled: bool, progress: dict | None, key: str) -> tuple[str, int | None]:
-    """The 5-condition table of the old window -> (state, count): downloading, updated (or update failed), download
-    failed, waiting for the service, off."""
+    """The 5-condition table of the old window -> (state, count): downloading, updated (or update failed, or partial
+    when the last download left a source out), download failed, waiting for the service, off."""
     if progress and progress.get("key") == key:
         return "downloading", None
     if info.get("count"):
-        failed = info.get("failed") and info["failed"] > info.get("updated", "")
-        return ("update_failed" if failed else "updated"), info["count"]
+        if info.get("failed") and info["failed"] > info.get("updated", ""):
+            return "update_failed", info["count"]
+        return ("partial" if info.get("missing") else "updated"), info["count"]
     if info.get("failed"):
         return "failed", None
     return ("waiting" if enabled else "off"), None
@@ -333,10 +335,11 @@ def _state(info: dict, enabled: bool, progress: dict | None, key: str) -> tuple[
 @core.read
 def protection_get(ctx):
     """{now, rev, auto, every_hours, intervals, lists: [{key, name, desc, custom, enabled, state, count, updated,
-    text, pct}], manual: [{key, name, count, enabled}], allowed, allowed_words, words}. `allowed_words` are the allowed sites
-    that blocked words don't apply to. `words` is words_get, so the page needs one call.
-    `state`: downloading | updated | update_failed | failed | waiting | off (the old window's table); `updated` is when the
-    list was last downloaded (the page counts "ago")."""
+    missing, retry, text, pct}], manual: [{key, name, count, enabled}], allowed, allowed_words, words}. `allowed_words`
+    are the allowed sites that blocked words don't apply to. `words` is the answer of words_get.
+    `state`: downloading | updated | partial | update_failed | failed | waiting | off (the old window's table); `updated`
+    is when the list was last downloaded (the page counts "ago"). For a partial list, `missing` is [{source, error}] for
+    each source the download left out and `retry` is true when the service downloads it again in an hour."""
     db = ctx.db
     cfg = _shared(db)
     progress = protection.download_progress(db)
@@ -349,7 +352,9 @@ def protection_get(ctx):
         shown = progress_view(progress, rev) if state == "downloading" else {"text": "", "pct": None}
         lists.append({"key": key, "name": name, "desc": what if key in protection.LISTS else f"your list · {what}",
                       "custom": key not in protection.LISTS, "enabled": enabled, "state": state, "count": count,
-                      "updated": info.get("updated") if state in ("updated", "update_failed") else None,
+                      "updated": info.get("updated") if state in ("updated", "partial", "update_failed") else None,
+                      "missing": info.get("missing", []) if state == "partial" else [],
+                      "retry": state == "partial" and bool(cfg["auto"]),
                       "text": shown["text"], "pct": shown["pct"]})
     manual = [{"key": m["key"], "name": m["name"], "count": len(m["entries"]), "enabled": m["key"] in cfg["enabled"]}
               for m in cfg["manual"]]
@@ -412,9 +417,10 @@ class _Index:
             return built
 
     def lists_with(self, host, keys, folder):
-        """Which of the lists (keys) block `host`: its exact name or www. form, or a "*." entry for it or a parent."""
-        exact = {hash(host), hash("www." + host)}
+        """Which of the lists (keys) block `host`: it, its www. form or a parent domain is listed (a listed domain
+        blocks its subdomains too)."""
         wild = [hash(s) for s in _suffixes(host)]
+        exact = {hash(host), hash("www." + host), *wild}
         found = []
         for key in keys:
             t = self.table(folder, key)
@@ -565,8 +571,8 @@ def protection_preview(ctx, url):
 
 @core.tighten
 def protection_connect(ctx, name, url, preview_token):
-    """Connect the list that was just previewed. Only the address Python previewed is accepted (`preview_token`); a new
-    list only blocks more, so there is no challenge."""
+    """Connect the previewed list. Only the address previewed by this process is accepted (`preview_token`), and the
+    service adds it (connect_apply). A new list only adds blocking and needs no challenge."""
     url = _url(url)
     name = _name(name)
     with _lock:
@@ -574,19 +580,37 @@ def protection_connect(ctx, name, url, preview_token):
         shown = _previews.get(preview_token) if isinstance(preview_token, str) else None
         if shown is None or shown["url"] != url:
             raise ApiError("Preview the list first.")
-
-        def edit(cfg):
-            if len(cfg["custom"]) >= MAX_CUSTOM:
-                raise ApiError(f"You can connect at most {MAX_CUSTOM} lists.")
-            label = name or urlsplit(url).hostname
-            key = protection.new_custom_key(cfg)
-            cfg["custom"].append({"key": key, "name": label[:MAX_NAME], "url": url})
-            cfg["enabled"].append(key)
-            return {"key": key, "name": label[:MAX_NAME], "count": shown["count"],
-                    "text": f"Connected {label[:MAX_NAME]} ({shown['count']:,} sites) - it's downloaded in a few seconds."}
-        result = _apply(ctx, edit, "Connect a list")
+        count = shown["count"]
+    from . import service_methods
+    reply = service_methods.service_call(ctx, "protection_connect_apply", [name, url, count])
+    if not reply.get("ok"):
+        raise ApiError(reply.get("error") or "Not allowed.")
+    with _lock:
         _previews.pop(preview_token, None)
-    return result
+    return reply.get("data")
+
+
+@core.internal
+def connect_apply(ctx, name, url, count):
+    """The service's part of Connect (service_ops "protection_connect_apply"): adds the list to your URL lists,
+    switched on. The tray app checked the preview. The address and the name are checked again here, and the site count
+    is only for the answer's text."""
+    url = _url(url)
+    name = _name(name)
+    if type(count) is not int or not 1 <= count <= MAX_CONNECT_COUNT:
+        raise ApiError("Bad request: a site count expected.")
+
+    def edit(cfg):
+        if len(cfg["custom"]) >= MAX_CUSTOM:
+            raise ApiError(f"You can connect at most {MAX_CUSTOM} lists.")
+        label = name or urlsplit(url).hostname
+        key = protection.new_custom_key(cfg)
+        cfg["custom"].append({"key": key, "name": label[:MAX_NAME], "url": url})
+        cfg["enabled"].append(key)
+        return {"key": key, "name": label[:MAX_NAME], "count": count,
+                "text": f"Connected {label[:MAX_NAME]} ({count:,} sites). The download takes a few seconds."}
+    with _lock:
+        return _apply(ctx, edit, "Connect a list")
 
 
 @core.loosen

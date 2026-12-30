@@ -635,7 +635,8 @@ def test_message_box_is_a_native_top_most_ok_box_on_windows_only(monkeypatch):
 def test_release_lets_another_instance_take_the_port(monkeypatch):
     import socket
     from gui import single_instance
-    monkeypatch.setattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR, raising=False)
+    if not hasattr(socket, "SO_EXCLUSIVEADDRUSE"):                       # (a Windows option: elsewhere SO_REUSEADDR stands in)
+        monkeypatch.setattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR, raising=False)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -682,10 +683,13 @@ def challenge_env(tmp_path, monkeypatch):
     import antibypass as ab
     from resident import challenge_cli
     from webapi.guard import GuardService
+    from webapi import service_methods
     ctx = webapi.make_context(tmp_path / "t.db")
     ctx.guard = GuardService(lambda: ctx.db, rng=random.Random(3))
     ab.save(ctx.db, {**ab.settings(ctx.db), "phrase": True, "length": 30})        # (a challenge is needed)
     monkeypatch.setattr(webapi, "make_context", lambda: ctx)
+    service_context = service_methods.make_service_context            # (the service runs the challenge: on t.db too)
+    monkeypatch.setattr(service_methods, "make_service_context", lambda db_path=None, clock=None: service_context(ctx.db.path, clock))
     monkeypatch.setattr(windows, "storage_dir", lambda: tmp_path)
     monkeypatch.setattr(challenge_cli, "READY_SEC", 0.3)
     retries, boxes, order = [], [], []

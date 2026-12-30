@@ -12,19 +12,19 @@ ticket (ctx.guard.request) and the page only gets the ticket; nothing here reads
   the whole picture; kinds it names with an id Python does not know get a fresh id (a removed kind's count never
   comes back, and a made-up id can't claim a count).
 - Import: ALWAYS goes through the guard (it replaces every block and setting). The page never names a file: the owner
-  picks it in the native Open dialog (`backup_import_pick`), Python keeps the path and a hash of the bytes under a
-  one-time token, shows what would change, and `backup_import_apply(token)` reads the file again - a file that changed
-  since the preview is refused, both before the challenge and again right before it is restored. The file is checked
-  for shape first (a damaged one must not half-restore), and an import never switches Lockdown off or on (that is
-  `app.off`, which has its own gated switch).
+  picks it in the native Open dialog (`backup_import_pick`). Python reads the file once, holds the content under a
+  one-time token and shows the changes. `backup_import_apply(token)` sends that content (never the path) to the
+  service, and the service checks and restores it through its guard (webapi/backup_service.py), the same content as in
+  the preview. The fields are checked first, and an import never switches Lockdown off or on (that is `app.off`, with
+  its own gated switch).
 - Export / CSV: the owner picks the place in the native Save dialog; the page never sends a path.
 - Cosmetic (ui): the daily goal, the look (webapi/shell.py), Reduce motion. Reduce motion is saved with the generic
   `ui_setting` (allow-listed below).
 - Site icons: "Download icons for my sites" (`icons.download`, on by default) is free both ways - it only decides whether
   the icon service may use the net (set_icons_download). The service keeps its own copy of the switch: this module tells
   it (ctx.icon_prefetch) after a change and after an import; none of its threads reads the database.
+- Search caps (search_limits.py): set_search_limits saves them with no challenge.
 """
-import hashlib
 import json
 import secrets
 import threading
@@ -32,16 +32,16 @@ import time
 
 import antibypass
 import backup
-import challenge_secrets
 import supervisor_actions
 import emergency
 import reminders
-from blocker.site_block import (MINIMIZE_INTERVAL_DEFAULT, MINIMIZE_INTERVAL_KEY, MINIMIZE_INTERVAL_MAX,
-                                MINIMIZE_INTERVAL_MIN, minimize_interval)
+import search_limits
+from blocker.site_block import MINIMIZE_INTERVAL_KEY, MINIMIZE_INTERVAL_MAX, MINIMIZE_INTERVAL_MIN, minimize_interval
 from resident import icons
 from rules import DAY_NAMES, RESET_KEY, apply_reset_now, change_reset, parse_hhmm, reset_is_looser
 
-from . import categories, core, draft as drafts, shell
+from . import backup_service, categories, core, draft as drafts, service_methods, shell
+from .backup_service import MAX_BACKUP_BYTES
 from .core import ApiError
 from .dashboard import DEFAULT_GOAL_HOURS, GOAL_KEY
 
@@ -51,8 +51,6 @@ core.allow_ui_settings(MOTION_KEY)
 GOAL_HOURS = range(0, 13)           # Off, 1 h ... 12 h
 NEW_KIND = {"uses": 1, "per": "week", "minutes": 20}      # "+ Add another kind" starts here
 IMPORT_TTL_SEC = 600                # a picked backup file is forgotten after 10 minutes
-MAX_BACKUP_BYTES = 32 * 1024 * 1024
-MAX_ALLOWED_WORDS = 2000            # (webapi.protection.MAX_ALLOWED: the allowed list is never longer)
 PAGES = ("dashboard", "blocking", "antibypass", "screentime", "netlog", "modes", "reminders", "notifications",
          "settings", "about")
 FILE_FILTER = "Lockdown backup (*.json)"
@@ -94,8 +92,8 @@ def _reset_info(db, now) -> dict:
     clock = db.limit_clock()
     _start, end = clock.day(now)
     carry = clock.carry_until if clock.carry_until and now < clock.carry_until else None
-    note = (f"It runs to {_short_when(carry)} because you changed the reset time - a change never ends the day you "
-            f"are in early, and never stretches it twice. {clock.time:%H:%M} applies from then on.") if carry else ""
+    note = (f"This limit day runs to {_short_when(carry)} after your change of the reset time. "
+            f"{clock.time:%H:%M} applies from then on.") if carry else ""
     return {"time": f"{clock.time:%H:%M}", "ends": _iso(end), "ends_text": _short_when(end), "carry_note": note}
 
 
@@ -125,8 +123,9 @@ def _goal(db) -> float:
 def settings_get(ctx):
     """Everything the page shows in one answer: {now, look: {theme, accent, scale, accents}, motion, goal, goal_options,
     reset: {time, ends, ends_text, carry_note}, icons_download, categories, emergency: {enabled, kinds: [{id, uses, per,
-    minutes, per_text, left, allowed, resets_text, used}], ...}}. `used`: the uses of the kind's current period, each as
-    "Mon 12 Oct 14:05–14:25". Meters are worked out now, so showing the page again always shows today's uses."""
+    minutes, per_text, left, allowed, resets_text, used}], ...}, search_limits: {field: cap}, search_fields: [{field,
+    label, note}]}. `used`: the uses of the kind's current period, each as "Mon 12 Oct 14:05 to 14:25". Meters are worked
+    out on each load with today's uses."""
     db, now = ctx.db, ctx.now()
     goal = _goal(db)
     return {
@@ -134,6 +133,7 @@ def settings_get(ctx):
         "goal": goal, "goal_options": sorted({*GOAL_HOURS, goal}),
         "reset": _reset_info(db, now), "categories": categories.load(db), "emergency": _emergency_info(db, now),
         "icons_download": icons.download_on(db), "site_minimize_interval": minimize_interval(db),
+        "search_limits": dict(search_limits.load(db)), "search_fields": search_limits.card(),
     }
 
 
@@ -165,9 +165,25 @@ def set_icons_download(ctx, on):
     service when a site has none); off = no network at all for icons. Not part of blocking, so free both ways."""
     if type(on) is not bool:
         raise ApiError("Bad request: yes or no expected.")
-    ctx.db.set_setting(icons.DOWNLOAD_KEY, "1" if on else "0")
+    _answer(service_methods.service_call(ctx, "icons_download", [on]))
     _icons_changed(ctx)
     return {"icons_download": on}
+
+
+# ---------------------------------------------------------------- search caps
+
+@core.ui
+def set_search_limits(ctx, limits):
+    """The Search card: {field: cap} for fields of search_limits.FIELDS, whole numbers from 0 to 100000 (0 shows all
+    matches). A missing field leaves the saved cap unchanged. Changing a cap needs no challenge."""
+    if not isinstance(limits, dict) or not limits or not set(limits) <= set(search_limits.FIELDS):
+        raise ApiError("Bad request: the search limits must name known fields.")
+    caps = dict(search_limits.load(ctx.db))
+    for field, value in limits.items():
+        caps[field] = _int(value, 0, search_limits.MOST, search_limits.LABELS[field])
+    ctx.db.set_setting(search_limits.KEY, json.dumps(caps))
+    _dirty(ctx, "blocking")
+    return {"search_limits": caps}
 
 
 # ---------------------------------------------------------------- when limits reset
@@ -412,7 +428,8 @@ def backup_export(ctx):
     return {"path": path}
 
 
-def _digest(path: str) -> str:
+
+def _read_backup(path: str) -> bytes:
     try:
         with open(path, "rb") as f:
             raw = f.read(MAX_BACKUP_BYTES + 1)
@@ -420,95 +437,7 @@ def _digest(path: str) -> str:
         raise ApiError(f"Couldn't read that file ({e}).") from None
     if len(raw) > MAX_BACKUP_BYTES:
         raise ApiError("That file is too big to be a Lockdown backup.")
-    return hashlib.sha256(raw).hexdigest()
-
-
-def _is_text_map(value) -> bool:
-    return isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
-
-
-def _scalar(value) -> bool:
-    """A value a database column takes as it is (what a rule field or a way is stored as)."""
-    return value is None or (isinstance(value, (str, int, float)) and not isinstance(value, bool))
-
-
-def _text_or_none(value) -> bool:
-    return value is None or isinstance(value, str)
-
-
-def _rules_ok(rules) -> bool:
-    return isinstance(rules, list) and all(isinstance(r, dict) and isinstance(r.get("rule_type"), str)
-                                           and all(_scalar(v) for v in r.values()) for r in rules)
-
-
-def _group_ok(g) -> bool:
-    if not isinstance(g, dict):
-        return False
-    members, ways = g.get("members", {}), g.get("member_blocks") or {}
-    return (isinstance(g.get("name"), str) and _rules_ok(g.get("rules", []))
-            and isinstance(members, dict) and all(o is None or isinstance(o, dict) for o in members.values())
-            and isinstance(ways, dict) and all(_text_or_none(w) for w in ways.values())
-            and _text_or_none(g.get("app_block")) and _text_or_none(g.get("site_block")))
-
-
-def _break_allow_ok(sets) -> bool:
-    """The break settings' "Allowed during breaks" list, when the backup has one: a list of at most
-    reminders.BREAK_ALLOW_MAX short names. (A backup from before it existed has none: it reads as the default.)"""
-    try:
-        b = json.loads(sets.get(reminders.BREAK_KEY) or "null")
-    except ValueError:
-        return True                                       # (unreadable settings are read as the defaults)
-    allow = b.get("allow") if isinstance(b, dict) else None
-    return allow is None or (isinstance(allow, list) and len(allow) <= reminders.BREAK_ALLOW_MAX
-                             and all(isinstance(e, str) and len(e) <= 260 for e in allow))
-
-
-def _protection_ok(sets) -> bool:
-    """The protection setting, when the backup has one: a JSON object whose "allowed_words" (the allowed sites that skip
-    blocked words), when present, is a list of at most MAX_ALLOWED_WORDS short texts. (A backup from before it existed has
-    none: no allowed site skips the words, as before.)"""
-    try:
-        p = json.loads(sets.get("protection") or "null")
-    except ValueError:
-        return True                                       # (unreadable settings are read as the defaults)
-    words = p.get("allowed_words") if isinstance(p, dict) else None
-    return words is None or (isinstance(words, list) and len(words) <= MAX_ALLOWED_WORDS
-                             and all(isinstance(h, str) and len(h) <= 260 for h in words))
-
-
-def _check_shape(data: dict):
-    """A backup that would stop half-way is refused before anything is touched - every field restore() reads, of the
-    kind it needs (backup.restore is also one transaction, so a file that still fails changes nothing)."""
-    items, groups, cats, sets = data.get("items"), data.get("groups", []), data.get("categories", []), data.get("settings", {})
-    ok = (isinstance(items, list) and isinstance(groups, list) and isinstance(cats, list) and _is_text_map(sets)
-          and all(isinstance(i, dict) and isinstance(i.get("display_name"), str) and isinstance(i.get("target"), str)
-                  and isinstance(i.get("item_type"), str) and "id" in i and _scalar(i["id"])
-                  and _rules_ok(i.get("rules", [])) and all(_text_or_none(i.get(k)) for k in
-                                                           ("source", "notify", "block_type", "app_path"))
-                  for i in items)
-          and all(isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ("kind", "name", "category"))
-                  for c in cats))
-    ok = ok and all(_group_ok(g) for g in groups) and _break_allow_ok(sets) and _protection_ok(sets)
-    if ok and MINIMIZE_INTERVAL_KEY in sets:
-        ok = sets[MINIMIZE_INTERVAL_KEY] in {str(s) for s in range(MINIMIZE_INTERVAL_MIN, MINIMIZE_INTERVAL_MAX + 1)}
-    if not ok:
-        raise ApiError("That backup file is damaged, so it can't be imported.")
-
-
-def _load_checked(path: str, expected: str | None = None) -> tuple[dict, str]:
-    """(the backup's data, the hash of the file). The file is read around the parse, so what was parsed is what was
-    hashed; `expected` (the hash from the preview) refuses a file that changed since."""
-    before = _digest(path)
-    if expected is not None and before != expected:
-        raise ApiError("That file has changed since you looked at it. Choose it again.")
-    try:
-        data = backup.load(path)
-    except ValueError as e:
-        raise ApiError(str(e)) from None
-    if _digest(path) != before:
-        raise ApiError("That file changed while it was being read. Choose it again.")
-    _check_shape(data)
-    return data, before
+    return raw
 
 
 def _clock() -> float:
@@ -519,66 +448,46 @@ def _clock() -> float:
 def backup_import_pick(ctx):
     """"Import...": the owner picks a backup in the native Open dialog. Nothing is changed. -> {cancelled: true} or
     {token, name, items, groups, lines} where `lines` is what importing would change (backup.diff); the token is the
-    one thing backup_import_apply accepts (it stands for this file as it is right now)."""
+    one thing backup_import_apply accepts (it stands for the content read now, the one the lines describe)."""
     path = _ask_open_path(_window(ctx))
     if not path:
         return {"cancelled": True}
-    data, sha = _load_checked(path)
-    token = secrets.token_urlsafe(12)
-    ctx.import_pending = {"token": token, "path": path, "sha": sha, "at": _clock()}
-    return {"token": token, "name": path.replace("\\", "/").rsplit("/", 1)[-1], "items": len(data["items"]),
-            "groups": len(data.get("groups", [])), "lines": backup.diff(ctx.db, data)}
+    raw = _read_backup(path)
+    data = backup_service.read(raw)
+    token, name = secrets.token_urlsafe(12), path.replace("\\", "/").rsplit("/", 1)[-1]
+    ctx.import_pending = {"token": token, "raw": raw, "name": name, "at": _clock()}
+    return {"token": token, "name": name, "items": len(data["items"]), "groups": len(data.get("groups", [])),
+            "lines": backup.diff(ctx.db, data)}
 
 
 @core.loosen
 def backup_import_apply(ctx, token):
-    """Replace every block and setting with the backup picked in backup_import_pick. ALWAYS goes through the guard (the
-    challenge when Anti-Bypass is on). The file is read again by its token: if it changed since the preview, nothing
-    happens. -> {items, groups} (what was restored) or {needs_challenge, ticket}."""
+    """Replace all blocks and settings with the backup picked in backup_import_pick. The content read at that time is
+    sent to the service (backup_import, webapi/backup_service.py), always through the service's guard (the challenge
+    when Anti-Bypass is on). -> {items, groups} (the restored counts) or {needs_challenge, ticket}."""
     pending = getattr(ctx, "import_pending", None)
     if (not isinstance(token, str) or not pending or not secrets.compare_digest(token, pending["token"])
             or _clock() - pending["at"] > IMPORT_TTL_SEC):
         ctx.import_pending = None
         raise ApiError("Choose the backup file again.")
     ctx.import_pending = None                         # one use
-    path, sha = pending["path"], pending["sha"]
-    reviewed, _ = _load_checked(path, sha)            # (refused here if it changed since the preview)
-    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    return core.Envelope(service_methods.service_call(ctx, "backup_import",
+                                                      [backup_service.pack(pending["raw"]), pending["name"]]))
 
-    saved_challenge = reviewed.get("settings", {}).get(antibypass.SETTINGS_KEY)
-    new_challenge = None
-    if saved_challenge is not None:
-        try:
-            cfg = json.loads(saved_challenge)
-        except ValueError:
-            cfg = {}
-        if not isinstance(cfg, dict):
-            raise ApiError("The backup's Anti-Bypass settings are damaged.")
-        new_challenge = antibypass.with_defaults(cfg)
-    changes_challenge = (new_challenge is not None
-                         and antibypass.changes_challenge(antibypass.settings(ctx.db), new_challenge,
-                                                         challenge_secrets.ready(ctx.db)))
 
-    def restore():
-        again, _ = _load_checked(path, sha)           # (the challenge can take minutes: look again right before)
-        again["settings"] = {k: v for k, v in again.get("settings", {}).items() if k != antibypass.OFF_KEY}
-        again["settings"].setdefault(MINIMIZE_INTERVAL_KEY, str(MINIMIZE_INTERVAL_DEFAULT))
-        with _minimize_interval_lock, antibypass.settings_lock:
-            if new_challenge is not None:
-                old = antibypass.settings(ctx.db)
-                if antibypass.challenge_only(old) and antibypass.changes_challenge(
-                        old, new_challenge, challenge_secrets.ready(ctx.db)):
-                    if not antibypass.challenge_edit_open(old, ctx.now()):
-                        raise ApiError("Complete the current challenge before importing these challenge settings.")
-            warnings = backup.restore(ctx.db, again)
-        d = drafts.draft_of(ctx)
-        with drafts.lock:
-            d.discard()                               # (the blocks are the backup's now: reload them everywhere)
-        _poke(ctx)
-        _icons_changed(ctx)                           # (the backup carries its own icon switch)
-        _dirty(ctx, *PAGES)
-        return {"items": len(again["items"]), "groups": len(again.get("groups", [])),
-                **({"warnings": warnings} if warnings else {})}
+def _answer(reply):
+    """A service operation's data, or its error as an ApiError."""
+    if not reply.get("ok"):
+        raise ApiError(reply.get("error") or "Not allowed.")
+    return reply.get("data")
 
-    return ctx.guard.request([f"Import settings from {name} (replaces your blocks and settings)"], restore,
-                             protect_challenge=changes_challenge)
+
+@core.internal
+def service_restored(ctx, payload):
+    """backup_service.RESTORED from the service (service_methods._deliver): the blocks are from the backup now. The
+    draft is read again for all pages, and the status worker and the icon service are updated."""
+    d = drafts.draft_of(ctx)
+    with drafts.lock:
+        d.discard()
+    _poke(ctx)
+    _icons_changed(ctx)                           # (the backup carries its own icon switch)

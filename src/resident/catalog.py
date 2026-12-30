@@ -23,7 +23,6 @@ import search
 TTL_SEC = 24 * 3600
 START_DELAY_SEC = 20       # the first refresh waits for the window to hydrate
 RUNNING_SEC = 4            # the open-windows scan is redone when older than this
-MAX_SHOWN = 60
 MAX_QUERY = 100
 FILTERS = ("all", "running", "games")
 FORMAT = 2                 # 2: apps carry "icons" (a file of format 1 is used, but scanned again at once)
@@ -198,11 +197,11 @@ class AppCatalog:
         self.on_ready()
 
     def _seed(self, exes: list):
+        import service_writes
         from db import Database
-        from importer import distracting
         db = Database(self.db_path) if self.db_path else Database()
         try:
-            distracting.seed_games(db, exes)
+            service_writes.write(db, "games_seed", list(exes))      # (importer.distracting.seed_games)
         finally:
             db.close()
 
@@ -263,10 +262,12 @@ class AppCatalog:
         finally:
             self._running_lock.release()
 
-    def search(self, kind: str = "all", query: str = "", limit: int = MAX_SHOWN) -> dict:
-        """{apps: [{name, exe, path, running, steam}] best first (at most `limit`), total, loading}. Ranked with
-        search.rank's rules (every word present, small typos fine, exact first) - an exact name or exe comes first,
-        then names starting with the text; then Steam last, running first, by name. `kind`: all / running / games."""
+    def search(self, kind: str = "all", query: str = "", limit: int = 0) -> dict:
+        """{apps: [{name, exe, path, running, steam}] best first (at most `limit`, 0 = no limit), scores: match scores
+        of the apps (search.score's scale, lower is better), total, loading}.
+        Ranked with search.rank's rules (all words present, small typos allowed): exact names or exes first, then
+        names that start with the text, then running apps, then the rest by name, with Steam last. `kind`: all /
+        running / games."""
         if kind not in FILTERS:
             kind = "all"
         query = (query or "")[:MAX_QUERY]
@@ -288,9 +289,10 @@ class AppCatalog:
                 1 if nq and e.name_n.startswith(nq) else 2
             found.append((s, exact, e.app["steam"], exe not in running, e.sort_name, e))
         found.sort(key=lambda f: f[:5])
+        shown = found[:limit] if limit else found
         return {"apps": [{"name": f[5].app["name"], "exe": f[5].app["exe"], "path": f[5].app["path"],
-                          "running": not f[3], "steam": f[5].app["steam"], **_game_info(f[5].app)} for f in found[:limit]],
-                "total": len(found), "loading": False}
+                          "running": not f[3], "steam": f[5].app["steam"], **_game_info(f[5].app)} for f in shown],
+                "scores": [f[0] for f in shown], "total": len(found), "loading": False}
 
 
 # ---------------------------------------------------------------- Windows parts (guarded, imported on use)

@@ -75,10 +75,9 @@ def test_extends_max_and_early_removal_guarded(ctx, group):
     owner = (d.groups if group else d.items)[oid]
     owner["rules"] = [LIMIT]
     assert d.loosening()
-    guarded = []
-    d.guard = lambda changes, proceed, cancel: guarded.append(changes)
+    antibypass.save(ctx.db, {**antibypass.settings(ctx.db), "phrase": True, "length": 30})
     d.save()
-    assert guarded
+    assert d.waiting and ctx.guard.knows(d.waiting)        # the service's guard holds the early removal
     saved = (ctx.db.list_groups() if group else ctx.db.list_items())[0]
     assert temp(saved)["temp_until"] == "2026-11-04 18:00:00"
     old = temp(saved)

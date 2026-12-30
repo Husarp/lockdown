@@ -30,10 +30,13 @@ PAGE_MODULES = [
     "groups",
     "screentime",
     "blocking_edit",
+    "blocking_batch",
     "notifications",
     "settings",
     "applog_api",
     "supervisor_requests",
+    "usage_details",
+    "command_search",
 ]
 
 for _name in PAGE_MODULES:

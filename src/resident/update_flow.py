@@ -25,6 +25,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import service_writes
 import updates
 from version import REPO, VERSION
 
@@ -69,7 +70,7 @@ def outcome(found: dict | None, error: str = "") -> dict:
         why = error or updates.last_error
         why = f" ({why})" if why else ""
         return {"kind": "unreachable", "installable": False,
-                "text": f"Couldn't ask GitHub just now - no connection, or no release published yet.{why}"}
+                "text": f"Couldn't ask GitHub just now. There is no connection, or no release is published yet.{why}"}
     version, size = str(found.get("version")), int(found.get("size") or 0)
     if updates.can_install(found):
         mb = f" ({size / 1048576:.0f} MB)" if size else ""
@@ -77,7 +78,7 @@ def outcome(found: dict | None, error: str = "") -> dict:
                 "text": f"Lockdown {version} is out{mb}."}
     if found.get("newer"):   # a release with no installer attached: the page is all we can offer
         return {"kind": "page", "installable": False, "version": version, "size": 0,
-                "text": f"Lockdown {version} is out - open the GitHub page to get it."}
+                "text": f"Lockdown {version} is available on the GitHub page."}
     return {"kind": "newest", "installable": False, "text": "This is the newest version."}
 
 
@@ -207,9 +208,9 @@ class UpdateFlow:
             from trusted_time import now_from_db
             now = now_from_db(db)
             if found:     # (kept as well: the banner and the tray say the same as the About page)
-                updates.checked(db, now, found)
+                service_writes.write(db, "update_checked", found, now=now)
                 if updates.can_install(found):
-                    updates.said(db, found["version"])      # you have seen it: no notice about this one again
+                    service_writes.write(db, "update_said", found["version"])   # seen: no second notice for this version
             self.outcome = outcome(found)
             self._seq += 1
             self.publish("update", {"seq": self._seq, "found": public(updates.banner(db, now)),

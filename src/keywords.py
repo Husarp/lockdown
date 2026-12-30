@@ -22,7 +22,7 @@ ACTIONS = {"close": "Close the tab", "back": "Go back"}
 
 # Ready-made lists you can switch on (both on by default) and open to turn single words off.
 READY = {
-    "adult_en": ("Adult words - English", [
+    "adult_en": ("Adult words (English)", [
         "porn*", "xxx", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "youjizz", "spankbang", "spankwire",
         "brazzers", "bangbros", "realitykings", "naughtyamerica", "eporner", "tnaflix", "tube8", "motherless",
         "hqporner", "beeg", "txxx", "hclips", "fapello", "onlyfans", "fansly", "manyvids", "clips4sale", "chaturbate",
@@ -35,7 +35,7 @@ READY = {
         "sex dating", "anal sex", "oral sex", "bukkake", "cuckold", "upskirt", "strip club*", "stripper*",
         "striptease", "dildo*", "vibrator*", "sex toy*", "fleshlight", "adult video*", "adult movie*", "adult chat",
         "adult dating", "escort service*"]),
-    "adult_pl": ("Adult words - Polish", [
+    "adult_pl": ("Adult words (Polish)", [
         "porno*", "seks", "seksi", "sexi", "darmowy seks", "seks kamerki", "sex kamerki", "sekstelefon",
         "seks telefon", "sex telefon", "sex anonse", "erotyk*", "erotycz*", "ruchanie", "ruchac", "rucha",
         "wyruchal*", "wyruchan*", "bzykanie", "bzykac", "cipka", "cipki", "cipa", "cycki", "cycuszki", "cycate",

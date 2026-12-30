@@ -118,9 +118,9 @@ def guess_name(domain: str) -> str:
 
 @core.internal
 def rule_text(row: tuple) -> str:
-    """The Rule column: which rule blocked the visit; allowed rows show a dash."""
+    """The Rule column: which rule blocked the visit; an allowed row has none."""
     if not row[BLK]:
-        return "–"
+        return ""
     reason = row[REASON] or ""
     base = alerts.base_reason(reason)
     return alerts.REASONS[base][0] if base in alerts.REASONS else (base or reason).replace("_", " ").capitalize()

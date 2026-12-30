@@ -5,6 +5,8 @@ import types
 
 import pytest
 
+import supervisor_requests
+import webapi
 from gui import toast
 from resident.corner import Corner
 from resident.request_alerts import RequestAlerts
@@ -52,7 +54,8 @@ def test_lockdowns_own_card_shows_the_request_and_never_leaves_by_itself(waiting
     _, supervisor, screen, request_id = waiting
     card, = screen.corner.cards()
     assert card["sticky"] and card["guard"] and card["title"] == "Adam asks for your approval"
-    assert card["text"] == "Add 15 minutes to YouTube\n“Please”" and card["since"].startswith(NOW.isoformat())
+    assert card["text"] == "Add 15 minutes to YouTube\n“Please”"
+    assert card["since"] == supervisor_requests._as_utc(NOW).isoformat()      # (the time it was sent, in UTC)
     assert [(b["label"], b["style"]) for b in card["buttons"]] == [
         ("Approve", "primary"), ("Decline", "danger"), ("View request", "outline")]
     assert screen.sounds == [True] and not screen.shown           # (no Windows notification besides)
@@ -83,7 +86,7 @@ def test_a_refused_decision_says_why(waiting):
         db.execute("DELETE FROM pairs")
     screen.press("Approve")
     card = screen.corner.cards()[-1]
-    assert card["text"] == "This supervisor pairing is no longer available." and card["sticky"]
+    assert card["text"] == "This supervisor pairing was removed." and card["sticky"]
     screen.press("View request")
     assert screen.opened == [request_id]
 
@@ -152,6 +155,38 @@ def test_it_is_taken_down_when_the_day_it_was_for_ends(desktops):  # noqa: F811
     supervisor.time += timedelta(minutes=30)
     supervisor.inbox.tick()
     assert not screen.corner.cards() and supervisor.inbox.waiting() == []
+
+
+def in_the_service(desk):
+    """The same approvals inbox as opened by the service for a routed call: without its own cards, and with events
+    sent back to the tray app (service_methods._deliver)."""
+    ctx = webapi.make_context(desk.ctx.db.path, clock=lambda db: desk.time)
+    ctx.sent = []
+    ctx.publish = lambda event, payload=None, key=None: ctx.sent.append((event, payload))
+    return supervisor_requests.Inbox(ctx, desk.relay), ctx.sent
+
+
+def test_a_request_read_in_the_service_takes_the_tray_apps_card_down(waiting):
+    from webapi import service_methods
+    _, supervisor, screen, request_id = waiting
+    inbox, sent = in_the_service(supervisor)
+    inbox.mark_read("incoming", request_id)
+    assert ("supervisor_request_opened", {"id": request_id}) in sent and screen.corner.cards()
+    service_methods._deliver(supervisor.ctx, "supervisor_request_opened", {"id": request_id}, None)
+    assert not screen.corner.cards() and not screen.lights_out
+    assert not any(event == "supervisor_request_opened" for event, _ in supervisor.events)    # (not the page's)
+
+
+def test_a_request_answered_in_the_service_takes_the_tray_apps_card_down(waiting):
+    from webapi import service_methods
+    _, supervisor, screen, request_id = waiting
+    supervisor.ctx._supervisor_inbox = supervisor.inbox             # (the tray app's inbox: for_context)
+    supervisor.ctx.publish = lambda event, payload=None, key=None: supervisor.events.append((event, payload))
+    inbox, sent = in_the_service(supervisor)
+    inbox.decide(request_id, "decline")
+    assert ("supervisor_requests_changed", {}) in sent and screen.corner.cards()
+    service_methods._deliver(supervisor.ctx, "supervisor_requests_changed", {}, None)
+    assert not screen.corner.cards() and ("supervisor_requests_changed", {}) in supervisor.events
 
 
 def test_a_restart_shows_an_unanswered_request_once_more(waiting):

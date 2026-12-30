@@ -318,7 +318,7 @@ def test_the_meters_count_from_now(api, ctx, clock):
     emergency.unlock(ctx.db, [], NOW, alerts=True, tier="t1")
     [k] = data(api.settings_get())["emergency"]["kinds"]
     assert (k["left"], k["allowed"]) == (2, 3)
-    assert k["used"] == ["Sun 11 Oct 15:42–16:02"]
+    assert k["used"] == ["Sun 11 Oct 15:42 to 16:02"]
 
 
 def test_get_theme_carries_reduce_motion(api, ctx):
@@ -665,18 +665,18 @@ def test_import_discards_the_draft_and_tells_every_page(api, ctx, dialogs, tmp_p
     assert any(e == "draft" and p["what"] == "discarded" for e, p in ctx.published)
 
 
-def test_a_changed_file_after_the_preview_is_refused(api, ctx, dialogs, tmp_path):
+def test_what_the_preview_showed_is_imported_even_if_the_file_changes_after(api, ctx, dialogs, tmp_path):
     add_item(ctx)
     p = backup_file(ctx, tmp_path, items=[])
     dialogs.open_path = str(p)
     token = data(api.backup_import_pick())["token"]
     backup_file(ctx, tmp_path, items=[{"id": 1, "display_name": "Evil", "target": "evil.com", "item_type": "site"}])
-    assert "changed since" in error(api.backup_import_apply(token))
-    assert [i["display_name"] for i in ctx.db.list_items()] == ["Reddit"]
+    assert data(api.backup_import_apply(token)) == {"items": 0, "groups": 0}
+    assert ctx.db.list_items() == []                                    # (the content read for the preview)
     assert "Choose the backup file again" in error(api.backup_import_apply(token))      # the token was used up
 
 
-def test_a_file_that_changes_while_the_challenge_is_open_is_refused_when_it_would_run(api, ctx, dialogs, tmp_path):
+def test_a_file_that_changes_while_the_challenge_is_open_is_not_what_gets_imported(api, ctx, dialogs, tmp_path):
     add_item(ctx)
     p = backup_file(ctx, tmp_path, items=[])
     dialogs.open_path = str(p)
@@ -688,8 +688,8 @@ def test_a_file_that_changes_while_the_challenge_is_open_is_refused_when_it_woul
     mono = ctx.guard._mono
     ctx.guard._mono = lambda: mono() + 60
     reply = api.challenge_submit(ticket, begin["phrase"])
-    assert not reply["ok"] and "changed since" in reply["error"]
-    assert [i["display_name"] for i in ctx.db.list_items()] == ["Reddit"]
+    assert reply["ok"] and reply["data"]["result"] == {"items": 0, "groups": 0}
+    assert ctx.db.list_items() == []                                    # (the content read for the preview)
 
 
 def test_the_token_is_the_only_way_in(api, ctx, dialogs, tmp_path):

@@ -90,16 +90,18 @@ test("every icon the page markup uses exists", () => {
 
 test("the shell page has no designer leftovers: no #dev panel, no localStorage state, no inline handlers", () => {
   assert.ok(!html.includes('id="dev"') && !html.includes("Design states"));
-  const css = ["tokens", "components", "app"].map((f) => readFileSync(new URL(`../../../src/ui/css/${f}.css`, import.meta.url), "utf8")).join("\n");
+  const css = ["tokens", "components", "status", "app", "dashboard"].map((f) => readFileSync(new URL(`../../../src/ui/css/${f}.css`, import.meta.url), "utf8")).join("\n");
   assert.ok(!css.includes("#dev") && !css.includes(".dev-"));
   assert.ok(!/data-size=/.test(css));
   assert.equal((html.match(/localStorage/g) || []).length, 1);            // only the cosmetic look cache read
   assert.ok(!/ on(click|load|error)=/.test(html));
 });
 
-test("the designer's rules hold: two shadows, no blur or gradients, transitions at most 120 ms", () => {
-  const css = ["tokens", "components", "app"].map((f) => readFileSync(new URL(`../../../src/ui/css/${f}.css`, import.meta.url), "utf8")).join("\n");
-  assert.ok(!/blur\(/.test(css) && !/gradient\(/.test(css));
+test("the designer's rules hold: two shadows, no blur, one gradient (the icon background light), transitions at most 120 ms", () => {
+  const css = ["tokens", "components", "status", "app", "dashboard"].map((f) => readFileSync(new URL(`../../../src/ui/css/${f}.css`, import.meta.url), "utf8")).join("\n");
+  assert.ok(!/blur\(/.test(css));
+  assert.equal([...css.matchAll(/gradient\(/g)].length, 1);
+  assert.match(css, /--k-bg: radial-gradient\(/);
   const shadows = new Set([...css.matchAll(/box-shadow:\s*([^;]+);/g)].map((m) => m[1].trim()).filter((v) => v !== "none" && !v.startsWith("inset")));
   for (const s of shadows) assert.ok(/var\(--shadow-(card|pop)\)|0 0 0 \d/.test(s), `box-shadow ${s}`);
   for (const m of css.matchAll(/transition:[^;]*?(\d+)ms/g)) assert.ok(+m[1] <= 120, m[0]);

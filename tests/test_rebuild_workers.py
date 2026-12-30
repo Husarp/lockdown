@@ -218,7 +218,7 @@ def test_switched_off(env):
     antibypass.switch_off(env.db, NOW)
     snap = env.snap()
     assert snap.off == NOW.strftime(TIME_FMT)
-    assert snap.tray.colour == "grey" and snap.tray.text == "OFF - nothing is enforced" and snap.tray.off
+    assert snap.tray.colour == "grey" and snap.tray.text == "OFF (nothing is enforced)" and snap.tray.off
     antibypass.switch_on(env.db)
     assert env.snap().off is None
 
@@ -284,7 +284,7 @@ def test_anti_bypass_states(env):
     antibypass.unlock(env.db, NOW)
     snap = env.snap()
     assert snap.antibypass["status"] == "waiting" and snap.antibypass["waiting_until"] == iso(NOW + timedelta(minutes=2))
-    # only in the allowed hours: Monday 22:00 is outside 18:00-20:00 on Sunday only -> closed, with the next chance
+    # only in the allowed hours: Monday 22:00 is outside 18:00 to 20:00 on Sunday only -> closed, with the next chance
     antibypass.save(env.db, {**antibypass.DEFAULTS, "hours": True,
                              "windows": [{"days": [0], "start": "23:00", "end": "23:30"}]})
     snap = env.snap()
@@ -1025,13 +1025,13 @@ def test_the_same_snapshot_is_checked_once(watch):
 def test_pomodoro_phase_notices(watch):
     modes.start(watch.db, "focus", NOW, None)
     forced = []
-    for minutes, expected in ((10, None), (26, "Break until 22:30 - blocks are off."),
-                              (27, None), (31, "Focus - round 2 of 4, until 22:55.\nReddit is now blocked until 23:00.")):
+    for minutes, expected in ((10, None), (26, "Blocks are off during the break until 22:30."),
+                              (27, None), (31, "Focus round 2 of 4 lasts until 22:55.\nReddit is now blocked until 23:00.")):
         watch.clock.t = NOW + timedelta(minutes=minutes)
         watch.calls.clear()
         watch.snap()
         watch.watcher.tick()
-        phase = [c for c in watch.calls if c[0].startswith(("Focus -", "Break", "Long break"))]
+        phase = [c for c in watch.calls if c[0].startswith(("Focus round", "Blocks are off during"))]
         assert [c[0] for c in phase] == ([expected] if expected else [])
         forced += [c[1] for c in phase]
     assert forced == [True, True]                         # phase notices get through a mute
@@ -1246,7 +1246,7 @@ def test_a_strict_break_sends_windows_down_and_says_so_every_12_seconds(mini):
     mini.win.break_result = True
     mini.snap()
     mini.worker.tick()
-    assert mini.messages == ["Break in progress - 5 min left."] and mini.shown[0][1] is None
+    assert mini.messages == ["The break has 5 min left."] and mini.shown[0][1] is None
     for _ in range(11):
         mini.clock.advance(1)
         mini.worker.tick()
@@ -1266,7 +1266,7 @@ def test_the_break_notice_is_forced_through_a_mute(mini):
     mini.hub.engine = SimpleNamespace(break_until=NOW + timedelta(minutes=2))
     mini.win.break_result = True
     mini.worker.tick()
-    assert mini.messages == ["Break in progress - 2 min left."]
+    assert mini.messages == ["The break has 2 min left."]
 
 
 # ---------------------------------------------------------------- reminders
@@ -1395,7 +1395,7 @@ def test_a_due_check_finds_an_update_and_says_so_once(upd):
     assert json.loads(upd.db.get_setting(updates.FOUND_KEY))["version"] == "99.0.0"
     assert upd.db.get_setting(updates.LAST_KEY) == NOW.strftime(TIME_FMT)
     message, action, actions, sticky = upd.shown[0]
-    assert message == f"Lockdown 99.0.0 is available - you have {workers.VERSION}." and sticky is True
+    assert message == f"Lockdown 99.0.0 is available. You have {workers.VERSION}." and sticky is True
     assert [label for label, _ in actions] == ["Open the page", "Remind me later"]       # (no installer wired yet)
     assert upd.db.get_setting(updates.SEEN_KEY) == "99.0.0"
     upd.clock.advance(60)
@@ -1518,7 +1518,7 @@ def test_the_first_word_notice_is_at_once_and_the_rest_are_summed_up(env):
     schedule = Scheduler()
     notices = workers.WordNotices(env.hub, schedule=schedule)
     notices.add("porn*", "close")
-    assert env.messages == ['"porn" is a blocked word - closing the tab.']
+    assert env.messages == ['"porn" is a blocked word. The tab is closed.']
     assert schedule.jobs[0].delay == 2.5
     for word in ("sex", "nsfw", "xxx"):
         notices.add(word, "back")
@@ -1531,7 +1531,7 @@ def test_the_first_word_notice_is_at_once_and_the_rest_are_summed_up(env):
     schedule.fire()                                                 # nothing more came: the window closes
     assert len(env.messages) == 3 and len(schedule.jobs) == 3
     notices.add("again", "back")
-    assert env.messages[-1] == '"again" is a blocked word - going back.'
+    assert env.messages[-1] == '"again" is a blocked word. The tab is sent back a page.'
 
 
 def test_word_notices_follow_the_mute_rule_and_stop_cancels(env):
