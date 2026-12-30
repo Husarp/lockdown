@@ -17,6 +17,8 @@ import ntpath
 import block_method
 import rule_forms
 import search
+import search_limits
+import site_categories
 from blocker import hosts
 from blocker.apps import (FLAGS as APP_FLAGS, PROTECTED, block_flags, exe_name, in_folder, is_hosted, make_block_type,
                           typed_path)
@@ -31,8 +33,7 @@ from . import shared, sites as site_list
 from .core import ApiError
 
 SUGGEST_KINDS = ("all", "sites", "apps")
-SUGGEST_LIMIT = 8               # the dropdown under the search box
-MAX_LIST = 60                   # the picker's list
+SUGGEST_PLACES = {"dropdown": "suggest", "list": "list"}       # place of the suggestions -> field in search_limits
 MAX_QUERY = 100
 MAX_TARGET = 400                # an address, a file name or a full path
 MAX_NAME = 80
@@ -89,21 +90,13 @@ def _mine(db) -> list[tuple]:
     return out
 
 
-@core.read
-def suggest(ctx, query, kind="all", limit=SUGGEST_LIMIT):
-    """What fits the text typed, best first: your earlier sites (mine), the ~500 bundled popular sites and the installed
-    apps / Steam games, ranked like every search (every word found, small typos fine, exact first - search.rank); at the
-    same score a site whose name starts with the text comes first, then one whose address starts with it, then one with a
-    word of the name that starts with it, then the rest, then the more popular (webapi/sites.py). The dropdown under the
-    search box asks for 8; the picker's list asks for up to 60 and may say `kind` "sites" or "apps". An empty text lists
-    them in a steady order (mine, apps, popular).
-    -> [{kind: "site", name, host, mine, category, hosts: [all its host names]} | {kind: "app", name, exe, path, steam, running}]"""
+def _suggest(ctx, query, kind, limit) -> tuple[list, int]:
+    """(the rows of `suggest`, at most `limit` of them or every one for 0; how many matches the cap left out)."""
     text = _query(query)
     if kind not in SUGGEST_KINDS:
         raise ApiError("Unknown kind.")
-    if type(limit) is not int or not 1 <= limit <= MAX_LIST:
-        raise ApiError("Bad request: how many.")
     rows = []          # (score, group, tier, position, row): mine, then sites, then apps at the same score and tier
+    apps_left = 0      # matching apps the catalog's own cut left out
     if kind != "apps":
         q = search.normalize(text).strip()
         seen = set()
@@ -121,13 +114,53 @@ def suggest(ctx, query, kind="all", limit=SUGGEST_LIMIT):
                 continue
             rows.append((score, 1 if text else 2, tier, i, row))
     if kind != "sites":
-        for i, app in enumerate(shared._catalog(ctx).search("all", text, limit)["apps"]):
-            score = search.score(text, f"{app['name']} {app['exe']}" + (" steam" if app["steam"] else "")) if text else 0
+        listed = shared._catalog(ctx).search("all", text, limit)
+        apps_left = listed["total"] - len(listed["apps"])
+        scores = listed.get("scores")         # (the catalog's own scores: scoring every match again costs more than the search)
+        for i, app in enumerate(listed["apps"]):
+            if scores is not None:
+                score = scores[i]
+            else:
+                score = search.score(text, f"{app['name']} {app['exe']}" + (" steam" if app["steam"] else "")) if text else 0
             rows.append((score or 0, 2 if text else 1, 3, i, {"kind": "app", "name": app["name"], "exe": app["exe"],
                                                               "path": app["path"], "steam": app["steam"],
                                                               "running": app["running"]}))
     rows.sort(key=lambda r: r[:4])
-    return [r[4] for r in rows[:limit]]
+    cats = site_categories.matching(text) if kind == "all" else []      # (a category of the site list leads its sites)
+    shown, more = search_limits.cut(cats + [r[4] for r in rows], limit)
+    return shown, more + apps_left
+
+
+@core.read
+def suggest(ctx, query, kind="all", limit=None):
+    """Matches for the typed text, best first: your earlier sites (mine), the ~500 bundled popular sites and the
+    installed apps / Steam games, with the ranking of search.rank (all words found, small typos allowed, exact first).
+    On a tie, names that start with the text are first, then addresses, then words of the name, then the more popular
+    sites (webapi/sites.py). `limit`: the maximum number of matches, 0 = all, default: the dropdown cap of Settings >
+    Search (search_limits.py). `kind` "sites" or "apps" returns 1 kind. An empty text lists all in a steady order
+    (mine, apps, popular). With kind "all", a matching category of the built-in site list is first
+    (site_categories.matching).
+    -> [{kind: "site", name, host, mine, category, hosts: [all host names]} | {kind: "app", name, exe, path, steam,
+    running}
+    | {kind: "category", key, name, count}]"""
+    if limit is None:
+        limit = search_limits.cap(ctx.db, "suggest")
+    elif type(limit) is not int or not 0 <= limit <= search_limits.MOST:
+        raise ApiError("Bad request: a number expected.")
+    return _suggest(ctx, query, kind, limit)[0]
+
+
+@core.read
+def suggest_counted(ctx, query, kind="all", place="dropdown"):
+    """The rows of `suggest` with the number of matches the cap left out. `place` picks the cap of Settings > Search:
+    "dropdown" (under a search box) or "list" (the Add picker's list).
+    -> {rows, more: the matches left out, cap: the cap used, 0 = none}"""
+    field = SUGGEST_PLACES.get(place) if isinstance(place, str) else None
+    if field is None:
+        raise ApiError("Bad request: a suggestion list expected.")
+    cap = search_limits.cap(ctx.db, field)
+    rows, more = _suggest(ctx, query, kind, cap)
+    return {"rows": rows, "more": more, "cap": cap}
 
 
 @core.ui
@@ -140,7 +173,7 @@ def suggest_clear_history(ctx):
 
 def _ways_of(item: dict) -> list[str]:
     """The flags of the item's way, in the order the page lists them."""
-    if item["item_type"] == "site":
+    if block_method.kind(item) == "site":
         flags = site_flags(item.get("block_type"))
         return [f for f in SITE_FLAGS if f in flags]
     flags = block_flags(item.get("block_type"))
@@ -230,11 +263,11 @@ def _app_way(flags: set, hosted: bool) -> str:
         if not flags & {"close", "minimize"}:
             raise _bad("Tick Close app or Minimize.", "ways")
     elif not flags - {"background"}:
-        raise _bad("Tick at least one of Close app / Minimize / Grey it / Block internet.", "ways")
+        raise _bad("Choose at least 1 of Close app, Minimize, Gray it and Block internet.", "ways")
     if {"close", "minimize"} <= flags:
         raise _bad("Close app and Minimize do the same thing: pick one.", "ways")
     if "grey" in flags and flags & {"close", "minimize"}:
-        raise _bad("Grey it can't go with Close app or Minimize (they cover it): pick one.", "ways")
+        raise _bad("Gray it can't be combined with Close app or Minimize.", "ways")
     if "close" not in flags:
         flags = flags - {"background"}           # (the background processes go with Close app)
     return make_block_type(flags)
@@ -257,7 +290,7 @@ def _clean_path(path: str | None) -> str | None:
     on_drive = len(drive) == 2 and drive[1] == ":" and drive[0].isascii() and drive[0].isalpha()
     on_share = drive.startswith("\\\\") and drive.count("\\") == 3 and drive[2] not in "?."
     if not (on_drive or on_share) or not rest.startswith("\\"):
-        raise _bad("Write the program's full path, like C:\\Games\\Foo\\Foo.exe - or just its file name.")
+        raise _bad("Write the program's full path, like C:\\Games\\Foo\\Foo.exe, or only the file name.")
     if any(c in '<>"|?*:' or ord(c) < 32 for c in rest):
         raise _bad("That path has a character a file name can't have.")
     return shared.long_path(drive + rest)
@@ -275,7 +308,8 @@ def _new_target(ctx, spec: dict) -> dict:
     if not text:
         raise _bad("Pick a site, an app or a category first.")
     name = _name(spec.get("name"))
-    flags = _flag_set(spec.get("ways"), SITE_FLAGS if kind == "site" else APP_FLAGS)
+    listed = site_categories.find(text) if kind == "category" else None       # a category of the built-in site list
+    flags = _flag_set(spec.get("ways"), SITE_FLAGS if kind == "site" or listed else APP_FLAGS)
     if kind == "site":
         try:
             host = hosts.normalize_host(text)
@@ -285,6 +319,9 @@ def _new_target(ctx, spec: dict) -> dict:
         return {"kind": "site", "targets": list(entry[1]) if entry else [host], "name": name or guess_name(host),
                 "source": "popular" if entry else "manual", "block_type": _site_way(flags if flags is not None else {"dns"}),
                 "app_path": None}
+    if listed:
+        return {"kind": "category", "targets": [listed["key"]], "name": name or listed["name"], "source": "category",
+                "block_type": _site_way(flags if flags is not None else {"dns"}), "app_path": None}
     if kind == "category":
         found = next((c for c in categories.load(ctx.db) if c["key"] == text), None)
         if found is None:
@@ -300,7 +337,7 @@ def _new_target(ctx, spec: dict) -> dict:
         path = None                          # (a path of some other file says nothing about this one)
     hosted = is_hosted(exe)
     if not exe or not (exe.endswith(".exe") or hosted):
-        raise _bad("Write the program's file name, like discord.exe - or use Browse apps.")
+        raise _bad("Write the program's file name, like discord.exe, or use Browse apps.")
     if exe in PROTECTED or in_folder(path, str(APP_DIR).lower()):
         raise _bad(f"{exe} is part of Windows (or Lockdown) and can't be blocked.")
     return {"kind": "app", "targets": [exe], "name": name or exe.rsplit(".", 1)[0].title(),
@@ -344,25 +381,56 @@ def _merge(old: list[dict], new: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- adding, merging, saving
 
-def _add(d, spec: dict, target: dict, rules: list[dict]) -> dict:
+def _group_of(d, spec: dict) -> dict | None:
+    """The group for a new item (the Add tab's Group), or None. An id that isn't a whole number and a removed group
+    are mistakes."""
+    gid = spec.get("group_id")
+    if gid is None:
+        return None
+    if type(gid) is not int:
+        raise _Invalid([{"rule_type": None, "field": "group", "message": "The group id is not a whole number."}])
+    if gid not in d.groups:
+        raise _Invalid([{"rule_type": None, "field": "group", "message": "That group was removed. Choose another group."}])
+    return d.groups[gid]
+
+
+def _join(d, group: dict, item_id: int) -> bool:
+    """Put the item in the group as a plain member (the group's rules, no extra limits). False when it is in it already."""
+    if item_id in group["members"]:
+        return False
+    d.set_group(group["id"], group["name"], group["rules"], {**group["members"], item_id: {}})
+    return True
+
+
+def _add(d, spec: dict, target: dict, rules: list[dict], group: dict | None = None) -> dict:
     existing = d.find_item(target["targets"][0])
     if existing:
         name = existing["display_name"]
-        if not rules:       # nothing ticked: open it for editing, its blockers loaded
+        if not rules and not group:       # nothing ticked: open it for editing, its blockers loaded
             return {"result": "opened_existing", "id": existing["id"], "name": name,
-                    "notice": f"{name} is already on the list - its blockers are loaded, change them and Save."}
-        d.set_rules(existing["id"], _merge(existing["rules"], rules))
-        note = " (it is disabled - enable it to apply them)" if existing.get("disabled") else ""
-        return {"result": "merged", "id": existing["id"], "name": name,
-                "notice": f"{name} was already on the list - blockers merged{note}"}
-    if not rules:
+                    "notice": f"{name} is already on the list. Change the loaded blockers, then save."}
+        joined = _join(d, group, existing["id"]) if group else False
+        if not rules:
+            return {"result": "grouped", "id": existing["id"], "name": name,
+                    "notice": f"{name} {'added to' if joined else 'is already in'} {group['name']}"}
+        current = d.find_item(target["targets"][0])        # (with Auto-save the join saved it: its id may be the real one now)
+        d.set_rules(current["id"], _merge(current["rules"], rules))
+        note = " (disabled)" if existing.get("disabled") else ""
+        also = f". Group: {group['name']}" if joined else ""
+        return {"result": "merged", "id": current["id"], "name": name,
+                "notice": f"{name} was already on the list{note}. Blockers merged{also}"}
+    if not rules and not group:
         raise _Invalid([{"rule_type": None, "field": "rules", "message": "Tick at least one blocker."}])
     item = d.add_item(target["name"], target["targets"], target["source"], target["kind"], target["block_type"],
                       target["app_path"])
-    d.set_rules(item["id"], rules)
+    if group:                   # (first: an item without its own blocker needs a group)
+        _join(d, group, item["id"])
+    if rules:
+        current = d.find_item(target["targets"][0])    # (with Auto-save the join saved it: its id may be the real one now)
+        d.set_rules(current["id"], rules)
     saved = d.find_item(target["targets"][0])            # (with Auto-save it has its real id now)
-    return {"result": "added", "id": (saved or item)["id"], "name": target["name"],
-            "notice": f"{target['name']} blocker added"}
+    notice = f"{target['name']} added to {group['name']}" if group else f"{target['name']} blocker added"
+    return {"result": "added", "id": (saved or item)["id"], "name": target["name"], "notice": notice}
 
 
 def _edit(d, spec: dict, rules: list[dict]) -> dict:
@@ -371,9 +439,10 @@ def _edit(d, spec: dict, rules: list[dict]) -> dict:
     if item is None:
         raise ApiError("That item is already gone.")
     name = _name(spec.get("name")) or item["display_name"]
-    flags = _flag_set(spec.get("ways"), SITE_FLAGS if item["item_type"] == "site" else APP_FLAGS)
+    site = block_method.kind(item) == "site"
+    flags = _flag_set(spec.get("ways"), SITE_FLAGS if site else APP_FLAGS)
     if flags is not None:
-        item["block_type"] = (_site_way(flags) if item["item_type"] == "site"
+        item["block_type"] = (_site_way(flags) if site
                               else _app_way(flags, is_hosted(item["target"])))
     if not rules and not d.groups_of(item_id):
         # nothing left on it and no group to carry it: it goes (Draft.set_rules) - a removal, so it is guarded
@@ -388,9 +457,10 @@ def draft_submit_item(ctx, spec):
     """Add an item, or save the one being edited, over the draft.
     spec: {mode: "new" | "edit", rules: [form per ticked blocker (rule_forms)], name, ways: [flag]} and
       new:  kind "site" | "app" | "category", target (the address, the program's file name or path, the category's key),
-            app_path, picked (chosen from the app list rather than typed);
+            app_path, picked (chosen from the app list), group_id (the group for the new item, or
+            None, with a group no blocker is required);
       edit: id (the target itself can't change).
-    -> {dirty, autosave, change_summary, result: {result: added | merged | opened_existing | saved | deleted | invalid,
+    -> {dirty, autosave, change_summary, result: {result: added | merged | grouped | opened_existing | saved | deleted | invalid,
        id, name, notice | errors: [{rule_type, field, message}]}}. A mistake the owner can fix is `invalid` with its errors
     (rule_type null: the target, ways or "rules" as a whole), not an error. Something already on the list gets the new
     blockers merged into it; what loosens it while Anti-Bypass is locked comes back as {needs_challenge, ticket} and the
@@ -404,7 +474,7 @@ def draft_submit_item(ctx, spec):
 
         def mutate(d):
             d.refresh_if_clean()
-            return _add(d, spec, target, rules) if target else _edit(d, spec, _rules(ctx, spec, d))
+            return _add(d, spec, target, rules, _group_of(d, spec)) if target else _edit(d, spec, _rules(ctx, spec, d))
         return drafts.run_edit(ctx, mutate)
     except _Invalid as e:
         d = drafts.draft_of(ctx)

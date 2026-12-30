@@ -135,7 +135,7 @@ def test_shorter_step_waits_need_the_challenge_longer_are_free():
         return {**STEPS, "tiers": [{**t, **kw} if j == i else t for j, t in enumerate(STEPS["tiers"])]}
     assert reminders.loosens_reminder(STEPS, step(2, wait_sec=60)) is True
     assert reminders.loosens_reminder(STEPS, step(2, wait_sec=300)) is False
-    assert reminders.loosens_reminder(STEPS, step(2, **{"from": "03:00"})) is True     # 02:00-03:00 now only 30 s
+    assert reminders.loosens_reminder(STEPS, step(2, **{"from": "03:00"})) is True     # 02:00 to 03:00 now only 30 s
     assert reminders.loosens_reminder(STEPS, {**STEPS, "tiers": STEPS["tiers"][:2]}) is True   # 02:00 step removed
     assert reminders.loosens_reminder(STEPS, {**STEPS, "dismiss_wait": 0}) is True
     assert reminders.loosens_reminder(STEPS, {**STEPS, "dismiss_wait": 15}) is True     # 04:00 uses the general one

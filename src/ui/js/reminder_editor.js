@@ -28,7 +28,7 @@ function bodyHtml(r, packs) {
   const row = (label, control, help) => `<div class="field"><div class="field-l"><b>${label}</b>${help ? `<span>${help}</span>` : ""}</div><div class="field-c">${control}</div></div>`;
   return `<div class="stack-sm rem-ed" style="gap:var(--sp-3)">
     <label class="stack-sm"><b>Text</b><input class="input" data-k="text" maxlength="300" placeholder="e.g. Drink water, Stretch, Go outside" value="${esc(r.text)}"></label>
-    <div class="stack-sm"><b>When</b><div style="justify-self:start">${seg("rkind", KIND_LABELS, r.kind)}</div>
+    <div class="stack-sm"><b>Schedule</b><div style="justify-self:start">${seg("rkind", KIND_LABELS, r.kind)}</div>
       <div data-panel="interval"><div class="hstack wrap"><span>Every</span><input class="input" data-k="every" style="width:calc(90px*var(--s));text-align:center" value="${esc(r.every)}" aria-label="Every"><span class="muted small">of use: 60, 30s, 5 min or 1h30 (time away from the PC doesn't count)</span></div>
         <div class="hstack wrap" style="margin-top:var(--sp-2)">${check("Only between", r.hours, 'data-k="hours"')}<span data-range="interval">${tpRange(r.window[0], r.window[1])}</span><span class="muted small">(so it doesn't ask you to do push-ups at 3 a.m.)</span></div></div>
       <div data-panel="times"><div class="steps" data-k="times">${r.times.map(timeChip).join("")}<button class="btn btn-sm" type="button" data-act="time-add">+ Time</button></div></div>

@@ -79,13 +79,13 @@ def new_id() -> str:
 
 
 def unlock_span(started: datetime, until: datetime) -> str:
-    """An emergency unlock as local clock times, "14:05–14:25" (one past midnight shows its real end: "23:50–00:20")."""
-    return f"{started:%H:%M}–{until:%H:%M}"
+    """An emergency unlock as local clock times, "14:05 to 14:25" (one past midnight shows its real end: "23:50 to 00:20")."""
+    return f"{started:%H:%M} to {until:%H:%M}"
 
 
 def unlock_line(unlock: dict, names: bool = False) -> str:
-    """One line for a use, "Emergency unlock 14:05–14:25", with the sites / apps it freed after it when `names`
-    ("Emergency unlock 14:05–14:25 (YouTube, Reddit)")."""
+    """One line for a use, "Emergency unlock 14:05 to 14:25", with the sites / apps it freed after it when `names`
+    ("Emergency unlock 14:05 to 14:25 (YouTube, Reddit)")."""
     line = f"Emergency unlock {unlock_span(unlock['started'], unlock['until'])}"
     return f"{line} ({', '.join(unlock['names'])})" if names and unlock.get("names") else line
 
@@ -189,7 +189,7 @@ def _choose_tier(db, now: datetime, tier: str | None) -> dict:
     else:
         found = next(((t, left) for t, left, _a, _r in kinds if t["id"] == tier), None)
         if found is None:
-            raise ValueError("That kind is gone - pick another.")
+            raise ValueError("That kind was deleted. Pick another one.")
         chosen, left = found
     if left <= 0:
         raise ValueError("No emergency unlocks left." if len(kinds) == 1 else

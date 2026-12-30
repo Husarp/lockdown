@@ -204,9 +204,9 @@ export function openLookPicker({ look, name, autoColor, onChange }) {
   const body = document.createElement("div");
   body.className = "gl-pick";
   body.innerHTML = `<div class="gl-prev"><span data-n="chip"></span><p><b data-n="title"></b><span class="small muted" data-n="sub"></span></p></div>
-    <div class="gl-line"><p class="gl-cap" id="gl-cap-c">Colour</p><div class="gl-hues" role="radiogroup" aria-labelledby="gl-cap-c" data-n="hues">
+    <div class="gl-line"><p class="gl-cap" id="gl-cap-c">Color</p><div class="gl-hues" role="radiogroup" aria-labelledby="gl-cap-c" data-n="hues">
       ${HUES.map(([c, label]) => `<button class="gl-hue hue-${c}" type="button" role="radio" data-hue="${c}" aria-label="${esc(label)}" title="${esc(label)}"></button>`).join("")}
-      <button class="gl-auto" type="button" role="radio" data-hue="" title="Lockdown chooses a colour for the group">Automatic</button></div></div>
+      <button class="gl-auto" type="button" role="radio" data-hue="" title="Lockdown chooses a color for the group">Automatic</button></div></div>
     <div role="radiogroup" aria-labelledby="gl-cap-i" data-n="icons">
       <div class="gl-line"><p class="gl-cap" id="gl-cap-i">Icon</p><button class="gl-auto" type="button" role="radio" data-key="" title="Lockdown picks the icon from the group's name">Automatic</button></div>
       ${SECTIONS.map(([title, list]) => `<p class="gl-sec">${esc(title)}</p><div class="gl-grid">${list.map(([key, sprite, label]) =>
@@ -234,7 +234,7 @@ export function openLookPicker({ look, name, autoColor, onChange }) {
   roving(hues);
   roving(icons);
   refresh();
-  const handle = openDialog({ key: "group-look", title: "Icon and colour", body, wide: true, buttons: [{ label: "Done", kind: "primary" }] });
+  const handle = openDialog({ key: "group-look", title: "Icon and color", body, wide: true, buttons: [{ label: "Done", kind: "primary" }] });
   const picked = icons.querySelector('[aria-checked="true"]');
   if (handle && picked) picked.focus();
   return handle;

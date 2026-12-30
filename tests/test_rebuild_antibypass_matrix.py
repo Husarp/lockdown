@@ -54,7 +54,7 @@ categories_list dashboard_get display_get draft_get_state emergency_get_candidat
 group_member_search groups_list host_normalize item_get manual_get mode_extra_check modes_brief modes_get
 network_block_target network_get network_graph notifications_get notifications_history_get overlay_emergency_kinds pause_get pick_program_file
 protection_check protection_get reminders_get reset_change_preview rules_validate screentime_day screentime_get
-screentime_month settings_get suggest supervisor_requests_get supervisor_requests_has_unread supervisor_requests_waiting update_notes update_state whats_new_notes wordlist_get words_get"""
+screentime_month settings_get suggest suggest_counted supervisor_requests_get supervisor_requests_has_unread supervisor_requests_waiting update_notes update_state whats_new_notes wordlist_get words_get"""
 TIGHTEN = """antibypass_lock antibypass_recovery_remove antibypass_switch_on blocking_block_now break_allow_remove draft_add_to_group manual_create pause_resume
 protection_connect protection_unallow service_start"""
 LOOSEN = """antibypass_save antibypass_try antibypass_unlock_to_edit antibypass_password_set antibypass_secret_remove
@@ -71,12 +71,12 @@ corner_answer corner_ready corner_size digest_set display_set draft_discard draf
 log_client_error network_export_csv network_live_stop notify_front_steps_set notify_repeat_set notify_test open_path
 open_url overlay_ready
 page_ready protection_preview protection_set_updates protection_update_now reveal_in_explorer screentime_export_csv
-set_accent set_appearance set_goal set_icons_download set_scale suggest_clear_history ui_ready ui_setting update_check
+set_accent set_appearance set_goal set_icons_download set_scale set_search_limits suggest_clear_history ui_ready ui_setting update_check
 supervisor_pairing_create supervisor_request_send supervisor_request_decide supervisor_request_mark_read supervisor_request_resend supervisor_requests_set_popups
 supervisor_request_report_send supervisor_requests_auto_reports_set
 update_download update_install update_opened update_set_prefs whats_new_claim window_seen"""
 CLASSES = {kind: text.split() for kind, text in (("read", READ), ("tighten", TIGHTEN), ("loosen", LOOSEN), ("ui", UI))}
-COUNTS = {"read": 55, "tighten": 11, "loosen": 50, "ui": 56}
+COUNTS = {"read": 56, "tighten": 11, "loosen": 50, "ui": 57}
 # Loosen methods that are NOT a challenge: the emergency unlock's quota is their limit (BLUEPRINT 4: "not a challenge").
 QUOTA = ("emergency_unlock", "overlay_emergency")
 
@@ -85,7 +85,7 @@ def test_every_api_method_is_classified_here_and_the_count_is_known():
     table = {name: kind for kind, names in CLASSES.items() for name in names}
     assert sum(len(n) for n in CLASSES.values()) == len(table)              # (no name twice)
     assert dict(webapi.api_methods()) == table
-    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 172
+    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 174
 
 
 def test_every_public_function_of_a_webapi_module_is_an_api_method_or_marked_internal():
@@ -667,6 +667,7 @@ UI_ARGS = {
     "protection_preview": ["https://example.com/l.txt"], "protection_set_updates": [False, 168],
     "protection_update_now": [], "reveal_in_explorer": ["C:\\Windows\\notepad.exe"], "screentime_export_csv": [],
     "set_accent": ["#112233"], "set_appearance": ["light"], "set_goal": [3], "set_icons_download": [False], "set_scale": ["80"],
+    "set_search_limits": [{"suggest": 8, "apps": 0}],
     "suggest_clear_history": [], "page_ready": ["main"], "ui_ready": [], "ui_setting": ["dash.cards", "x"],
     "update_check": [], "update_download": [], "update_install": [], "update_opened": [], "update_set_prefs": [False, False],
     "whats_new_claim": [], "window_seen": [],
@@ -873,7 +874,7 @@ def _mode_page():
 
 
 def _scheduled_pomodoro(env, pomodoro, end="21:00"):
-    """A mode of your own that turns on by a schedule (Sun 18:00-21:00, not running now); then the editor saves it."""
+    """A mode of your own that turns on by a schedule (Sun 18:00 to 21:00, not running now); then the editor saves it."""
     page = {**_mode_page(), "id": "", "name": "Evening", "windows": [{"days": [6], "start": "18:00", "end": "21:00"}]}
     ab.unlock(env.db, NOW)                                            # (made while unlocked: a new mode is free anyway)
     mid = data(env.call("mode_save", page))["saved_id"]
@@ -1040,7 +1041,7 @@ def test_challenge_tickets_single_use_expiry_typing_time_and_one_at_a_time(tmp_p
     second = ticket_of(env.call("protection_allow", "two.com"))           # the first one is cancelled
     assert not env.call("challenge_begin", first)["ok"]
     begin = data(env.call("challenge_begin", second))
-    assert "Too fast" in env.call("challenge_submit", second, begin["phrase"])["error"]     # typed in no time
+    assert "That was too fast" in env.call("challenge_submit", second, begin["phrase"])["error"]     # typed in no time
     env.mono[0] += guard.TICKET_TTL_SEC + 1
     assert not env.call("challenge_submit", second, begin["phrase"])["ok"]                # expired
     assert "two.com" not in _prot(env)["allowed"]

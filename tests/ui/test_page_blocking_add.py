@@ -9,6 +9,8 @@ inline, no console errors, and the numbers (first open, typing, nothing running 
 
 What can only be proven on Windows: the real Open dialog behind "Browse for a file..." (its path is faked here), real icons,
 and the page inside WebView2 (this is Chrome)."""
+import re
+
 import pytest
 
 import antibypass as ab
@@ -152,8 +154,14 @@ def edit_via_overview(page, name):
     row = page.locator(f'.vl-row:not([hidden]):has(.name b:text-is("{name}"))').first
     if row.get_attribute("data-t") == "member":                  # (a member of a group: its line opens it)
         row.click()
-    else:
-        row.locator('[data-act="edit"]').click()
+    else:                                                        # (Edit is in the row's ⋯ menu)
+        row.locator('[data-act="more"]').click()
+        page.get_by_role("menuitem", name="Edit", exact=True).click()
+        page.wait_for_function("""() => (document.querySelector('[data-k="ad-title"]')?.textContent || '').includes('Edit')
+            || [...document.querySelectorAll('#menu:not([hidden]) button')].some((b) => b.textContent.includes('Edit its blockers'))""")
+        own = page.get_by_role("menuitem", name="Edit its blockers")
+        if own.count():                                          # (an item that is also in a group: its own blockers)
+            own.click()
     page.wait_for_selector('[data-k="ad-title"]:has-text("Edit")')
 
 
@@ -174,8 +182,8 @@ def test_the_tab_opens_with_the_picker_the_ways_and_the_rail(shell, page, env):
     assert page.inner_text(".rail-head [data-count]") == "0 of 5 on"
     assert page.inner_text('[data-k="ad-submit"]') == "+ Add" and page.is_visible('[data-k="ad-cancel"]')
     assert not page.is_visible(".ad-editacts")                      # (Alerts / Disable / Remove are for editing)
-    assert "Tick apps and sites" in page.inner_text(".ad-sel")
-    for text in ("Grey screen", "Mute it", "Drop a"):                # (no designer extras without a PC backend)
+    assert "Choose apps and sites" in page.inner_text(".ad-sel")
+    for text in ("Gray screen", "Mute it", "Drop a"):                # (no designer extras without a PC backend)
         assert page.locator(f"text={text}").count() == 0
     assert page.locator(LIST).count() >= 5                          # (the list starts with what is worth suggesting)
     assert page.evaluate("document.querySelector('.ad-list').classList.contains('vlist')")
@@ -199,10 +207,27 @@ def test_typing_shows_suggestions_one_frame_after_the_debounce(shell, page, env,
     assert 100 <= got <= 120 + 130                                  # the debounce, the call and one frame (a busy machine: slack)
     assert page.inner_text(".sg-h").lower() == "suggestions · “redd”"
     names = page.eval_on_selector_all(".sg-row:not([hidden]) b", "els => els.map(e => e.textContent)")
-    assert names[0] == "Reddit" and len(names) <= 8
+    assert names[0] == "Reddit" and page.locator(".sg-more").is_hidden()          # (no cap set: every match shows)
     assert page.inner_text(".sg-row .chip") == "site"
     assert "Steam games sit under Steam" in page.inner_text(".sg-f")
     assert not page.is_visible("[data-clear]")                       # (no "mine" entry shows)
+
+
+def test_with_no_cap_every_match_shows_and_the_dropdown_scrolls(shell, page, env):
+    open_add(shell, page)
+    type_in_search(page, "e")
+    page.wait_for_function("document.querySelectorAll('.sg:not([hidden]) .sg-row:not([hidden])').length > 8")
+    assert page.evaluate("(() => { const l = document.querySelector('.sg-list'); return l.scrollHeight > l.clientHeight; })()")
+    assert page.locator(".sg-more").is_hidden()
+
+
+def test_a_cap_of_settings_search_cuts_the_suggestions_and_says_how_many_more_match(shell, page, env):
+    env.db.set_setting("search.limits", '{"suggest": 2}')
+    open_add(shell, page)
+    type_in_search(page, "e")
+    page.wait_for_selector(".sg:not([hidden]) .sg-more:not([hidden])")
+    assert page.locator(".sg-row:not([hidden])").count() == 2
+    assert re.fullmatch(r"\d+ more matches not shown\. Typing more narrows the list\.", page.inner_text(".sg-more"))
 
 
 def test_my_own_sites_show_clear_my_suggestions_and_it_is_ungated(shell, page, env):
@@ -259,6 +284,27 @@ def test_picking_a_suggestion_selects_it_and_shows_its_ways_and_name(shell, page
     assert page.is_visible('[data-g="site"]') and not page.is_visible('[data-g="app"]')
     page.click(".ad-pills [data-remove]")                              # the pill's x
     assert pills(page) == [] and not page.is_visible('[data-g="site"]')
+
+
+def test_typing_a_category_name_shows_the_category_first_and_adding_it_blocks_its_sites(shell, page, env):
+    from importer import popular
+    news = {d for s in popular.load_sites() if s.get("category") == "News" for d in s["domains"]}
+    count = sum(1 for s in popular.load_sites() if s.get("category") == "News")
+    open_add(shell, page)
+    type_in_search(page, "news")
+    page.wait_for_selector(".sg:not([hidden]) .sg-row")
+    first = page.locator(".sg-row:not([hidden])").first
+    assert first.locator("b").inner_text() == "News" and first.locator(".chip").inner_text() == "category"
+    assert first.locator(".sg-name span").inner_text() == f"{count} sites"
+    first.click()
+    assert pills(page) == ["category · News"] and ticked_ways(page, "site") == ["dns"]
+    assert page.is_visible('[data-g="site"]') and not page.is_visible('[data-g="category"]')
+    tick(page, "permanent")
+    submit(page)
+    on_overview(page)
+    item = items(env)["News"]
+    assert (item["item_type"], item["target"], item["block_type"]) == ("category", "list:news", "dns")
+    assert news <= set(env.db.blocked_hostnames())
 
 
 # ================================================================ adding
@@ -411,7 +457,7 @@ def test_adding_what_is_on_the_list_with_blockers_merges_them(shell, page, env):
     tick(page, "permanent")
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Twitch was already on the list - blockers merged"
+    assert page.inner_text(NOTICE) == "✓ Twitch was already on the list. Blockers merged"
     assert {r["rule_type"] for r in items(env)["Twitch"]["rules"]} == {"scheduled", "permanent"}   # (what it had stays)
     assert len([i for i in env.db.list_items() if i["display_name"] == "Twitch"]) == 1
 
@@ -421,7 +467,7 @@ def test_adding_what_is_on_the_list_with_no_blocker_opens_it_for_editing(shell, 
     pick_suggestion(page, "twit", "Twitch")
     submit(page)                                                         # (nothing ticked)
     page.wait_for_selector('[data-k="ad-title"]:has-text("Edit Twitch")')
-    assert "already on the list - its blockers are loaded" in page.inner_text('[data-k="ad-info"]')
+    assert "already on the list. Change the loaded blockers" in page.inner_text('[data-k="ad-info"]')
     assert page.inner_text(".rail-head [data-count]") == "1 of 5 on" and page.is_visible(".ad-editacts")
     assert not page.is_visible(".ad-pick")                               # (the picker is for adding)
 
@@ -430,7 +476,7 @@ def test_a_merge_with_a_looser_rule_while_locked_asks_and_changes_nothing_until_
     lock(env)
     open_add(shell, page)
     pick_suggestion(page, "twit", "Twitch")
-    tick(page, "scheduled")                                              # (replaces its hours: allow-only 09:00-17:00 blocks less)
+    tick(page, "scheduled")                                              # (replaces its hours: allow-only 09:00 to 17:00 blocks less)
     submit(page)
     page.wait_for_selector("#dlg[open] textarea.typed")
     assert "Loosen Twitch" in page.inner_text("#dlg")
@@ -480,9 +526,9 @@ def test_grey_it_is_offered_for_apps_and_categories_and_goes_with_neither_close_
     page.click('.ad-row:has(b:text-is("Discord")) input')
     assert page.eval_on_selector_all('[data-g="app"] [data-flag]', "els => els.map(e => e.dataset.flag)") == \
         ["close", "background", "minimize", "grey", "internet"]
-    assert page.inner_text('[data-g="app"] [data-w="grey"] .ellip') == "Grey it"
+    assert page.inner_text('[data-g="app"] [data-w="grey"] .ellip') == "Gray it"
     help_text = page.get_attribute('[data-g="app"] [data-w="grey"] .way-help', "title")
-    assert "goes grey" in help_text and "Color filters" in help_text and "separate" in help_text      # (Windows' own colour filters)
+    assert "the whole screen is gray" in help_text and "Color filters" in help_text and "separate" in help_text      # (Windows' own color filters)
     page.check('[data-g="app"] [data-flag="grey"]')
     assert ticked_ways(page, "app") == ["grey"]                            # (Close went: it covers Grey it)
     assert page.is_disabled('[data-g="app"] [data-flag="background"]')
@@ -543,7 +589,7 @@ def test_a_sites_close_the_tab_and_go_back_exclude_each_other(shell, page, env):
     for flag in ("dns", "back"):
         page.uncheck(f'[data-g="site"] [data-flag="{flag}"]')
     submit(page)
-    assert error_shown(page) == "Tick at least one of Can't load it / Close the tab / Go back."
+    assert error_shown(page) == "Tick at least one of Can't load it / Close the tab / Go back / Minimize."
 
 
 def test_an_app_is_added_with_its_ways_and_the_path_from_the_list(shell, page, env):
@@ -620,7 +666,7 @@ def test_a_whole_interpreter_is_asked_about_first(shell, page, env, monkeypatch)
     open_add(shell, page)
     page.click("[data-file]")
     page.wait_for_selector("#dlg[open]")
-    assert "blocks every one" in page.inner_text("#dlg") and pills(page) == []
+    assert "blocks all programs run by" in page.inner_text("#dlg") and pills(page) == []
     page.click("#dlg button:has-text('Cancel')")
     dialog_closed(page)
     assert pills(page) == []

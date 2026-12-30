@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import antibypass
 import emergency
 import group_look
+import site_categories
 import supervisor_actions
 from blocker import site_block
 from blocker.apps import block_flags
@@ -71,11 +72,13 @@ def _id(value, what="item") -> int:
 def _targets_text(item: dict) -> str:
     """The grey line under a name: what it covers and how it is blocked."""
     if item["item_type"] == "category":
-        return "everything in this category - on your list or not"
+        if site_categories.is_list(item["target"]):
+            return f"{site_categories.count_text(item['target'])} of the built-in site list"
+        return "all apps and sites in this category, on your list or not"
     if item["item_type"] == "app":
         flags = block_flags(item.get("block_type"))
-        words = (("close", "closes"), ("background", "background processes"), ("minimize", "minimises"),
-                 ("grey", "greys the screen"), ("internet", "internet blocked"))
+        words = (("close", "closes"), ("background", "background processes"), ("minimize", "minimizes"),
+                 ("grey", "grays the screen"), ("internet", "internet blocked"))
         how = " + ".join(w for f, w in words if f in flags)
         return f"app · {item['target']} · {how}"
     return " · ".join(item["target"].split()) + " · " + site_block.text(item.get("block_type"))

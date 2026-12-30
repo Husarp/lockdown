@@ -15,7 +15,7 @@
 export const RULE_TYPES = ["scheduled", "time_limit", "switch_limit", "permanent", "temporary"];
 export const RULE_NAMES = { scheduled: "By time", time_limit: "Time limit", switch_limit: "Opening limit", permanent: "Permanent", temporary: "Temporary" };
 export const RULE_SUBTITLES = {
-  scheduled: "allowed only inside these windows - or blocked inside them",
+  scheduled: "allowed only or blocked during set hours",
   time_limit: "a cap on how long per day / week",
   switch_limit: "a cap on how often it's opened",
   permanent: "blocked all the time, until removed",
@@ -55,7 +55,7 @@ export function parseDuration(text) {
   text = String(text).trim().toLowerCase().replace(/ /g, "");
   if (!text) return null;
   const m = /^(?:(\d+)h)?(?:(\d+)m?)?$/.exec(text) || /^(\d+):(\d{2})$/.exec(text);
-  if (!m || !(m[1] || m[2])) throw new Error(`Can't read ${pyRepr(text)} - write e.g. 45m, 2h or 1h30.`);
+  if (!m || !(m[1] || m[2])) throw new Error(`Can't read ${pyRepr(text)}. Write e.g. 45m, 2h or 1h30.`);
   return parseInt(m[1] || "0", 10) * 60 + parseInt(m[2] || "0", 10);
 }
 
@@ -75,7 +75,7 @@ export function durationText(seconds) {
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
 }
 
-/** [0,1,2,3,4] -> "Monday–Friday"; [0,2,5,6] -> "Monday, Wednesday, Saturday–Sunday". */
+/** [0,1,2,3,4] -> "Monday to Friday", [0,2,5,6] -> "Monday, Wednesday, Saturday to Sunday". */
 export function daysText(days) {
   if (days.length === 7 && days.every((d, i) => d === i)) return "Every day";
   const runs = [];
@@ -83,17 +83,17 @@ export function daysText(days) {
     if (runs.length && d === runs[runs.length - 1][runs[runs.length - 1].length - 1] + 1) runs[runs.length - 1].push(d);
     else runs.push([d]);
   }
-  return runs.map((r) => (r.length === 1 ? DAY_NAMES[r[0]] : `${DAY_NAMES[r[0]]}–${DAY_NAMES[r[r.length - 1]]}`)).join(", ");
+  return runs.map((r) => (r.length === 1 ? DAY_NAMES[r[0]] : `${DAY_NAMES[r[0]]} to ${DAY_NAMES[r[r.length - 1]]}`)).join(", ");
 }
 
-/** [180,180,180,180,180,120,120] -> "3h Mon–Fri, 2h Sat–Sun" (a day without a limit reads "no limit"). */
+/** [180,180,180,180,180,120,120] -> "3h Mon to Fri, 2h Sat to Sun" (a day without a limit reads "no limit"). */
 export function dayLimitsText(days, fmt = formatDuration) {
   const runs = [];
   for (let d = 0; d < 7; d++) {
     if (runs.length && days[d] === days[runs[runs.length - 1][0]]) runs[runs.length - 1].push(d);
     else runs.push([d]);
   }
-  const span = (r) => (r.length === 1 ? DAY_NAMES[r[0]].slice(0, 3) : `${DAY_NAMES[r[0]].slice(0, 3)}–${DAY_NAMES[r[r.length - 1]].slice(0, 3)}`);
+  const span = (r) => (r.length === 1 ? DAY_NAMES[r[0]].slice(0, 3) : `${DAY_NAMES[r[0]].slice(0, 3)} to ${DAY_NAMES[r[r.length - 1]].slice(0, 3)}`);
   return runs.map((r) => `${days[r[0]] ? fmt(days[r[0]]) : "no limit"} ${span(r)}`).join(", ");
 }
 
@@ -140,7 +140,7 @@ function whole(t) {
 function minutesBox(text, low, high, what, field) {
   text = text.trim();
   const value = text ? whole(text) : 0;
-  if (!(value >= low && value <= high)) throw new RuleFormError(`${what} must be ${low}-${high} minutes.`, field);
+  if (!(value >= low && value <= high)) throw new RuleFormError(`${what} must be between ${low} and ${high} minutes.`, field);
   return value;
 }
 function readDuration(text, field) {
@@ -216,7 +216,7 @@ function readSwitchLimit(form) {
     let times = null;
     if (t) {
       times = whole(t);
-      if (!(times >= 0 && times <= 10000)) throw new RuleFormError(`Openings ${PERIOD_LABELS[p]} must be a number 0-10000.`, p);
+      if (!(times >= 0 && times <= 10000)) throw new RuleFormError(`Openings ${PERIOD_LABELS[p]} must be a number from 0 to 10000.`, p);
     }
     rule[OPEN_FIELDS[p]] = times;
   }
@@ -232,7 +232,7 @@ function readTemporary(form, now) {
   if (choice === "keep") {
     const ends = parseStamp(txt(form, "keep_until"));
     if (Number.isNaN(ends)) throw new RuleFormError("There is no running block to keep.", "choice");
-    if (now != null && ends <= now) throw new RuleFormError("That block has already ended - pick a new length.", "choice");
+    if (now != null && ends <= now) throw new RuleFormError("That block has already ended. Pick a new length.", "choice");
     return { rule_type: "temporary", temp_until: txt(form, "keep_until").trim() };
   }
   if (choice !== "custom") {
@@ -339,7 +339,7 @@ export function summary(rule) {
   switch (rule.rule_type) {
     case "scheduled": {
       const s = loadSchedule(rule.schedule), first = s.windows[0];
-      let t = `${s.mode === "allow" ? "Allowed only" : "Blocked"} ${first.start}-${first.end} ${daysText(first.days)}`;
+      let t = `${s.mode === "allow" ? "Allowed only" : "Blocked"} ${first.start} to ${first.end} ${daysText(first.days)}`;
       if (s.windows.length > 1) t += ` +${s.windows.length - 1} more`;
       if (rule.allowance_min) t += ` · +${rule.allowance_min} min` + (allowanceShared(rule) ? "" : " each");
       return t;

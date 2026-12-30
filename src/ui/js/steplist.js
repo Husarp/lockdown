@@ -1,6 +1,6 @@
 // The step-list editor: an ordered list of challenge steps (kind + level + times) that the Anti-Bypass page (and the
 // bedtime lists on the Reminders page) edit. Python decides everything that matters (it validates and compares);
-// this file only draws the rows and hands back the list. Its "How long" line is display only.
+// this file only draws the rows and hands back the list. Its "Duration" line is display only.
 //
 //   import { stepListEditor } from "../steplist.js";
 //   const ed = stepListEditor({ steps, options, onChange, phrase, label });
@@ -16,7 +16,7 @@
 //   label     aria-label of the list (default "Challenge steps")
 //   -> { el, get(), set(steps), setSaved(steps), setPhrase(p), hasPhrase(), setDisabled(bool), setReady(kinds) }
 //      el            the element to put on the page (.sl); rows [data-step], "+ Add a step" [data-act="sl-add"], the
-//                    "How long: about ..." line [data-k="sl-time"] and the soft note [data-k="sl-note"]
+//                    "Duration: about ..." line [data-k="sl-time"] and the soft note [data-k="sl-note"]
 //      get()         a fresh copy of the list as shown
 //      set(steps)    show another list (a load, an undo) without calling onChange
 //      setSaved(s)   the list that is stored: rows that differ from it (by id) get a mark on the left (.chg)
@@ -95,7 +95,7 @@ export function stepListEditor({ steps, options, onChange = () => {}, phrase = {
   el.innerHTML = `${STYLE}<div class="sl-list" data-k="sl-list" role="group" aria-label="${esc(label)}"></div>
     <div class="sl-foot"><button class="btn btn-sm" type="button" data-act="sl-add">${ic("plus")}Add a step</button>
       <span class="small muted" data-k="sl-addnote"></span></div>
-    <div class="sl-time"><b>How long</b> <span data-k="sl-time"></span> <span class="small muted">The whole list, roughly.</span></div>
+    <div class="sl-time"><b>Duration</b> <span data-k="sl-time"></span> <span class="small muted">The whole list, roughly.</span></div>
     <p class="sl-soft small" data-k="sl-note" hidden></p>`;
   const list = el.querySelector('[data-k="sl-list"]');
   const q = (k) => el.querySelector(`[data-k="${k}"]`);
@@ -113,7 +113,7 @@ export function stepListEditor({ steps, options, onChange = () => {}, phrase = {
       ? `<span class="sl-len"><input class="input" data-f="len" value="${r.level}" inputmode="numeric" maxlength="4" aria-label="Phrase length in characters, ${PHRASE_MIN} to ${PHRASE_MAX}"></span>` : "";
     const unset = k.secret && ready && !ready.includes(r.kind);
     const middle = k.secret
-      ? `<span class="sl-level sl-fixed small${unset ? " sl-unset" : " muted"}" data-k="sl-fixed">${unset ? "Not set up yet - set it up below" : "Asked once"}</span>`
+      ? `<span class="sl-level sl-fixed small${unset ? " sl-unset" : " muted"}" data-k="sl-fixed">${unset ? "Not set up yet. The setup is below." : "Asked once"}</span>`
       : `<select class="select select-sm sl-level" data-f="level" aria-label="Level">${lvOpts}</select>${box}
       ${stepper(r.times, "", { sm: true, min: options.min_times, max: options.max_times, label: `Times, step ${i + 1}` })}`;
     return `<div class="sl-row" data-step="${esc(r.id)}" role="group" aria-label="Step ${i + 1}"><span class="sl-n">${i + 1}</span>

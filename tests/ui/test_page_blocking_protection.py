@@ -106,7 +106,8 @@ def test_the_tab_shows_every_card_and_the_lists(harness, shell, page):
     keys = page.eval_on_selector_all(".pl-row", "els => els.map(e => e.dataset.key)")
     assert keys == list(protection.LISTS)
     on = {k: switch_of(page, k).is_checked() for k in keys}
-    assert on == {"scam": True, "phishing": True, "malware": True, "adult": True, "gambling": False, "anime": False}
+    assert on == {"scam": True, "phishing": True, "malware": True, "adult": True, "gambling": False, "anime": False,
+                  "news": False}
     assert status_of(page, "scam") == "waiting for the service" and count_of(page, "scam") == "–"
     assert status_of(page, "gambling") == "off" and count_of(page, "gambling") == ""
     assert "fake shops" in row(page, "scam").locator(".pl-main span").inner_text()
@@ -431,7 +432,7 @@ def test_the_action_is_free_and_the_word_lists_follow_their_switches(harness, sh
     assert page.get_attribute('[data-seg="action"] [data-v="back"]', "aria-pressed") == "true"
     page.locator('[data-list="adult_pl"] .switch').click()                      # a ready list off: asks
     asks(page)
-    assert "Turn the Adult words - Polish list off" in challenge_lines(page)
+    assert "Turn the Adult words (Polish) list off" in challenge_lines(page)
     cancel_challenge(page)
     wait_for(page, "document.querySelector('[data-list=\"adult_pl\"] input').checked === true")
     page.locator('[data-list="words"] .switch').click()
@@ -477,7 +478,7 @@ def test_the_ready_list_dialog_ticks_searches_and_saves(harness, shell, page, pe
     words = keywords.READY["adult_en"][1]
     open_tab(shell, page)
     open_words(page, "adult_en")
-    assert page.inner_text("#dlg h2") == "Adult words - English"
+    assert page.inner_text("#dlg h2") == "Adult words (English)"
     assert page.inner_text('#dlg [data-k="count"]') == f"{len(words)} of {len(words)} words blocked"
     assert page.eval_on_selector_all("#dlg .wl-list .vl-row", "els => els.length") <= 30
     assert all(page.eval_on_selector_all("#dlg .wl-list .vl-row:not([hidden]) input", "els => els.map(e => e.checked)"))

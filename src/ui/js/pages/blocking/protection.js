@@ -29,11 +29,15 @@ export function agoText(updatedIso, nowMs) {
   return minutes < 2 ? "just now" : minutes < 120 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
 }
 
+/** "URLhaus failed (HTTP Error 410: Gone)" for each source a partial download left out. */
+export const missingText = (missing) => (missing || []).map((m) => `${m.source} failed (${m.error})`).join("; ");
+
 /** What a list row says: {count, text} for the state Python worked out (the old window's 5-condition table). */
 export function listStatus(row, nowMs) {
   switch (row.state) {
     case "downloading": return { count: "…", text: `downloading ${row.text}` };
     case "updated": return { count: countFormat(row.count), text: `updated ${agoText(row.updated, nowMs)}` };
+    case "partial": return { count: countFormat(row.count), text: `${missingText(row.missing)}${row.retry ? " · retrying in 1 h" : ""}` };
     case "update_failed": return { count: countFormat(row.count), text: "update failed · retrying in 1 h" };
     case "failed": return { count: "–", text: "download failed · retrying in 1 h" };
     case "waiting": return { count: "–", text: "waiting for the service" };
@@ -95,13 +99,13 @@ export function reconcile(parent, items, keyOf, create, update) {
 // ---------------------------------------------------------------- text
 
 const HELP = {
-  connect: ["Connect a blocking list", "Subscribe to a block list published online (a hosts file, a plain list of domains or an adblock-style list - ||site.com^ blocks its subdomains too). Lockdown downloads it and keeps it updated daily, like the community lists. Preview it first to see what's in it."],
+  connect: ["Connect a blocking list", "Subscribe to a block list published online: a hosts file, a plain list of domains or an adblock-style list. Adblock entries like ||site.com^ also block subdomains. Lockdown downloads the list and updates the copy daily. The preview shows the sites in the list."],
   mine: ["Your blocking lists", "Your own lists of sites to block. Type a site into a list; turn the list on to block everything in it (and its subdomains). Adding sites is instant; removing them or turning a list off needs the Anti-Bypass challenge."],
-  safe: ["Force SafeSearch", "Google, Bing and DuckDuckGo always search with SafeSearch on (adult pictures and videos filtered out) - in every browser, also in private windows."],
-  youtube: ["YouTube Restricted Mode", "Hides mature videos on YouTube. Note: Restricted Mode also hides all comments, so turn this off if you want to read comments - SafeSearch above stays on either way."],
-  words: ["Blocked words", "The address and title of the tab in front are checked twice a second. Whole words only (\"analysis\" is fine); a word ending in * also matches longer ones (porn* -> pornhub); small typos in searches don't matter here - the words must be spelled right."],
-  action: ["When a page has one", "A tab with nothing to go back to is closed."],
-  allowed: ["Allowed anyway", "Sites a list blocks by mistake (their subdomains too). They open again within a minute. \"Blocked words don't apply here\" also skips the Blocked words check on that site - handy for, say, a dictionary. Turning it on needs the Anti-Bypass challenge; off is free."],
+  safe: ["Force SafeSearch", "Google, Bing and DuckDuckGo search with SafeSearch on, in all browsers and private windows. SafeSearch filters adult pictures and videos."],
+  youtube: ["YouTube Restricted Mode", "Hides mature videos and all comments on YouTube. This setting does not change SafeSearch."],
+  words: ["Blocked words", "The address and title of the tab in front are checked 2 times a second. Only whole words with the exact spelling match (\"analysis\" is fine). Words with * at the end also match longer words (porn* matches pornhub)."],
+  action: ["Page with a blocked word", "A tab with nothing to go back to is closed."],
+  allowed: ["Allowed anyway", "Sites on a list by mistake, with all subdomains. Allowed sites open again within a minute. \"Blocked words don't apply here\" also skips the Blocked words check, for example on a dictionary. Turning this on needs the Anti-Bypass challenge. Turning this off is free."],
 };
 const helpBtn = (id) => `<button class="icon-btn icon-btn-sm" type="button" data-help="${id}" aria-label="Help: ${esc(HELP[id][0])}" title="Help">${ic("info")}</button>`;
 
@@ -183,7 +187,7 @@ function listsCard() {
 function mineCard() {
   return `<section class="card" data-card="mine">${lead("mine", "Your blocking lists", "link")}
     <div data-k="mine-rows" style="margin-top:var(--sp-2)"></div>
-    <p class="muted small pl-empty" data-k="mine-empty" hidden>No lists yet - create one below, then open it to add sites.</p>
+    <p class="muted small pl-empty" data-k="mine-empty" hidden>No lists yet. Create a list below, then add sites.</p>
     <div class="pl-sub"><div class="pl-line"><input class="input" data-k="m-name" data-enter="create" placeholder="New list name (e.g. Distractions)" maxlength="60" aria-label="New list name" autocomplete="off">
       <button class="btn" type="button" data-act="create">Create list</button></div>
       <p class="pl-msg pl-bad" data-k="m-err" role="alert" hidden></p></div></section>`;
@@ -206,10 +210,10 @@ function wordsCard() {
   return `<section class="card" data-card="words"><header class="card-h">${kic("protect", "type")}<h3>Blocked words</h3>${helpBtn("words")}</header>
     <div class="card-b" style="padding:0">
       ${field("Check the browser tab for blocked words", "", sw(true, 'data-k="enabled" data-act="word-flag" aria-label="Check the browser tab for blocked words"'))}
-      ${field("When a page has one", "", `${seg("action", [["close", "Close the tab"], ["back", "Go back"]], "close")}${helpBtn("action")}`)}
+      ${field("Page with a blocked word", "", `${seg("action", [["close", "Close the tab"], ["back", "Go back"]], "close")}${helpBtn("action")}`)}
       <div class="cap pl-cap">Word lists</div>
       <div class="pl-card-b" style="padding:var(--sp-1) var(--sp-4) var(--sp-3)" data-k="word-rows">
-        ${wordRow("adult_en", "Adult words - English")}${wordRow("adult_pl", "Adult words - Polish")}${wordRow("words", "Your words")}${wordRow("exceptions", "Exceptions")}
+        ${wordRow("adult_en", "Adult words (English)")}${wordRow("adult_pl", "Adult words (Polish)")}${wordRow("words", "Your words")}${wordRow("exceptions", "Exceptions")}
       </div></div></section>`;
 }
 

@@ -49,7 +49,7 @@ function renderBanner() {
   if (!host) return;
   if (f) hideWhatsNew();
   if (!f || f.version === state.closed) { host.banners.hide("update"); return; }
-  const actions = [{ label: "What's new", onClick: () => host.go("about") }];
+  const actions = [{ label: "Release notes", onClick: () => host.go("about") }];
   if (f.installable) actions.push({ label: "Update", primary: true, onClick: () => openUpdateDialog() });
   else actions.push({ label: "Open the page", primary: true, onClick: () => ld.call("open_url").catch((e) => toast(e.message)) });
   host.banners.show("update", {
@@ -147,7 +147,7 @@ export async function openUpdateDialog() {
     `<div class="grow"><b></b><p class="small muted" data-up="sub"></p></div></div>` +
     `<div class="stack-sm"><div class="hstack small"><span class="grow" data-up="s"></span><span class="num muted" data-up="n"></span></div>` +
     `<div class="meter k-brand"><i data-up="bar" style="width:0%"></i></div></div>` +
-    `<div class="stack-sm"><span class="cap">What's new</span><ul class="changelog small" data-up="notes"></ul>` +
+    `<div class="stack-sm"><span class="cap">Release notes</span><ul class="changelog small" data-up="notes"></ul>` +
     `<div data-up="more" hidden><button class="btn btn-sm" type="button">Release notes on GitHub</button></div></div>` +
     `<p class="small faint">Your settings are kept. Blocking pauses briefly while setup replaces the program and restarts Lockdown.</p>`;
   body.querySelector("b").textContent = `Lockdown ${f.version}`;

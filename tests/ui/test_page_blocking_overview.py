@@ -152,7 +152,7 @@ def test_the_page_opens_on_overview_with_the_list(shell, page, harness):
     assert status_of(page, "Twitch").startswith("Blocked (until 17:00")
     assert status_of(page, "Fun") == "1 of 3 blocked now"
     # what has no PC backend is not there
-    for text in ("Grey screen", "Mute it", "Island"):
+    for text in ("Gray screen", "Mute it", "Island"):
         assert page.locator(f"text={text}").count() == 0
 
 
@@ -180,7 +180,7 @@ def test_empty_state(shell, page, harness):
         harness.db.remove_group(group["id"])
     shell(route="blocking")
     page.wait_for_selector('[data-k="empty"]:not([hidden])', timeout=8000)
-    assert "Nothing blocked yet" in page.inner_text('[data-k="empty"]') and "use + Add" in page.inner_text('[data-k="empty"]')
+    assert "Nothing blocked yet" in page.inner_text('[data-k="empty"]') and "Use + Add" in page.inner_text('[data-k="empty"]')
     assert page.is_hidden('[data-k="card"]')
     page.click('[data-k="add2"]')
     page.wait_for_selector('[data-tab="add"][aria-selected="true"]')
@@ -448,7 +448,7 @@ def test_edit_with_groups_is_a_menu_with_the_groups(shell, page, harness):
 def test_the_add_button_and_help(shell, page, harness):
     open_page(shell, page)
     page.click('[data-k="help"]')
-    assert page.inner_text("#dlg h2") == "How to read this list" and "red while it is blocking" in page.inner_text("#dlg")
+    assert page.inner_text("#dlg h2") == "How to read this list" and "red while blocking" in page.inner_text("#dlg")
     page.keyboard.press("Escape")
     dialog_closed(page)
     page.click('[data-k="add"]')
@@ -622,7 +622,7 @@ def test_unlock_two_clicks_one_use_and_the_success_notice(shell, page, harness):
     btn = page.locator("#dlg .dlg-f .btn-primary")
     assert btn.inner_text() == "Unlock for 5 min"
     btn.click()
-    assert btn.inner_text() == "Confirm - uses 1 of 2"
+    assert btn.inner_text() == "Confirm (uses 1 of 2)"
     btn.click()
     dialog_closed(page)
     wait_for(page, "document.querySelector('[data-k=\"notice\"]').textContent.includes('lifted')")
@@ -641,7 +641,7 @@ def test_a_kind_with_no_uses_left_cannot_be_picked(shell, page, harness):
     assert page.is_disabled('.em-kind input[value="a"]')
     assert "none left" in page.inner_text(".em-kind")
     assert page.locator("#dlg .dlg-f .btn-primary").count() == 0
-    assert "No emergency unlocks left - next one Mon 12 Oct 00:00" in page.inner_text("#dlg .dlg-f")
+    assert "No emergency unlocks left until Mon 12 Oct 00:00." in page.inner_text("#dlg .dlg-f")
 
 
 # ================================================================ 200 items: virtual list, search, speed
@@ -857,11 +857,16 @@ def test_item_menu_disable_and_enable_uses_the_existing_draft_flow(shell, page, 
 def test_item_menu_disable_keeps_the_locked_challenge(shell, page, harness):
     autosave(harness, True)
     lock(harness)
+
+    def steam():
+        return next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"]
+    before = steam()                 # (an item never paused stores NULL: the column has no default)
+    assert not before
     open_page(shell, page)
     option(page, "Steam", "Disable").click()
     page.wait_for_selector("#dlg[open] .ch-phrase")
-    assert next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"] == 0
+    assert steam() == before
     page.keyboard.press("Escape")
     dialog_closed(page)
     settle(page)
-    assert next(i for i in harness.db.list_items() if i["display_name"] == "Steam")["disabled"] == 0
+    assert steam() == before

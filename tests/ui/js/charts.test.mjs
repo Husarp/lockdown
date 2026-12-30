@@ -128,12 +128,12 @@ test("a goal that is higher than every day still fits; no goal hides the line", 
 });
 
 test("unlock marks: only days with an unlock get a mark; the tooltip is the text Python sent (its unlock times included)", () => {
-  const bars = days(10).map((d) => (d.unlocks ? { ...d, tip: `${d.tip}\nEmergency unlock 14:05–14:25\nEmergency unlock 16:00–16:20` } : d));
+  const bars = days(10).map((d) => (d.unlocks ? { ...d, tip: `${d.tip}\nEmergency unlock 14:05 to 14:25\nEmergency unlock 16:00 to 16:20` } : d));
   const { prims } = layoutBars({ bars }, 500, 170, 1);
   const marks = prims.filter((p) => p.a.class === "ch-mark");
   assert.deepEqual(marks.map((p) => +p.a.r > 0), days(10).map((d) => d.unlocks > 0));
   const tips = prims.filter((p) => p.a.class === "ch-hit").map((p) => p.a["data-tip"]);
-  assert.equal(tips[0], "day 1\nEmergency unlock 14:05–14:25\nEmergency unlock 16:00–16:20");
+  assert.equal(tips[0], "day 1\nEmergency unlock 14:05 to 14:25\nEmergency unlock 16:00 to 16:20");
   assert.equal(tips[1], "day 2");               // (no "used Nx" line of its own any more)
 });
 
@@ -143,13 +143,13 @@ const vlines = (prims) => prims.filter((p) => p.a.class === "ch-day" || p.a.clas
 
 test("trend: a day with an emergency unlock gets a ring; the tip is Python's text, nothing is added", () => {
   const points = [
-    { label: "5", weekday: 0, value: 60, tip: "Mon\nEmergency unlock 14:05–14:25", unlocks: 1 },
+    { label: "5", weekday: 0, value: 60, tip: "Mon\nEmergency unlock 14:05 to 14:25", unlocks: 1 },
     { label: "6", weekday: 1, value: 120, tip: "Tue", unlocks: 0 },
     { label: "7", weekday: 2, value: 30, tip: "Wed" },
   ];
   const { prims } = layoutTrend({ points }, 300, 180, 1);
   assert.deepEqual(prims.filter((p) => p.a.class === "ch-ring").map((p) => +p.a.r > 0), [true, false, false]);
-  assert.deepEqual(prims.filter((p) => p.a.class === "ch-hit").map((p) => p.a["data-tip"]), ["Mon\nEmergency unlock 14:05–14:25", "Tue", "Wed"]);
+  assert.deepEqual(prims.filter((p) => p.a.class === "ch-hit").map((p) => p.a["data-tip"]), ["Mon\nEmergency unlock 14:05 to 14:25", "Tue", "Wed"]);
 });
 
 test("trend: line points follow the values, the average skips days without one, the goal line is at its y", () => {
@@ -230,7 +230,7 @@ test("heatmap levels: 5 of them at 1 / 15 / 30 / 45 minutes", () => {
   const { prims } = layoutHeatmap({ rows: [{ label: "Mon", minutes: [0, 5, 20, 40, 50, ...Array(19).fill(0)] }] }, 600, 100, 1);
   const cells = prims.filter((p) => p.a["data-tip"]);
   assert.deepEqual(cells.slice(0, 5).map((c) => c.a.class), ["ch-h0", "ch-h1", "ch-h2", "ch-h3", "ch-h4"]);
-  assert.match(cells[1].a["data-tip"], /Mon 01:00-02:00 {2}5 min active/);
+  assert.match(cells[1].a["data-tip"], /Mon 01:00 to 02:00 {2}5 min active/);
 });
 
 test("donut: the parts add up to one full circle, starting at the top", () => {
@@ -255,7 +255,7 @@ test("hour bars: the peak is the accent, the next two stand out, 07-22 are alway
   assert.equal(bars[3].a.class, "ch-bar now");                            // 10:00
   assert.equal(layoutHourBars({ counts: {}, emptyText: "No switches yet" }, 600, 200, 1).prims[0].text, "No switches yet");
   assert.equal(layoutHourBars({ counts: { 3: 2, 23: 1 } }, 600, 200, 1).prims.filter((p) => /^ch-bar/.test(p.a.class || "")).length, 21);
-  assert.match(prims.find((p) => p.a["data-tip"]).a["data-tip"], /07:00-08:00 {2}0 switches/);
+  assert.match(prims.find((p) => p.a["data-tip"]).a["data-tip"], /07:00 to 08:00 {2}0 switches/);
 });
 
 // ---------------------------------------------------------------- update patches attributes

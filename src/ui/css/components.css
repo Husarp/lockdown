@@ -144,9 +144,9 @@ html:not([data-kbd]) :focus-visible { outline: none; }   /* (keyboard only - bri
 /* ---------- cards ---------- */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); min-width: 0; }
 .card-h { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--sp-4) 0; min-height: calc(44px * var(--s)); }
-.card-h h3 { flex: 1; min-width: 0; font: var(--fw-semibold) var(--fs-title)/1.25 var(--font-display); }
 .card-h > .kic { width: calc(32px * var(--s)); height: calc(32px * var(--s)); }
 .card-h > .kic .ic { width: calc(18px * var(--s)); height: calc(18px * var(--s)); }
+.card-h h3 { flex: 1; min-width: min-content; font: var(--fw-semibold) var(--fs-title)/1.25 var(--font-display); }
 .card-b { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
 .card-f { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
 .card.flush .card-b { padding: 0; }
@@ -288,7 +288,7 @@ html:not([data-kbd]) :focus-visible { outline: none; }   /* (keyboard only - bri
 .tp input:focus { outline: 0; background: var(--brand-soft); color: var(--on-brand-soft); }
 .tp i { font-style: normal; color: var(--text-3); }
 .tp .ic { color: var(--text-3); margin: 0 var(--sp-1); }
-.range-dash { color: var(--text-3); }
+.range-to { color: var(--text-2); }
 
 /* ---------- weekday chips ---------- */
 .days { display: inline-flex; gap: 3px; }

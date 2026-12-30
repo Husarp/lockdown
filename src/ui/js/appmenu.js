@@ -94,7 +94,7 @@ export async function openAppMenu(anchor, target, opts = {}) {
   ];
   const top = () => {
     const items = [{ heading: display }, { label: `Category: ${current.name} ›`, swatch: colorOf(current), onClick: () => show(categoryList()) }, { sep: true }];
-    if (info.protected) items.push({ label: "Part of Windows - can't be blocked", icon: "shield", disabled: true });
+    if (info.protected) items.push({ label: "Can't be blocked (part of Windows)", icon: "shield", disabled: true });
     else {
       items.push({ label: "Block it…", icon: "ban", onClick: block });
       items.push(info.groups.length

@@ -208,8 +208,8 @@ def test_a_wrong_sum_gives_a_new_puzzle_and_keeps_what_is_done(shell, page, harn
     page.wait_for_function("document.querySelector('#dlg .ch-prog').textContent.includes('2 of 3')")
     old = server_run(harness).puzzle
     answer_math(page, clock, harness, value=old.answer + 1)  # then a wrong one
-    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('Not right')")
-    assert page.inner_text("#dlg .ch-msg") == "Not right - here is a new one."
+    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('Here is a new one')")
+    assert page.inner_text("#dlg .ch-msg") == "That wasn't right. Here is a new one."
     assert "err" in page.get_attribute("#dlg .ch-msg", "class")
     assert server_run(harness).puzzle is not old             # a new puzzle ...
     assert "2 of 3" in prog(page) and strip(page)[0][1].endswith("1/3")     # ... and the right one still counts
@@ -217,8 +217,8 @@ def test_a_wrong_sum_gives_a_new_puzzle_and_keeps_what_is_done(shell, page, harn
     # too fast is wrong as well, with its own line
     page.fill("#dlg .ch-ans", str(server_run(harness).puzzle.answer))
     page.press("#dlg .ch-ans", "Enter")
-    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('Too fast')")
-    assert page.inner_text("#dlg .ch-msg") == "Too fast - take a proper look. Here is a new one."
+    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('That was too fast')")
+    assert page.inner_text("#dlg .ch-msg") == "That was too fast. Here is a new one."
     page.keyboard.press("Escape")
     assert result(page) == "CANCELLED"
     assert eventually(lambda: req.cancelled == 1) and not applied(harness)
@@ -296,10 +296,10 @@ def test_a_tap_that_was_not_lit_misses_at_once(shell, page, harness):
     page.click("#dlg .dlg-f .btn-primary")
     page.wait_for_function("!document.querySelector('#dlg .ch-cell.lit')")
     page.click(f'#dlg .ch-cell[data-i="{unlit}"]')
-    assert page.inner_text("#dlg .ch-msg") == "Missed - a new pattern"
+    assert page.inner_text("#dlg .ch-msg") == "Missed. Try this new pattern."
     page.wait_for_function("document.querySelectorAll('#dlg .ch-cell.lit').length === 4 && !document.querySelector('#dlg .ch-cell.miss')")
     assert server_run(harness).puzzle is not first            # a new pattern, shown (lit) again, waiting for Ready
-    assert page.inner_text("#dlg .ch-msg") == "Missed - a new pattern"
+    assert page.inner_text("#dlg .ch-msg") == "Missed. Try this new pattern."
     assert prog(page) == "Memory grid, Easy · 1 of 2"
     page.keyboard.press("Escape")
     assert result(page) == "CANCELLED"
@@ -387,7 +387,7 @@ def test_a_wrong_order_gives_a_new_set(shell, page, harness):
     puzzle = server_run(harness).puzzle
     clock.advance()
     tap_ids(page, list(reversed(puzzle.answer)))
-    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('Not right')")
+    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('Here is a new one')")
     assert server_run(harness).puzzle is not puzzle
     assert page.locator("#dlg .ch-pool .ch-tile").count() == 6 and page.locator("#dlg .ch-sorta .ch-tile").count() == 0
     page.keyboard.press("Escape")

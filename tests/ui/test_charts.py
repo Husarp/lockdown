@@ -94,7 +94,7 @@ def test_the_trend_tooltip_shows_every_line_of_the_text(charts_page):
     r = page.evaluate("(() => { const r = document.querySelectorAll('#trend .ch-hit')[9].getBoundingClientRect(); return [r.x + r.width / 2, r.y + 30]; })()")
     page.mouse.move(*r)
     page.wait_for_selector(".ch-tip:not([hidden])")
-    assert page.inner_text(".ch-tip").split("\n") == ["Day 10", "Screen time 193 m", "Week average 2 h 00 m", "Emergency unlock 14:05–14:25"]
+    assert page.inner_text(".ch-tip").split("\n") == ["Day 10", "Screen time 193 m", "Week average 2 h 00 m", "Emergency unlock 14:05 to 14:25"]
 
 
 def test_a_data_update_changes_no_nodes_and_is_quick(charts_page):

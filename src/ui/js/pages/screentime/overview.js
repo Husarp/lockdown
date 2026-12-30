@@ -59,7 +59,7 @@ export function mount(content) {
     <div class="grid-3" data-k="cards">${CARDS.map(cardHtml).join("")}</div>
     ${section("trend", "Trend")}
     <div class="grid-2">
-      <div class="stack">${section("timeline", "Day timeline", true, true)}${section("heat", "Active hours - last 7 days", false)}</div>
+      <div class="stack">${section("timeline", "Day timeline", true, true)}${section("heat", "Active hours (last 7 days)", false)}</div>
       <div class="stack">${section("donut", "Categories", false)}${section("streaks", "Streaks", false)}</div>
     </div>
   </div>`;

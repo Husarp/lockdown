@@ -285,7 +285,7 @@ function run(info) {
       if (closed) return conclude();
       const msg = err.message || "That didn't work.";
       if (/aren't possible right now|nothing to type|challenge requirements changed/.test(msg)) return begin();
-      onError(msg, /expired|cancelled|replaced|already been used|no longer active/.test(msg));
+      onError(msg, /expired|cancell?ed|replaced|already been used|no longer active/.test(msg));
       return;
     }
     inflight = false;
@@ -359,7 +359,7 @@ function run(info) {
         if (!raf) raf = requestAnimationFrame(() => { raf = 0; keepInView(); });
       }
       if (st.i !== last.i || st.bad !== last.bad || t.length !== last.n) {
-        const text = st.bad ? `Mistake at character ${st.i + 1} - fix it to go on` : "Paste is off. Mistakes show in red.";
+        const text = st.bad ? `Fix character ${st.i + 1} to go on.` : "Paste is off. Mistakes show in red.";
         if (msg.textContent !== text) { msg.textContent = text; msg.classList.toggle("err", st.bad); }
         const c = `${st.i} / ${P.length}`;
         if (count.textContent !== c) count.textContent = c;
@@ -433,7 +433,7 @@ function run(info) {
       if (busy || index >= words.length || k !== lit) return;
       const text = b.value.trim(), st = wordState(text, words[index]);
       if (st === "done") { typedWords.push(text); index++; step(); }
-      else if (st === "typo") { b.classList.add("bad"); say("Typo - fix it to go on.", true); }
+      else if (st === "typo") { b.classList.add("bad"); say("Fix the typo to go on.", true); }
       else { b.classList.remove("bad"); say(`${index} of ${words.length} words done.`, false); }
     }));
     function go() {
@@ -497,7 +497,7 @@ function run(info) {
     holding = true;
     return new Promise((resolve) => {
       const foot = view("Your new recovery code", `${SECRET_STYLE}
-        <p><b>Save this new code - the old one no longer works.</b> Print it or write it down now: it is shown only this once.</p>
+        <p><b>This new code replaces the old one.</b> Print or write down the code now. The code is shown only this once.</p>
         <p class="ch-newcode" data-k="ch-newcode">${esc(code)}</p>
         <p class="small muted">${esc(RECOVERY_DOES)}</p>`,
       [{ label: "Print", onClick: () => printCode(code) },
@@ -604,11 +604,11 @@ function run(info) {
     const at = performance.now();
     const minutes = Math.max(1, Math.ceil(left0 / 60));
     const unlock = begun.info && begun.info.unlock_min ? begun.info.unlock_min : 5;
-    view("Passed - now the wait", `
-      <div class="ch-wait-line"><b>Passed - unlocks in <span class="num ch-cd">${countdownText(left0)}</span> (at ${esc(clockOf(waitingUntil))})</b></div>
+    view("The wait has started", `
+      <div class="ch-wait-line"><b>Unlocks in <span class="num ch-cd">${countdownText(left0)}</span> (at ${esc(clockOf(waitingUntil))})</b></div>
       <div class="meter"><i class="ch-fill" style="width:0"></i></div>
-      <div class="ch-note pending">You passed the challenge. Changes like this are possible from ${esc(clockOf(waitingUntil))} - about ${minutes} min from now - and then for ${unlock} minutes.
-Nothing has changed yet - come back then and make the change.</div>`, [closeBtn()]);
+      <div class="ch-note pending">You passed the challenge. Changes like this are possible from ${esc(clockOf(waitingUntil))} (in about ${minutes} min) for ${unlock} minutes.
+Nothing has changed yet. Come back then and make the change.</div>`, [closeBtn()]);
     const cd = q(".ch-cd"), fill = q(".ch-fill");
     const update = () => {
       const left = Math.max(0, left0 - (performance.now() - at) / 1000);

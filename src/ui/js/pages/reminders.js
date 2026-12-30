@@ -92,7 +92,7 @@ const HELP = {
   tiers: "The later it is, the more often the bedtime screen returns after you dismiss it. Write how often (30s, 5 min, 1h30; at least 5s) and after what time. With a Dismiss wait on, a step can have its own (10s, 2 min); empty uses the Dismiss wait. With Challenge before Dismiss on, a step can also have its own list of challenge steps.",
   wait: "A shorter wait (or Off) needs the challenge; a longer one is free.",
   chal: "Its own list, separate from Anti-Bypass. Passing dismisses it once; the next time it comes back it asks again. Making it easier while this is Important needs the challenge. Disable alerts still asks the Anti-Bypass challenge; Emergency never asks one.",
-  grey: "From bedtime until wake-up time, and it gets its colour back after. Turning it off while this is Important needs the challenge. Windows may also have its own Color filters (Settings > Accessibility): Lockdown's grey is separate, and goes away when Lockdown gives the colour back.",
+  grey: "The screen is gray from bedtime until wake-up time. While bedtime is Important, turning this off needs the challenge. Windows has separate Color filters under Settings > Accessibility. Lockdown's gray does not change the Windows filters.",
   block: "The bedtime screen (and a strict break) takes every click and key, and keeps itself in front, so nothing behind it can be used unseen. Its own buttons keep working. Turning it off while this is Important needs the challenge.",
 };
 const DEFAULT_WORDS = csecNote("Leave a box empty for the default words.");
@@ -127,12 +127,12 @@ function sleepCard() {
           </div>
         </div>`)}
       ${csec(k, "moon", "Bedtime screen", `
-        ${field("Grey screen during bedtime", "The whole screen goes grey until wake-up time.", `${helpBtn("grey", "the grey screen")}${flag("s-grey", "sleep", "Grey screen during bedtime")}`)}
+        ${field("Gray screen during bedtime", "The whole screen is gray until wake-up time.", `${helpBtn("grey", "the gray screen")}${flag("s-grey", "sleep", "Gray screen during bedtime")}`)}
         ${helpText("grey", HELP.grey)}
-        ${field("Block clicks behind the bedtime screen", "Takes every click and key - nothing behind it can be used unseen. Also for a strict break.",
+        ${field("Block clicks behind the bedtime screen", "Mouse and keyboard input behind the bedtime screen is blocked, also during a strict break.",
           `${helpBtn("block", "blocking clicks")}${flag("s-block", "sleep", "Block clicks behind the bedtime screen")}`)}
         ${helpText("block", HELP.block)}`)}
-      ${csec(k, "lock", "Protection", field("Important", "Turning it off or making it ask for less needs the challenge (also the Dismiss wait, the challenge, the grey screen and click blocking).", flag("s-guarded", "sleep", "Important")))}
+      ${csec(k, "lock", "Protection", field("Important", "Turning bedtime off or loosening the settings needs the challenge. This includes the Dismiss wait, the challenge, the gray screen and click blocking.", flag("s-guarded", "sleep", "Important")))}
       ${csec(k, "message", "Messages", `
         ${field("Heads-up says", "{bedtime}, {wake} and {time} are filled in.", text("s-warn", "sleep", "Heads-up says"), "col")}
         ${field("Bedtime says", "On the dimmed screen, also over games.", text("s-text", "sleep", "Bedtime says"), "col")}
@@ -152,9 +152,9 @@ function breaksCard() {
         ${field("Break length", "", select("b-length", "break", LENGTHS.map((n) => [n, `${n} min`])))}
         ${field("Snooze", "each time", num("b-snooze", 90))}`)}
       ${csec(k, "minimize", "Strict break", `
-        ${field("Strict break", "Minimises everything until the break is over - you can't just dismiss it.", flag("b-strict", "break", "Strict break"))}
+        ${field("Strict break", "Everything is minimized until the break is over, and the break can't be dismissed.", flag("b-strict", "break", "Strict break"))}
         ${field("Snoozes first", "before a strict break starts on its own", select("b-max", "break", BREAK_SNOOZES.map((n) => [n, String(n)])), "sub")}
-        <div class="field col sub"><div class="field-l"><b>Allowed during breaks</b><span>Not minimised and don't bring the break screen back. Adding one needs the challenge; taking one off does not.</span></div>
+        <div class="field col sub"><div class="field-l"><b>Allowed during breaks</b><span>Allowed apps are not minimized and do not reopen the break screen. Adding an app needs the challenge. Removing an app is free.</span></div>
           <div data-k="allow"></div>
           <div class="hstack"><button class="btn btn-sm" type="button" data-act="allow-add">${ic("plus")}Add app…</button><button class="btn btn-sm" type="button" data-act="allow-restore" hidden>Add Lockdown + Settings back</button></div>
           <p class="err" data-k="allow-err" role="alert"></p></div>`)}
@@ -172,7 +172,7 @@ function ownCard() {
   return `<section class="card" data-card="own">
     <header class="card-h">${kic("k-brand", "alarm")}<h3>Your reminders</h3><button class="btn btn-sm" type="button" data-act="new">${ic("plus")}New reminder</button></header>
     <div class="card-b" style="padding:0"><div data-k="rows"></div>
-      <div data-k="empty">${empty("k-brand", "alarm", "No reminders yet", "e.g. “Drink water” every 60 min. Drink water, stretch, take medicine - on a timer, at set times, or once a day at random.")}</div></div>
+      <div data-k="empty">${empty("k-brand", "alarm", "No reminders yet", "For example, “Drink water” every 60 min. Reminders run on a timer, at set times or once a day at random.")}</div></div>
   </section>`;
 }
 
@@ -198,7 +198,7 @@ export function mount(host, p) {
 
 // ---------------------------------------------------------------- reading the boxes
 function tierRow(every, after, wait = "") {
-  const n = el(`<span class="step" data-tier><input class="in-step" data-k="t-every" aria-label="How often" value="${esc(every)}"><span class="lbl">after</span>${tp(after, "After")}<span class="step-wait" data-k="t-waitbox" hidden><span class="lbl">wait</span><input class="in-step" data-k="t-wait" aria-label="Wait before Dismiss" value="${esc(wait)}"></span><button class="icon-btn icon-btn-sm" type="button" data-act="tier-x" aria-label="Remove step">${ic("x")}</button></span>`);
+  const n = el(`<span class="step" data-tier><input class="in-step" data-k="t-every" aria-label="Interval" value="${esc(every)}"><span class="lbl">after</span>${tp(after, "After")}<span class="step-wait" data-k="t-waitbox" hidden><span class="lbl">wait</span><input class="in-step" data-k="t-wait" aria-label="Wait before Dismiss" value="${esc(wait)}"></span><button class="icon-btn icon-btn-sm" type="button" data-act="tier-x" aria-label="Remove step">${ic("x")}</button></span>`);
   return n;
 }
 
@@ -447,7 +447,7 @@ function fillSleep(s, modes) {
   for (const [k, value] of [["s-bed", s.bedtime], ["s-wake", s.wake]]) {
     if (!q(k).contains(document.activeElement)) setTp(q(k), value);
   }
-  setText(q("s-chip"), `${s.bedtime} – ${s.wake}`);
+  setText(q("s-chip"), `${s.bedtime} to ${s.wake}`);
   put(q("s-before"), s.before);
   fillChallenge(s);
   fillTiers(s.tiers, s.dismiss_wait);
@@ -487,7 +487,7 @@ export function fillAllow(allow, missing) {
     q("allow").replaceChildren(...allow.map((a) => el(`<div class="row row-sm row-simple" data-exe="${esc(a.exe)}"><span class="aic aic-sm">${iconImg("app", a.exe)}</span>` +
       `<span class="name"><b>${esc(a.name)}</b>${a.name !== a.exe ? `<span>${esc(a.exe)}</span>` : ""}</span>` +
       `<button class="btn btn-sm" type="button" data-act="allow-x" aria-label="Remove ${esc(a.name)}">Remove</button></div>`)));
-    if (!allow.length) q("allow").replaceChildren(el(`<p class="muted small" style="margin:0">Nothing - a strict break minimises every app.</p>`));
+    if (!allow.length) q("allow").replaceChildren(el(`<p class="muted small" style="margin:0">No apps yet. All apps are minimized during a strict break.</p>`));
   }
   root.querySelector('[data-act="allow-restore"]').hidden = !missing.length;
 }

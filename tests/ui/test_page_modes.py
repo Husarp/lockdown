@@ -11,6 +11,7 @@ from datetime import timedelta
 import antibypass as ab
 import modes
 from harness import NOW
+from webapi import categories
 
 
 def open_page(shell, page, **kw):
@@ -120,7 +121,7 @@ def test_a_mode_started_by_hand_shows_until_and_counts_down_locally(shell, page,
     modes.start(harness.db, "work", NOW, NOW + timedelta(hours=1), locked=False)
     open_page(shell, page)
     assert now_name(page) == "Work"
-    assert re.fullmatch(r"Until 16:42 - (59:5\d|1:00:00) left", now_text(page)), now_text(page)
+    assert re.fullmatch(r"Until 16:42 \((59:5\d|1:00:00) left\)", now_text(page)), now_text(page)
     assert page.inner_text('[data-k="stop"]') == "Stop"
     assert page.locator('.md-row[data-id="work"] .chip:not([hidden])').count() == 1
     before, calls = now_text(page), harness.rpc_count("modes_get")
@@ -134,7 +135,7 @@ def test_a_pomodoro_shows_its_phase_and_ticks(shell, page, harness):
     open_page(shell, page)
     assert now_name(page) == "Focus"
     first = now_text(page)
-    assert re.fullmatch(r"Focus - (24:5\d|25:00) left \(round 1 of 4\)", first), first
+    assert re.fullmatch(r"Focus: (24:5\d|25:00) left \(round 1 of 4\)", first), first
     calls = harness.rpc_count("modes_get")
     wait_for(page, f"document.querySelector('[data-k=\"now-text\"]').textContent !== {first!r}", 4000)
     assert harness.rpc_count("modes_get") == calls
@@ -155,7 +156,7 @@ def test_a_scheduled_mode_has_no_stop_and_says_so(shell, page, harness):
     open_page(shell, page)
     assert now_name(page) == "Study" and now_text(page) == "On by its schedule until 23:59"
     assert page.is_hidden('[data-k="stop"]')
-    assert "Automatically: Every day 00:00-23:59" in page.inner_text('.md-row[data-id="study"]')
+    assert "Automatically: Every day 00:00 to 23:59" in page.inner_text('.md-row[data-id="study"]')
 
 
 def test_until_you_stop_it(shell, page, harness):
@@ -233,7 +234,7 @@ def test_until_a_time_that_has_passed_means_tomorrow(shell, page, harness):
     page.click('[data-k="start"] [data-act="go"]')
     wait_for(page, "document.querySelector('[data-k=\"now-name\"]').textContent === 'Work'")
     assert active(harness)["until"] == NOW.replace(hour=9, minute=30, second=0) + timedelta(days=1)
-    assert re.fullmatch(r"Until 09:30 - 17:4\d:\d\d left", now_text(page)), now_text(page)
+    assert re.fullmatch(r"Until 09:30 \(17:4\d:\d\d left\)", now_text(page)), now_text(page)
 
 
 def test_a_bad_time_shows_python_s_words_and_starts_nothing(shell, page, harness):
@@ -289,7 +290,7 @@ def test_the_editor_for_a_new_mode_has_every_option(shell, page, harness):
     assert page.inner_text('.md-editor [data-k="title"]') == "New mode"
     assert page.get_attribute('.md-editor [data-k="name"]', "placeholder").startswith("e.g.")
     assert page.is_hidden('.md-editor [data-k="del"]')
-    assert page.locator(".md-editor [data-cat]").count() == 4
+    assert page.locator(".md-editor [data-cat]").count() == len(categories.BUILTIN)
     assert page.is_checked('.md-editor [data-cat="distracting"]') and not page.is_checked('.md-editor [data-cat="neutral"]')
     # the category checkboxes carry their colours
     assert re.fullmatch(r"#[0-9A-Fa-f]{6}", page.evaluate("getComputedStyle(document.querySelector('.md-cat')).getPropertyValue('--cat').trim()"))
@@ -350,7 +351,7 @@ def test_a_new_mode_is_saved_with_all_its_options(shell, page, harness):
     assert m["pomodoro"] == {"work": 40, "break": 5, "rounds": 4, "long": 15} and m["mute"] is True and m["schedule"]
     row = page.inner_text(f'.md-row[data-id="{m["id"]}"]')
     assert "Evening focus" in row and "mutes notifications" in row and "Pomodoro 40 / 5 min × 4, then 15 min" in row
-    assert "Automatically: Monday–Friday 09:00-17:00" in row
+    assert "Automatically: Monday to Friday 09:00 to 17:00" in row
     assert page.locator(".md-row").count() == 6 and page.is_visible('[data-k="hint"]')
 
 
@@ -527,7 +528,7 @@ def test_the_ways_follow_what_is_typed_and_exclude_each_other_like_the_old_picke
     assert page.eval_on_selector_all('.md-editor [data-g="app"] [data-way]', "els => els.map(e => e.dataset.way)") == \
         ["close", "background", "minimize", "internet"]
     page.fill('.md-editor [data-k="p-text"]', "tool.jar")                        # a program file: Close / Minimize and the note
-    assert page.is_visible('.md-editor [data-g="file"]') and "Java game or a script" in page.inner_text('.md-editor [data-g="file"]')
+    assert page.is_visible('.md-editor [data-g="file"]') and "Java games and scripts" in page.inner_text('.md-editor [data-g="file"]')
     assert page.eval_on_selector_all('.md-editor [data-g="file"] [data-way]', "els => els.map(e => e.dataset.way)") == ["close", "minimize"]
 
 

@@ -11,7 +11,7 @@ import { syncRows } from "./kit.js";
 
 export const usesRange = false;
 
-const HELP = "Each day is coloured by its active screen time (darker = more); days over your daily goal have a red dot. Hover a day for its time.";
+const HELP = "A darker day means more active screen time, and days over your daily goal have a red dot. The time shows on hover.";
 const HINT = "Click a day to see what you spent time on.";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const CELLS = 42;

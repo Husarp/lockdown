@@ -2,7 +2,7 @@
 temporary database (see harness.py).
 
 What is checked: the list of group cards (members line, rule chips, ways, status, "+ New group", "No groups yet.", "No group
-open"), the editor (name, the blocker rail, "How members are blocked", the Members box: ticked members only until you type,
+open"), the editor (name, the blocker rail, "Block method", the Members box: ticked members only until you type,
 matching apps with icons, adding by website / by the app browser), a member's "Group's way / Its own way" and "Extra limits"
 dialogs (they validate), Done / Cancel / Remove / Disable, and - the anti-bypass part - that Python asks for the challenge when
 Done loosens something (a member taken out, a lighter own way, a raised shared limit, a lighter group way) and not when it only
@@ -27,9 +27,9 @@ class FakeCatalog:
     def __init__(self, apps):
         self.apps = apps
 
-    def search(self, kind="all", query="", limit=60):
+    def search(self, kind="all", query="", limit=0):          # (limit 0 = every match, as resident/catalog.py)
         found = [a for a in self.apps if query.lower() in (a["name"] + " " + a["exe"]).lower() and (kind != "games" or a["steam"])]
-        return {"apps": found[:limit], "total": len(found), "loading": False}
+        return {"apps": found[:limit] if limit else found, "total": len(found), "loading": False}
 
 
 @pytest.fixture(autouse=True)
@@ -195,7 +195,7 @@ def test_a_disabled_group_and_an_unsaved_one_say_so(shell, page, harness):
     harness.db.update_group(g["id"], g["name"], g["rules"], g["members"], True)
     reload_draft(harness)
     open_groups(shell, page)
-    assert page.locator(".gp-card[data-id] .chip").inner_text() == "Disabled - nothing is enforced"
+    assert page.locator(".gp-card[data-id] .chip").inner_text() == "Disabled (nothing is enforced)"
     # a change that waits for Save: "Not applied (unsaved)"
     page.click('.gp-card[data-id]')
     page.wait_for_selector('[data-k="g-editor"]:not([hidden])')
@@ -222,9 +222,14 @@ def test_a_long_group_card_stays_inside_its_card_and_beside_the_editor(shell, pa
       const out = [];
       for (const card of document.querySelectorAll('.gp-card[data-id]')) {
         const c = card.getBoundingClientRect();
-        for (const e of card.querySelectorAll('.top .grow > *, .top .chip, .gp-chips, .bchip, .gp-ways')) {
+        for (const e of card.querySelectorAll('.top .grow > *, .top .chip, .gp-chips, .bchip, .gp-ways, .gp-more')) {
           const r = e.getBoundingClientRect();
           if (r.width && (r.left < c.left - 1 || r.right > c.right + 1)) out.push(`${e.className}: ${r.left}-${r.right} vs card ${c.left}-${c.right}`);
+        }
+        const m = card.querySelector('.gp-more').getBoundingClientRect();
+        for (const e of card.querySelectorAll('.top .grow, .top .chip')) {
+          const r = e.getBoundingClientRect();
+          if (r.width && r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top) out.push(`the more button overlaps ${e.className}`);
         }
       }
       const l = document.querySelector('.gp-list').getBoundingClientRect(), e = document.querySelector('.gp-right').getBoundingClientRect();
@@ -260,7 +265,7 @@ def test_opening_a_group_fills_the_editor(shell, page, harness):
     assert members(page) == ["Reddit", "Twitch", "YouTube"]
     assert page.locator(f"{LIST} img[data-icon]").count() == 3
     assert page.inner_text('[data-k="g-mcount"]') == "3 members"
-    assert page.inner_text('[data-k="g-mhint"]') == "Only ticked members are shown. Type to find more."
+    assert page.inner_text('[data-k="g-mhint"]') == "Only members are shown. Type to find more."
     assert member_row(page, "Reddit").locator('[data-act="way"]').inner_text() == "Group's way"
     assert member_row(page, "Reddit").locator('[data-act="extras"]').inner_text() == "Extra limits"
     # the buttons of an existing group
@@ -285,11 +290,11 @@ def chip_of(page, selector):
 def test_the_icon_button_opens_the_picker_and_a_choice_goes_with_done_and_save(shell, page, harness):
     autosave(harness, False)
     open_fun(shell, page)
-    assert page.get_attribute('[data-k="g-look"]', "aria-label") == "Group icon and colour"
+    assert page.get_attribute('[data-k="g-look"]', "aria-label") == "Group icon and color"
     assert chip_of(page, '[data-k="g-look"]')[0] == "folder"
     page.click('[data-k="g-look"]')
     page.wait_for_selector(PICKER)
-    assert page.inner_text("#dlg h2") == "Icon and colour"
+    assert page.inner_text("#dlg h2") == "Icon and color"
     assert page.locator(f"{PICKER} .gl-ic").count() == 63 and page.locator(f"{PICKER} .gl-hue").count() == 10
     assert page.locator(f"{PICKER} .gl-ic[aria-label][title]").count() == 63                # every icon has a name for screen readers
     assert page.locator(f"{PICKER} [data-hue='']").get_attribute("aria-checked") == "true"   # nothing picked: Automatic
@@ -425,7 +430,7 @@ def test_typing_finds_listed_things_and_apps_with_icons_and_clearing_goes_back_t
     row = app_row(page, "Spotify")
     assert row.locator("img").get_attribute("data-icon") == "app:spotify.exe"
     assert row.locator("input").is_checked() is False
-    assert page.inner_text('[data-k="g-mhint"]') == "Showing everything that matches - tick to add."
+    assert page.inner_text('[data-k="g-mhint"]') == "All matches are shown. Choose the ones to add."
     found = members(page)                                                    # (the bundled website, other sites that fit, the app)
     assert found.count("Spotify") == 2 and found[0] == "Spotify" and len(found) > 2
     assert member_row(page, "Spotify").locator(".name span").inner_text() == "spotify.com · Music & audio"
@@ -477,6 +482,21 @@ def test_a_website_typed_in_the_box_can_be_added_and_a_listed_one_cannot_be_adde
     assert item_id(harness, "Example") in group(harness)["members"]               # (named the way the Add tab names it)
 
 
+def test_typing_a_category_name_finds_the_category_and_ticking_it_makes_one_member(shell, page, harness):
+    open_fun(shell, page)
+    page.fill('[data-k="g-search"]', "news")
+    wait_for(page, "[...document.querySelectorAll('[data-k=\"g-mlist\"] > .vl-row:not([hidden]) .name b')].some(b => b.textContent === 'News')")
+    row = member_row(page, "News")
+    assert row.locator(".name span").inner_text().startswith("category · ") and "tile" in row.locator(".ge-ic").get_attribute("class").split()
+    row.locator("input").check()
+    assert page.inner_text('[data-k="g-mcount"]') == "4 members"
+    page.click('.ge-top button:has-text("Done")')
+    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    news = next(i for i in harness.db.list_items() if i["target"] == "list:news")
+    assert (news["item_type"], news["display_name"], news["block_type"]) == ("category", "News", "dns")
+    assert news["id"] in group(harness)["members"]
+
+
 def open_add_menu(page):
     """Open "Add member". Playwright scrolls the button into view when it clicks, and that scroll event arrives after the click: it
     would close the menu that just opened. So bring the button into view first and let the scroll settle, then click."""
@@ -489,7 +509,7 @@ def open_add_menu(page):
 def test_add_member_browses_the_apps(shell, page, harness):
     open_fun(shell, page)
     open_add_menu(page)
-    assert [b.inner_text() for b in page.locator("#menu button").all()] == ["App or program file…", "Website…", "Category…"]
+    assert [b.inner_text() for b in page.locator("#menu button").all()] == ["App or program file…", "Website…", "List of websites…", "Category…"]
     page.click('#menu button:has-text("App or program file")')
     page.wait_for_selector("#dlg[open] .ab-row", timeout=5000)
     page.click('#dlg .ab-row:has-text("Notepad")')
@@ -514,7 +534,7 @@ def test_add_member_picks_a_whole_category(shell, page, harness):
     page.click('#menu button:has-text("Games")')
     wait_for(page, f"document.querySelectorAll('{LIST}').length === 4")
     assert members(page) == ["Games", "Reddit", "Twitch", "YouTube"]
-    assert member_row(page, "Games").locator(".name span").inner_text() == "category · everything in it"
+    assert member_row(page, "Games").locator(".name span").inner_text() == "category · all apps and sites"
     assert member_row(page, "Games").locator('[data-act="way"]').inner_text() == "Group's way"
     open_add_menu(page)                                                       # (the same category again: refused)
     page.click('#menu button:has-text("Category")')
@@ -556,7 +576,7 @@ def test_a_new_group_needs_a_name_and_a_blocker_then_is_added(shell, page, harne
     # a new group starts as an item does: close the app / can't load the site
     ticked = page.eval_on_selector_all(".ge-wcols input[data-way]:checked", "els => els.map(e => e.dataset.way)")
     assert sorted(ticked) == ["close", "dns"]
-    assert page.inner_text('[data-k="g-mhint"]') == "Only ticked members are shown. Type to find more."
+    assert page.inner_text('[data-k="g-mhint"]') == "Only members are shown. Type to find more."
     assert "No members yet" in page.inner_text('[data-k="g-mnone"]')
     page.click('.ge-top button:has-text("Done")')
     assert page.inner_text('[data-k="g-nameerr"]') == "Give the group a name."
@@ -587,7 +607,7 @@ def test_disable_enable_and_remove_group(shell, page, harness):
     page.wait_for_selector('[data-k="g-blank"]:not([hidden])')
     assert notice(page) == "✓ Group Fun disabled"
     assert group(harness)["disabled"] == 1
-    page.wait_for_selector('.gp-card[data-id] .chip:has-text("Disabled - nothing is enforced")')
+    page.wait_for_selector('.gp-card[data-id] .chip:has-text("Disabled (nothing is enforced)")')
     page.click(".gp-card[data-id]")
     page.wait_for_selector('.ge-top button:has-text("Enable")')
     page.click('.ge-top button:has-text("Enable")')
@@ -627,12 +647,12 @@ def test_a_members_own_way_dialog(shell, page, harness):
     open_fun(shell, page)
     pick_way(page, "Notepad", "Its own way")
     page.wait_for_selector("#dlg[open]")
-    assert page.inner_text("#dlg .dlg-h h2") == "How Notepad is blocked"
+    assert page.inner_text("#dlg .dlg-h h2") == "Block method for Notepad"
     assert page.is_checked('#dlg [data-way="close"]')                           # starts from the way it has now
     assert "replaces the group's" in page.inner_text("#dlg .dlg-b")
     page.click('#dlg label:has([data-way="close"])')
     page.click('#dlg button:has-text("OK")')                                    # nothing ticked: refused
-    assert "Tick Close app, Minimize, Grey it or Block internet" in page.inner_text("#dlg .rule-err")
+    assert "Choose Close app, Minimize, Gray it or Block internet" in page.inner_text("#dlg .rule-err")
     page.click('#dlg label:has([data-way="minimize"])')
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
@@ -656,7 +676,7 @@ def test_a_site_members_own_way_is_added_on_top_of_the_groups(shell, page, harne
     pick_way(page, "YouTube", "Its own way")
     page.wait_for_selector("#dlg[open]")
     assert page.is_checked('#dlg [data-way="dns"]') and page.is_disabled('#dlg [data-way="dns"]')       # the group's way: greyed
-    assert "Greyed: the group's way" in page.inner_text("#dlg .dlg-b")
+    assert "The grayed options are the group's block method" in page.inner_text("#dlg .dlg-b")
     page.click('#dlg label:has([data-way="close"])')
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
@@ -677,7 +697,7 @@ def test_a_program_file_member_can_only_be_closed_or_minimised(shell, page, harn
     page.wait_for_selector("#dlg[open]")
     # (the one set of boxes, js/ways.js: a program file gets the "file" group - Close / Minimize, nothing else to tick)
     assert page.eval_on_selector_all("#dlg [data-way]", "els => els.map(e => e.dataset.way)") == ["close", "minimize"]
-    assert "closed or minimised only" in page.inner_text("#dlg .dlg-b")
+    assert "closed or minimized only" in page.inner_text("#dlg .dlg-b")
     page.click('#dlg button:has-text("Cancel")')
 
 
@@ -837,7 +857,7 @@ def test_a_member_app_can_be_greyed_on_its_own_and_that_asks_while_locked(shell,
     page.click('#dlg label:has([data-way="grey"])')
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
-    assert member_row(page, "Notepad").locator('[data-act="way"]').inner_text() == "Its own way: Grey it"
+    assert member_row(page, "Notepad").locator('[data-act="way"]').inner_text() == "Its own way: Gray it"
     page.click('.ge-top button:has-text("Done")')
     page.wait_for_selector("dialog[open] .ch-phrase", timeout=5000)
     assert "Loosen group Fun" in page.inner_text("dialog[open] .ch-changes")

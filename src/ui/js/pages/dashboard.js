@@ -373,7 +373,7 @@ const BUILD = {
     body.innerHTML = `<div data-n="paused" hidden><div class="notice k-grey">${ic("pause")}<div class="grow"><b>Your blocks are paused</b><div class="small muted" data-n="left"></div></div></div>
         <div class="btn-row" style="margin-top:var(--sp-3)"><button class="btn btn-primary" type="button" data-n="resume">${ic("play")}Resume now</button></div></div>
       <div data-n="on" hidden><p class="muted small">Your blocks are on. Pausing them asks for the challenge.</p>
-        <div class="btn-row" style="margin-top:var(--sp-3)"><button class="btn" type="button" data-n="start">${ic("pause")}Pause my blocks</button></div></div>`;
+        <div class="btn-row" style="margin-top:var(--sp-3)"><button class="btn" type="button" data-n="start">${ic("pause")}Pause blocks</button></div></div>`;
     let d = null;
     n(wrap, "start").addEventListener("click", () => page.go("antibypass", { focus: "pause" }));
     const resume = n(wrap, "resume");
@@ -458,7 +458,7 @@ export function mount(el_, pg) {
   page = pg;
   root.innerHTML = `${STYLE}<div class="page dash-page">
     <div class="page-h"><div class="grow"><h1>Dashboard</h1><div class="sub" data-k="sub"></div></div>
-      <button class="btn" type="button" data-k="customise">${ic("dashboard")}Customise</button>
+      <button class="btn" type="button" data-k="customise">${ic("dashboard")}Customize</button>
       <button class="icon-btn" type="button" data-k="gear" aria-label="Display settings" title="Display settings">${ic("settings")}</button></div>
     <div class="dash" data-k="grid"></div>
     <div class="card" data-k="empty" hidden>${empty("k-mode", "chart", "Tracking started", "Your first numbers show up here in a few minutes, and the 7-day chart fills in as the week goes on. Nothing to do in the meantime.",
@@ -477,13 +477,26 @@ export function mount(el_, pg) {
 
 /** Masonry without holes: the grid's rows are 1 px and each card spans its own height plus the card spacing, so the dense
  *  flow puts every card (in the owner's order) right under the shortest column it fits. Runs when a card's height changes:
- *  data in, a window resize, a card shown again. */
+ *  data in, a window resize, a card shown again. The spans are written in the next frame: a span written inside the
+ *  observer moves cards between columns, and a card that changes width there raises the browser's ResizeObserver loop error. */
+const pendingSpans = new Map();
+let spanFrame = 0;
 function fit(entries) {
-  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
   for (const e of entries) {
     const h = e.borderBoxSize[0].blockSize;
-    if (h) e.target.style.gridRowEnd = `span ${Math.ceil(h + gap)}`;
+    if (h) pendingSpans.set(e.target, h);
   }
+  if (!spanFrame && pendingSpans.size) spanFrame = requestAnimationFrame(writeSpans);
+}
+
+function writeSpans() {
+  spanFrame = 0;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+  for (const [node, h] of pendingSpans) {
+    const span = `span ${Math.ceil(h + gap)}`;
+    if (node.style.gridRowEnd !== span) node.style.gridRowEnd = span;
+  }
+  pendingSpans.clear();
 }
 
 // ---------------------------------------------------------------- Customise: every card in a list (display_set)
@@ -519,7 +532,7 @@ function setLayout(order, hidden) {
 
 /** The Customise list (the phone's Edit Home): every card with up / down and a switch, and Reset to default. */
 function openCustomise() {
-  const body = el(`<div class="stack-sm"><p class="small muted">Choose the cards on the Dashboard and their order. Saved at once.</p>
+  const body = el(`<div class="stack-sm"><p class="small muted">Choose the cards on the Dashboard and the order. Changes are saved automatically.</p>
     <div class="cust-rows" data-n="rows"></div></div>`);
   const rows = n(body, "rows");
   const render = () => syncRows(rows, data.order.map((key, i) => ({ key, i })), (r) => {
@@ -550,7 +563,7 @@ function openCustomise() {
     setLayout(data.order, e.target.checked ? data.hidden.filter((k) => k !== key) : [...data.hidden, key]);
   });
   render();
-  openDialog({ key: "dash-customise", title: "Customise Dashboard", body, buttons: [
+  openDialog({ key: "dash-customise", title: "Customize Dashboard", body, buttons: [
     { label: "Reset to default", kind: "text", onClick: () => { setLayout(Object.keys(data.titles), []); render(); return false; } },
     { label: "Done", kind: "primary" },
   ] });

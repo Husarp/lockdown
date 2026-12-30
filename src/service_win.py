@@ -18,7 +18,7 @@ class LockdownService(win32serviceutil.ServiceFramework):
     _svc_name_ = SERVICE_NAME
     _svc_display_name_ = "Lockdown Enforcer"
     _svc_description_ = ("Enforces Lockdown's blocks: sites (hosts file + DNS filter), apps, protection lists and "
-                         "browser policies. Stopping it stops the blocking - Lockdown starts it again.")
+                         "browser policies. Nothing is blocked while this service is stopped.")
 
     def __init__(self, args):
         super().__init__(args)

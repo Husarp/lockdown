@@ -205,7 +205,7 @@ def test_pausing_from_the_blocking_page_closes_the_bedtime_screen(tmp_path):
 
 def test_the_bedtime_heads_up_waits_while_the_alerts_are_paused(tmp_path):
     db, ui, e = _bedtime(tmp_path)
-    emergency.unlock(db, [], BED - timedelta(minutes=30), alerts=True)  # paused 22:30-22:50
+    emergency.unlock(db, [], BED - timedelta(minutes=30), alerts=True)  # paused 22:30 to 22:50
     t = run(e, BED - timedelta(minutes=30), 19.5)
     assert not [s for s in ui.shown if s[1] == "sleep-warn"]
     run(e, t, 1)

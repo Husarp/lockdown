@@ -63,16 +63,19 @@ def test_the_table_shows_the_newest_rows_and_the_summary(harness, shell, page):
     fill(harness, 300)
     block_event(harness, "reddit.com")
     open_log(shell, page)
-    assert [t.upper() for t in page.locator(".nl-head .cap").all_inner_texts()] == ["APP", "TIME", "SITE", "RULE", "PORT", "STATUS"]
+    assert [t.upper() for t in page.locator(".nl-head .cap").all_inner_texts()] == ["SERVICE / SITE", "TIME", "APP", "RULE", "PORT",
+                                                                                    "STATUS"]
     shown = page.eval_on_selector_all(LIVE, f"els => ({BY_PLACE})(els).map(e => e.innerText)")
-    assert "✓ Allowed" in shown[0] and "443" in shown[0] and "–" in shown[0] and "Chrome" in shown[0]
-    blocked = [t for t in shown if "Blocked visit" in t]
-    assert len(blocked) == 1 and "reddit.com" in blocked[0] and "Permanently blocked" in blocked[0] and "✗ Blocked" in blocked[0]
+    assert "Allowed" in shown[0] and "443" in shown[0] and "Chrome" in shown[0] and "\u2013" not in shown[0]   # (an allowed row has no rule)
     text = page.inner_text(SUMMARY)
     assert text.startswith("Last hour: ") and " connections · 1 blocked · " in text and " sites · 3 apps · top: " in text
     assert page.locator(MORE).inner_text().startswith("Show more (")
-    assert page.locator(f"{LIVE}.blk").count() == 1                       # the blocked visit is tinted
     assert page.locator(LIVE).count() <= 40                              # a virtual list: only what is in view
+    search(page, "reddit")
+    shown = page.eval_on_selector_all(LIVE, f"els => ({BY_PLACE})(els).map(e => e.innerText)")
+    blocked = [t for t in shown if "Blocked visit" in t]
+    assert len(blocked) == 1 and "reddit.com" in blocked[0] and "Permanently blocked" in blocked[0] and "✗ Blocked" in blocked[0]
+    assert page.locator(f"{LIVE}.blk").count() == 1                       # the blocked visit is tinted
 
 
 def test_windows_and_local_rows_are_hidden_until_their_switches_are_on(harness, shell, page):
@@ -135,7 +138,7 @@ def test_the_search_forgives_typos_and_finds_the_app_name(harness, shell, page):
     open_log(shell, page)
     page.fill('[data-k="search"]', "yotube")                           # a typo
     settle(page, 500)
-    assert column(page, "site") and all(s.startswith("youtube.com") for s in column(page, "site"))
+    assert column(page, "service") and set(column(page, "service")) == {"YouTube"}   # (rr3.googlevideo.com is YouTube too)
     page.fill('[data-k="search"]', "discord")                          # the app's name
     settle(page, 500)
     assert set(column(page, "app")) == {"Discord"}
@@ -157,7 +160,7 @@ def test_the_graph_has_60_bars_and_the_top_lists(harness, shell, page):
     labels = [t for t in page.eval_on_selector_all(".nl-graph svg text", "els => els.map(e => e.textContent)") if t]
     assert labels and all(t.endswith("0") for t in labels)               # a label every 10 minutes
     assert page.locator('[data-k="topapps"] .mini-row:not([hidden])').count() == 3
-    assert page.locator('[data-k="topsites"] .mini-row:not([hidden])').count() == 4
+    assert page.locator('[data-k="topsites"] .mini-row:not([hidden])').count() == 3   # (top services: googlevideo is YouTube)
     assert page.locator('[data-k="tabtable"]').is_hidden()
     page.click('#nav [data-nav="dashboard"]')                            # away and back: the Table again
     page.wait_for_selector('[data-page="dashboard"]:not([hidden])')
@@ -196,9 +199,16 @@ def menu_items(page):
     return page.locator("#menu button").all_inner_texts()
 
 
+def search(page, text):
+    """Narrow the list first: rows are grouped by service, so a row of a later service is not among the rows in view."""
+    page.fill('[data-k="search"]', text)
+    settle(page, 500)
+
+
 def test_the_row_menu_has_the_old_items(harness, shell, page):
     fill(harness, 300)
     open_log(shell, page)
+    search(page, "googlevideo")
     click_row(page, "rr3.googlevideo.com")
     items = menu_items(page)
     assert "Block site googlevideo.com…" in items and "Block app Discord…" in items
@@ -209,7 +219,7 @@ def test_the_row_menu_has_the_old_items(harness, shell, page):
     page.wait_for_function("[...document.querySelectorAll('[data-k=\"app\"] option')].some(o => o.textContent === 'Svchost')")
     page.fill('[data-k="search"]', "svchost youtube")                     # (rows that have a site name: some have only an address)
     page.wait_for_function(f"""(() => {{ const rows = [...document.querySelectorAll({LIVE!r})];
-        return rows.length > 0 && rows.every((r) => r.innerText.includes('Svchost') && r.innerText.includes('youtube.com')); }})()""")
+        return rows.length > 0 && rows.every((r) => r.innerText.includes('Svchost') && r.innerText.includes('YouTube')); }})()""")
     settle(page, 300)                                                    # (the list's own scroll events - they close a menu - have passed)
     click_row(page, "Svchost")
     assert not any(i.startswith("Block app") for i in menu_items(page))   # Windows' own can't be blocked from here
@@ -219,6 +229,7 @@ def test_the_row_menu_has_the_old_items(harness, shell, page):
 def test_block_site_opens_blocking_add(harness, shell, page):
     fill(harness, 300)
     open_log(shell, page)
+    search(page, "googlevideo")
     click_row(page, "rr3.googlevideo.com")
     page.get_by_role("menuitem", name="Block site googlevideo.com…").click()
     page.wait_for_selector('[data-page="blocking"]:not([hidden])', timeout=8000)
@@ -240,6 +251,7 @@ def test_copy_site_and_show_only_the_app(harness, shell, page):
     fill(harness, 300)
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     open_log(shell, page)
+    search(page, "github")
     click_row(page, "github.com")
     page.get_by_role("menuitem", name="Copy site").click()
     assert page.evaluate("navigator.clipboard.readText()") == "github.com"
@@ -300,14 +312,15 @@ def test_live_rows_are_merged_at_the_top_without_a_reload(harness, shell, page, 
     sent = collect_pushes(harness)
     open_log(shell, page)
     top = column(page, "site")[:3]
-    harness.db.add_network([{"minute": minute_of(0), "exe": "chrome.exe", "ip": "9.9.9.9", "port": 443, "domain": "live-news.org",
+    # (a site whose service name sorts first: rows are grouped by service)
+    harness.db.add_network([{"minute": minute_of(0), "exe": "chrome.exe", "ip": "9.9.9.9", "port": 443, "domain": "abc-live.org",
                              "count": 7, "windows": 0, "local": 0}])
     assert tick(harness)
-    assert sent[-1][0] == "net_rows" and [r["site"] for r in sent[-1][1]["rows"]] == ["live-news.org"]
+    assert sent[-1][0] == "net_rows" and [r["site"] for r in sent[-1][1]["rows"]] == ["abc-live.org"]
     asked = harness.rpc_count()
     push("net_rows", sent[-1][1])
-    page.wait_for_function("[...document.querySelectorAll('#nl-list .vl-row:not([hidden]) [data-r=site]')].some(e => e.textContent === 'live-news.org')")
-    assert column(page, "site")[0] == "live-news.org" and column(page, "site")[1:4] == top
+    page.wait_for_function("[...document.querySelectorAll('#nl-list .vl-row:not([hidden]) [data-r=site]')].some(e => e.textContent === 'abc-live.org')")
+    assert column(page, "site")[0] == "abc-live.org" and column(page, "site")[1:4] == top
     assert harness.rpc_count() == asked                                  # no reload, no question to Python
 
 
@@ -333,10 +346,14 @@ def test_a_live_push_of_50_rows_keeps_the_scroll_position(harness, shell, page, 
     settle(page, 250)
     assert page.eval_on_selector_all(LIVE, in_view) == before            # the same rows are still in view
     assert page.eval_on_selector("#nl-list", "e => e.scrollTop") == scrolled + 50 * row_h
-    page.eval_on_selector("#nl-list", f"e => {{ e.scrollTop = {12 * row_h}; }}")      # (10 busier rows of this minute come first)
-    settle(page, 250)
-    assert sum(s.startswith("fresh") for s in column(page, "site")) >= 20
-    assert page.locator(LIVE).count() <= 80
+    seen = set()                                                         # (grouped by service: walk the list to find them)
+    height = page.eval_on_selector("#nl-list", "e => e.scrollHeight")
+    for top in range(0, height, 20 * row_h):
+        page.eval_on_selector("#nl-list", f"e => {{ e.scrollTop = {top}; }}")
+        settle(page, 60)
+        seen |= {s for s in column(page, "site") if s.startswith("fresh")}
+        assert page.locator(LIVE).count() <= 80
+    assert len(seen) == 50
 
 
 def test_a_push_for_an_older_question_is_ignored(harness, shell, page, push):
@@ -393,7 +410,8 @@ def test_10000_rows_scroll_without_slow_frames(harness, shell, page, perf):
         runs.append(perf.scroll_frames("#nl-list", seconds=3.0, probe=LIVE))
     stats = min(runs, key=lambda r: r["p95_ms"])
     print("netlog 10 000 rows scroll:", stats)
-    slack = 2 if os.getloadavg()[0] > (os.cpu_count() or 1) else 1       # (a machine busier than it has cores gets twice the time)
+    load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0      # (Windows has no load average: the strict budget applies)
+    slack = 2 if load > (os.cpu_count() or 1) else 1                     # (2 times the limit on a PC with more load than cores)
     assert stats["p95_ms"] <= 50 * slack and stats["max_ms"] <= 100 * slack, runs     # (the budget: no frame over 50 ms; one stall is allowed)
     assert max(r["live_max"] for r in runs) <= 80, runs
     assert page.evaluate("document.querySelectorAll('#nl-list .vl-row').length") <= 80

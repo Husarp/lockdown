@@ -366,7 +366,7 @@ export function layoutTimeline(data, W, H, s, state = {}) {
     const x0 = Math.max(0, x(g.start)), x1 = Math.min(W, x(g.start + g.len));
     const pad = (a) => `${hh(Math.floor(a / 60) % 24)}:${hh(a % 60)}`;
     prims.push(P("rect", { x: n2(x0), y: 0, width: n2(Math.max(2, x1 - x0)), height: n2(barH), style: `fill:${colors[g.kind] || colors.neutral}`,
-      "data-tip": `${pad(g.start)}-${pad(g.start + g.len)}  ${names[g.kind] || g.kind}` }, { in: 3 }));
+      "data-tip": `${pad(g.start)} to ${pad(g.start + g.len)}  ${names[g.kind] || g.kind}` }, { in: 3 }));
   });
   const step = 24 - sh > 12 ? 3 : 2;
   for (let h = sh; h <= 24; h += step) {
@@ -394,7 +394,7 @@ export function layoutHeatmap(data, W, H, s) {
     for (let h = 0; h < 24; h++) {
       const m = (row.minutes && row.minutes[h]) || 0;
       prims.push(P("rect", { x: n2(left + h * cw), y: n2(y), width: n2(Math.max(0, cw - gap)), height: n2(Math.max(0, chh - gap)), rx: n2(2 * s),
-        class: `ch-h${heatLevel(m)}`, "data-tip": `${row.label} ${hh(h)}:00-${hh((h + 1) % 24)}:00  ${Math.round(m)} min active` }));
+        class: `ch-h${heatLevel(m)}`, "data-tip": `${row.label} ${hh(h)}:00 to ${hh((h + 1) % 24)}:00  ${Math.round(m)} min active` }));
     }
   });
   // legend, bottom right: less [][][][][] more
@@ -455,7 +455,7 @@ export function layoutHourBars(data, W, H, s) {
     prims.push(P("path", { d: barPath(x, bottom - ((bottom - top) * v) / peak, bw, bottom, 3 * s), class: "ch-bar" + (tone ? " " + tone : "") }));
     labels.push(P("text", { x: n2(x + bw / 2), y: n2(bottom + 14 * s), "text-anchor": "middle" }, { text: hours.length <= 18 || h % 2 === 0 ? hh(h) : "" }));
     hits.push(P("rect", { x: n2(slot * i), y: 0, width: n2(slot), height: n2(H), class: "ch-hit",
-      "data-tip": `${hh(h)}:00-${hh((h + 1) % 24)}:00  ${v} ${v === 1 ? unit : plural}` }));
+      "data-tip": `${hh(h)}:00 to ${hh((h + 1) % 24)}:00  ${v} ${v === 1 ? unit : plural}` }));
   });
   prims.push(...labels, ...hits);
   return { prims, geom: { top, bottom, peak, ranked } };

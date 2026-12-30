@@ -51,7 +51,7 @@ export const tp = (t, label) => {
   const [h, m] = t.split(":");
   return `<span class="tp" title="Arrow keys or mouse wheel change the value"><input class="tp-h" value="${esc(h)}" maxlength="2" inputmode="numeric" aria-label="${esc(label || "Time")} hours"><i>:</i><input class="tp-m" value="${esc(m)}" maxlength="2" inputmode="numeric" aria-label="${esc(label || "Time")} minutes"></span>`;
 };
-export const tpRange = (a, b) => `<span class="hstack">${tp(a, "From")}<span class="range-dash">&ndash;</span>${tp(b, "To")}</span>`;
+export const tpRange = (a, b) => `<span class="hstack">${tp(a, "From")}<span class="range-to">to</span>${tp(b, "To")}</span>`;
 
 export const DAYN = ["M", "T", "W", "T", "F", "S", "S"];
 export const DAYL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];

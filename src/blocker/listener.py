@@ -1,7 +1,7 @@
 """Blocked-visit listener.
 
-The hosts file sends blocked sites to 127.0.0.1, so a browser trying to open one connects here.
-We read which hostname it wanted (HTTP Host header / HTTPS SNI), report it, and close the connection.
+Browsers that open a blocked site connect here: the hosts file and the DNS filter answer with 127.0.0.1 (::1 for
+IPv6). The listener reads the hostname (HTTP Host header / HTTPS SNI), reports the visit and closes the connection.
 """
 import socket
 import struct
@@ -56,24 +56,35 @@ def _read_request(conn: socket.socket, tls: bool) -> bytes:
 
 
 class BlockListener:
-    """Listens on 127.0.0.1:80 and :443; calls on_visit(hostname) for each attempt (from worker threads)."""
+    """Listens on 127.0.0.1 and [::1], ports 80 and 443, and calls on_visit(hostname) for each attempt from worker
+    threads. `ports`: (port, TLS) pairs."""
 
-    def __init__(self, on_visit, log):
+    HOSTS = ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1"))
+
+    def __init__(self, on_visit, log, ports=((80, False), (443, True))):
         self.on_visit = on_visit
         self.log = log
+        self.ports = ports
+        self.bound: list[tuple[str, int]] = []   # (address, port) listening
 
     def start(self):
-        for port in (80, 443):
-            try:
-                srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                srv.bind(("127.0.0.1", port))
-                srv.listen(64)
-            except OSError as e:
-                self.log.warning("Blocked-visit listener: port %d unavailable (%s)", port, e)
-                continue
-            threading.Thread(target=self._accept_loop, args=(srv, port == 443), daemon=True).start()
-            self.log.info("Blocked-visit listener on 127.0.0.1:%d", port)
+        for family, host in self.HOSTS:
+            for port, tls in self.ports:
+                srv = None
+                try:
+                    srv = socket.socket(family, socket.SOCK_STREAM)
+                    srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                    srv.bind((host, port))
+                    srv.listen(64)
+                except OSError as e:
+                    if srv:
+                        srv.close()
+                    self.log.warning("Blocked-visit listener: %s port %d unavailable (%s)", host, port, e)
+                    continue
+                listening = srv.getsockname()[1]
+                self.bound.append((host, listening))
+                threading.Thread(target=self._accept_loop, args=(srv, tls), daemon=True).start()
+                self.log.info("Blocked-visit listener on %s:%d", f"[{host}]" if ":" in host else host, listening)
 
     def _accept_loop(self, srv: socket.socket, tls: bool):
         while True:

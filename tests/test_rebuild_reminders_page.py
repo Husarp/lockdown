@@ -159,7 +159,7 @@ def test_the_stored_reminder_is_what_the_engine_reads(api, ctx):
     add(api, text="Water", every="30s", hours=True, window=["08:00", "20:00"], per_day=4, packs=["Stoic"], quotes="a\nb")
     r = next(iter(stored(ctx).values()))
     assert r["every_sec"] == 30 and r["hours"] is True and r["per_day"] == 4 and r["packs"] == ["Stoic"]
-    assert reminders.schedule_text({**reminders.DEFAULT_CUSTOM, **r}).startswith("every 30s of use, 08:00-20:00")
+    assert reminders.schedule_text({**reminders.DEFAULT_CUSTOM, **r}).startswith("every 30s of use, 08:00 to 20:00")
 
 
 # ---------------------------------------------------------------- the Important rule (Python decides)
