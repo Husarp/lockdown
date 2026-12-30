@@ -1,4 +1,4 @@
-// Screen Time > Calendar: one month at a time (‹ ›, "›" off at the current month), each day coloured by its active time
+// Screen Time > Calendar: one month at a time (‹ ›, "›" off at the current month), each day shaded by its active time
 // (levels at 1 / 2 / 4 / 6 hours, future days muted, a dot over the daily goal), four numbers for the month, and the details
 // of the clicked day (its top 10 apps). It has no range: the page hides the range buttons and calls load() for every refresh.
 // Built once (mount): 42 day buttons that are only updated. A month change asks `screentime_month`; a click on a day asks
@@ -11,7 +11,7 @@ import { syncRows } from "./kit.js";
 
 export const usesRange = false;
 
-const HELP = "Each day is coloured by its active screen time (darker = more); days over your daily goal have a red dot. Hover a day for its time.";
+const HELP = "A stronger shade means more active screen time, and days over your daily goal have a dot. The time shows on hover.";
 const HINT = "Click a day to see what you spent time on.";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const CELLS = 42;
@@ -26,11 +26,11 @@ const STYLE = `<style>
 .st-cal .mcal .dc[hidden] { display: none; }
 .st-cal .mcal .dc.blank { visibility: hidden; }
 .st-cal .mcal .dc.fut { background: transparent; border-style: dashed; color: var(--text-3); cursor: default; }
-.st-cal .mcal .dc[data-l="1"] { background: color-mix(in srgb, var(--brand) 22%, var(--surface-3)); }
-.st-cal .mcal .dc[data-l="2"] { background: color-mix(in srgb, var(--brand) 45%, var(--surface-3)); }
-.st-cal .mcal .dc[data-l="3"] { background: color-mix(in srgb, var(--brand) 70%, var(--surface-3)); color: var(--on-brand); }
+.st-cal .mcal .dc[data-l="1"] { background: var(--heat-1); color: var(--on-heat-1); }
+.st-cal .mcal .dc[data-l="2"] { background: var(--heat-2); color: var(--on-heat-2); }
+.st-cal .mcal .dc[data-l="3"] { background: var(--heat-3); color: var(--on-heat-3); }
 .st-cal .mcal .dc[data-l="4"] { background: var(--brand); color: var(--on-brand); }
-.st-cal .mcal .dc[data-l="3"] .t, .st-cal .mcal .dc[data-l="4"] .t { color: var(--on-brand); }
+.st-cal .mcal .dc:is([data-l="1"], [data-l="2"], [data-l="3"], [data-l="4"]) .t { color: inherit; }
 .st-cal .mcal .dc:not(.fut):hover { border-color: var(--line-strong); }
 .st-cal .mcal .dc.sel { outline: 2px solid var(--brand); outline-offset: 1px; }
 .st-cal .mcal .dc[data-l="3"].sel, .st-cal .mcal .dc[data-l="4"].sel { outline-color: var(--text); }
@@ -41,9 +41,9 @@ const STYLE = `<style>
 .st-cal .st-lg { margin-top: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--text-2); font-size: var(--fs-sm); }
 .st-cal .st-lg .lv { display: inline-flex; gap: 3px; }
 .st-cal .st-lg .lv i { width: calc(14px * var(--s)); height: calc(14px * var(--s)); border-radius: 3px; border: 1px solid var(--line); background: var(--surface-3); }
-.st-cal .st-lg .lv i:nth-child(2) { background: color-mix(in srgb, var(--brand) 22%, var(--surface-3)); }
-.st-cal .st-lg .lv i:nth-child(3) { background: color-mix(in srgb, var(--brand) 45%, var(--surface-3)); }
-.st-cal .st-lg .lv i:nth-child(4) { background: color-mix(in srgb, var(--brand) 70%, var(--surface-3)); }
+.st-cal .st-lg .lv i:nth-child(2) { background: var(--heat-1); }
+.st-cal .st-lg .lv i:nth-child(3) { background: var(--heat-2); }
+.st-cal .st-lg .lv i:nth-child(4) { background: var(--heat-3); }
 .st-cal .st-lg .lv i:nth-child(5) { background: var(--brand); }
 .st-cal .st-lg .gd { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-3); }
 .st-cal .st-lg .gd i { flex: none; width: calc(9px * var(--s)); height: calc(9px * var(--s)); border-radius: 50%; background: var(--k-block); }
@@ -78,6 +78,8 @@ let root = null;
 let shownMonth = null;               // the last month reply on screen
 let want = null;                     // {year, month} asked for by ‹ ›; null = this month (the first load)
 let selected = null;                 // the ISO date whose details are shown
+let pendingPick = null;              // a day from a link to Screen Time, picked after the month is shown
+let tabRef = null;
 let seq = 0, daySeq = 0;
 const cells = [];
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
@@ -86,6 +88,7 @@ const cardHtml = (key) => `<div class="card stat" data-card="${key}"><span class
 
 export function mount(content, tab) {
   root = content;
+  tabRef = tab;
   root.innerHTML = `${STYLE}<div class="stack st-cal">
     <section class="card"><div class="card-b">
       <div class="cal-h"><button class="icon-btn" type="button" data-k="prev" aria-label="Previous month" title="Previous month">${ic("chev-l")}</button>
@@ -97,7 +100,8 @@ export function mount(content, tab) {
         <span class="gd" data-k="goaldot"><i></i><span data-k="goaltext"></span></span></div>
     </div></section>
     <div class="grid-4" data-k="stats">${["month", "average", "within", "busiest"].map(cardHtml).join("")}</div>
-    <section class="card"><header class="card-h"><h3 data-k="daytitle">Day details</h3><span class="sub-note" data-k="daynote"></span></header>
+    <section class="card"><header class="card-h"><h3 data-k="daytitle">Day details</h3><span class="sub-note" data-k="daynote"></span>
+      <span class="grow"></span><button class="btn btn-sm" type="button" data-k="dayall" hidden>${ic("chart")}Apps and sites</button></header>
       <div class="card-b"><p class="st-hint" data-k="hint">${esc(HINT)}</p><div data-k="dayrows"></div></div></section>
   </div>`;
   const grid = q("grid");
@@ -115,7 +119,20 @@ export function mount(content, tab) {
   });
   q("prev").addEventListener("click", () => go(-1, tab));
   q("next").addEventListener("click", () => go(1, tab));
+  q("dayall").addEventListener("click", () => {
+    if (!selected) return;
+    import("../../usage_details.js").then((m) => m.openUsageDetails({ day: selected }, { go: (id, opts) => tab.page.go(id, opts) })).catch(() => {});
+  });
   q("help").addEventListener("click", () => openDialog({ key: "st-cal-help", title: "The calendar", body: `<p>${esc(HELP)}</p>`, buttons: [{ label: "OK", kind: "primary" }] }));
+}
+
+/** Opened on a day (`opts.day`, "YYYY-MM-DD", from a chart's details): show its month and pick it. */
+export function show(opts) {
+  const day = opts && typeof opts.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(opts.day) ? opts.day : null;
+  if (!day) return;
+  pendingPick = day;
+  want = { year: +day.slice(0, 4), month: +day.slice(5, 7) };
+  if (tabRef) tabRef.reload();
 }
 
 function go(by, tab) {
@@ -131,7 +148,8 @@ export async function load() {
   if (my !== seq) return;
   want = { year: m.year, month: m.month };
   renderMonth(m);
-  if (selected && selected === m.today) refreshDay(selected);        // (today's details keep up with the minute)
+  if (pendingPick) { const day = pendingPick; pendingPick = null; pick(day); }
+  else if (selected && selected === m.today) refreshDay(selected);        // (today's details are updated every minute)
 }
 
 function renderMonth(m) {
@@ -190,6 +208,7 @@ async function refreshDay(date) {
     return;
   }
   if (my !== daySeq) return;
+  q("dayall").hidden = false;
   setText(q("daytitle"), d.title);
   setText(q("daynote"), d.note);
   const hint = q("hint");

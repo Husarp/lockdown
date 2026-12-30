@@ -419,6 +419,37 @@ def test_connect_is_refused_without_a_good_preview(env):
     assert call(env, "protection_connect", "X", "https://example.com/l.txt", "token")["ok"] is False
 
 
+def test_connect_is_written_by_the_service_with_what_this_process_previewed(env, monkeypatch):
+    token = _preview(env, monkeypatch)
+    sent, answer = [], [{"ok": False, "error": "You can connect at most 20 lists."}]
+
+    class Writes:                              # (the write pipe to the service)
+        def call(self, name, args):
+            sent.append((name, args))
+            return answer[0], []
+    env.writes = Writes()
+    reply = call(env, "protection_connect", "  Crypto  ", "https://example.com/list.txt", token)
+    assert reply["ok"] is False and reply["error"] == "You can connect at most 20 lists."
+    answer[0] = {"ok": True, "data": {"key": "c1", "name": "Crypto", "count": 1234, "text": "Connected"}}
+    assert data(env, "protection_connect", "  Crypto  ", "https://example.com/list.txt", token)["key"] == "c1"
+    assert sent == [("protection_connect_apply", ["Crypto", "https://example.com/list.txt", 1234])] * 2
+    assert call(env, "protection_connect", "Again", "https://example.com/list.txt", token)["ok"] is False   # (used)
+    assert cfg(env)["custom"] == []            # (nothing written in this process)
+
+
+def test_the_services_side_of_connect_checks_the_address_the_name_and_the_count(env):
+    from webapi import service_methods
+    url = "https://example.com/l.txt"
+    for args in (["X", "ftp://example.com/l.txt", 5], [7, url, 5], ["X", url, 0], ["X", url, True], ["X", url, "5"],
+                 ["X", url, api.MAX_CONNECT_COUNT + 1], ["X", url]):
+        assert service_methods.service_call(env, "protection_connect_apply", args)["ok"] is False, args
+    assert cfg(env)["custom"] == []
+    reply = service_methods.service_call(env, "protection_connect_apply", ["  My   list ", url, 5])
+    assert reply["ok"] and reply["data"]["text"] == "Connected My list (5 sites). The download takes a few seconds."
+    assert cfg(env)["custom"] == [{"key": reply["data"]["key"], "name": "My list", "url": url}]
+    assert reply["data"]["key"] in cfg(env)["enabled"]
+
+
 def test_at_most_two_previews_run_at_once(env, monkeypatch):
     import threading
     gate = threading.Event()
@@ -576,7 +607,7 @@ def test_words_get_and_wordlist_get(env):
     assert got["action"] == "back" and got["actions"] == [["close", "Close the tab"], ["back", "Go back"]]
     rows = {r["key"]: r for r in got["lists"]}
     assert rows["adult_en"]["total"] == len(keywords.READY["adult_en"][1]) and rows["adult_en"]["off"] == 1
-    assert rows["adult_pl"]["off"] == 2 and rows["adult_en"]["name"] == "Adult words - English"
+    assert rows["adult_pl"]["off"] == 2 and rows["adult_en"]["name"] == "Adult words (English)"
     assert got["words"] == {"on": True, "count": 2} and got["exceptions"] == {"on": False, "count": 0}
     en = data(env, "wordlist_get", "adult_en")
     assert en["kind"] == "ready" and en["off"] == ["xxx"] and en["other_off"] == ["porno*", "seks"]
@@ -626,7 +657,7 @@ def test_check_a_site(env):
     assert [x["key"] for x in check("https://www.Other-Shop.com/path")["lists"]] == ["scam"]
     assert [x["key"] for x in check("a.b.adult.example")["lists"]] == ["adult"]           # a "*." entry: subdomains too
     assert check("adult.example")["lists"][0]["key"] == "adult"
-    assert check("sub.fake-shop.com")["lists"] == []                                        # an exact entry: not subdomains
+    assert [x["key"] for x in check("sub.fake-shop.com")["lists"]] == ["scam"]            # a listed domain: subdomains too
     got = check("bet.example.com")
     assert got["lists"] == [{"key": "gambling", "name": "Gambling", "on": False, "mine": False}]
     assert check("nothing.example")["lists"] == []
@@ -742,3 +773,13 @@ def test_the_watcher_joins_the_agents_workers(env, tmp_path):
     before = len(pool.workers)
     watcher = protection_watch.attach(pool, lambda *a, **k: None, lambda: True)
     assert pool.workers[-1] is watcher and len(pool.workers) == before + 1
+
+
+def test_a_list_saved_without_one_source_names_it(env):
+    missing = [{"source": "URLhaus", "error": "HTTP Error 410: Gone"}]
+    set_cfg(env, enabled=["malware"], info={"malware": {"count": 2917, "updated": "2026-10-11T15:00:00", "missing": missing}})
+    row = {r["key"]: r for r in data(env, "protection_get")["lists"]}["malware"]
+    assert row["state"] == "partial" and row["count"] == 2917 and row["updated"] == "2026-10-11T15:00:00"
+    assert row["missing"] == missing and row["retry"] is True
+    scam = {r["key"]: r for r in data(env, "protection_get")["lists"]}["scam"]
+    assert scam["missing"] == [] and scam["retry"] is False

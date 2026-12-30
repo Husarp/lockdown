@@ -10,7 +10,7 @@ import { ld } from "../bridge.js";
 import { CANCELLED, guarded } from "../challenge.js";
 import { autosaveOn } from "../draft.js";
 import { router } from "../router.js";
-import { el, empty, errorCard, ic, setText, skRows, toast } from "../ui.js";
+import { el, empty, errorCard, esc, ic, setText, skRows, toast } from "../ui.js";
 import { tabs as registry } from "./blocking/index.js";
 // The first tab and what it needs are named here too, so the browser fetches them in the same round as this file (an import
 // found one file later costs another round trip): the first visit is then two rounds, not four.
@@ -28,7 +28,9 @@ const SKELETON_MS = 300;
 const STYLE = `<style>
 .bk { gap: var(--sp-3); }
 .bk .page-h { min-height: calc(36px * var(--s)); }
-.bk-notice { color: var(--ok); font-weight: var(--fw-semibold); }
+.bk-notice { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--text); font-weight: var(--fw-semibold); }
+.bk-notice .ic { box-sizing: content-box; width: calc(11px * var(--s)); height: calc(11px * var(--s)); padding: calc(2px * var(--s));
+  border-radius: 50%; background: var(--k-bg); color: var(--k-on); stroke-width: 2.6; }
 .bk-lock { border: 1px solid var(--line); border-radius: var(--r-lg); }
 .bk-panes { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .bk-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); overflow-y: auto; }
@@ -66,11 +68,12 @@ export const editGroup = (id) => router.go("blocking", { tab: "groups", edit: id
  *  the list opens for editing instead (the Add tab decides). */
 export const addPrefilled = (target) => router.go("blocking", { tab: "add", prefill: target });
 
-/** The green "✓ text" for 5 seconds; with Auto-save off it adds " - press Save changes to apply" unless `immediate`. */
+/** The green check notice for 5 seconds. With Auto-save off, ". Press Save changes to apply." is added unless
+ *  `immediate`. */
 export function confirm(text, immediate = false) {
-  const full = `✓ ${text}` + (!immediate && !autosaveOn() ? " - press Save changes to apply" : "");
-  if (!noticeEl) { toast(full); return; }
-  noticeEl.textContent = full;
+  const full = text + (!immediate && !autosaveOn() ? ". Press Save changes to apply." : "");
+  if (!noticeEl) { toast(full, null, "check"); return; }
+  noticeEl.innerHTML = ic("check") + esc(full);
   noticeEl.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { noticeEl.hidden = true; }, NOTICE_MS);
@@ -82,7 +85,7 @@ export function confirm(text, immediate = false) {
 export function lockView(a) {
   if (!a || !a.status || a.status === "free") return null;
   const closed = a.status === "closed";
-  return { closed, text: closed ? "- only during the allowed hours" : "- changes that loosen a block need the challenge" };
+  return { closed, text: closed ? "loosening a block is possible only during the allowed hours" : "changes that loosen a block need the challenge" };
 }
 
 function renderLock() {
@@ -222,9 +225,9 @@ export function mount(h, p) {
   host = h;
   page = p;
   host.innerHTML = `${STYLE}<div class="page page-fill bk">
-    <div class="page-h"><h1>Blocking</h1><span class="bk-notice small" data-k="notice" role="status" hidden></span></div>
+    <div class="page-h"><h1>Blocking</h1><span class="bk-notice small k-ok" data-k="notice" role="status" hidden></span></div>
     <div class="tabs" role="tablist">${TABS.map(([id, label]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === "overview"}">${label}</button>`).join("")}</div>
-    <div class="banner k-block bk-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button">Unlock to edit</button></div>
+    <div class="banner k-block bk-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked:</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button">${ic("unlock")}Unlock to edit</button></div>
     <div class="bk-panes">${TABS.map(([id]) => `<div class="bk-pane" data-pane="${id}" ${id === "overview" ? "" : "hidden"}></div>`).join("")}</div>
   </div>`;
   noticeEl = q("notice");

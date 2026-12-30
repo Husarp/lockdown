@@ -12,10 +12,10 @@ import { ld } from "../../bridge.js";
 import { colorOf } from "../../categories.js";
 import { CANCELLED, guarded } from "../../challenge.js";
 import { confirmButton, csec, days as dayChips, el, esc, field, ic, kic, setText, stepper, sw, tpRange } from "../../ui.js";
-import { createWays, defaultWays, groupOf, GROUPS, wayText } from "../../ways.js";
+import { createWays, defaultWays, groupOf, GROUPS, isListCategory, wayText } from "../../ways.js";
 
 export const POMODORO_FIELDS = [["work", "Focus", "min"], ["break", "Break", "min"], ["rounds", "Rounds", ""], ["long", "Long break", "min"]];
-const CAT_HELP = "Categories are set on Screen Time > Apps / Websites; blocked sites and apps count as Distracting unless you chose otherwise.";
+const CAT_HELP = "Categories are set on Screen Time > Apps / Websites. Blocked sites and apps count as Distracting until you choose another category. Distracting includes Video and Social.";
 export const NEW_MODE = { id: "", name: "", builtin: false, categories: ["distracting"], items: [], groups: [], extra: [], mute: false,
   pomodoro: null, windows: null, held: false };
 
@@ -33,8 +33,22 @@ export function chipsOf(mode, brief) {
     if (i) out.push({ key: `i:${id}`, kind: "item", id, label: i.name, icon: iconOfTarget(i.kind, i.target) });
   }
   mode.extra.forEach((e, n) => out.push({ key: `x:${n}`, kind: "extra", id: n, label: e.name,
-    icon: iconOfTarget(e.kind, (e.targets || [])[0]), way: e.kind === "site" ? wayText("site", e.block_type || "dns") : "" }));
+    icon: iconOfTarget(e.kind, (e.targets || [])[0]),
+    way: e.kind === "site" || isListCategory({ kind: e.kind, target: (e.targets || [])[0] }) ? wayText("site", e.block_type || "dns") : "" }));
   return out;
+}
+
+/** A category another one covers (`within` from Python: Video and Social are kinds of Distracting) is ticked and locked
+ *  while the one that covers it is ticked, and gets its own tick back when that one is not. `boxes`: the [data-cat]
+ *  checkboxes. A locked box is left out when the mode is saved (the one that covers it is saved). */
+export function syncWithin(categories, boxes) {
+  const byKey = new Map(boxes.map((b) => [b.dataset.cat, b]));
+  for (const c of categories) {
+    const box = byKey.get(c.key), outer = c.within ? byKey.get(c.within) : null;
+    if (!box || !outer) continue;
+    if (outer.checked && !box.disabled) { box.dataset.own = String(box.checked); box.checked = true; box.disabled = true; }
+    else if (!outer.checked && box.disabled) { box.checked = box.dataset.own === "true"; box.disabled = false; }
+  }
 }
 
 /** ["site" | "app", name] for an icon, from an item kind and its target ("youtube.com googlevideo.com" -> youtube.com). */
@@ -55,7 +69,7 @@ const SKELETON = `<header class="card-h">${kic("k-mode", "pencil")}<h3 data-k="t
   <div class="card-b md-form">
     <p class="md-held" data-k="held" hidden>${ic("lock")} This mode is on and held (locked, or its automatic times are running): making it block less asks for the challenge.</p>
     <label class="field col lead"><span class="field-l"><b>Name</b></span><input class="input" data-k="name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="e.g. Gaming-free evening"></label>
-    ${csec(K, "ban", "What it blocks", `
+    ${csec(K, "ban", "Blocked items", `
       <div class="field col"><div class="field-l"><b>Block these categories</b><span>Set on Screen Time &gt; Apps / Websites.</span></div>
         <div class="hstack wrap" style="gap:var(--sp-2) var(--sp-4)"><div class="hstack wrap" data-k="cats" style="gap:var(--sp-2) var(--sp-4)"></div>
           <button class="icon-btn icon-btn-sm" type="button" data-act="cat-help" aria-expanded="false" aria-label="About categories">${ic("info")}</button></div>
@@ -79,7 +93,7 @@ const SKELETON = `<header class="card-h">${kic("k-mode", "pencil")}<h3 data-k="t
     ${csec(K, "calendar", "Automatic", `
       ${field("Turn on automatically", "At these times, every week.", sw(false, 'data-k="auto-on" aria-label="Turn on automatically"'))}
       <div class="field sub md-sub" data-k="auto" hidden><div data-k="wins"></div><div><button class="btn btn-sm" type="button" data-act="win-add">${ic("plus")}Add time window</button></div></div>`)}
-    ${csec(K, "mute", "While it's on", field("Mute notifications", "Lockdown's own notifications wait while this mode is on - the same as Do Not Disturb.", sw(false, 'data-k="mute" aria-label="Mute notifications"')))}
+    ${csec(K, "mute", "While it's on", field("Mute notifications", "Lockdown's notifications are held while this mode is on, like with Do Not Disturb.", sw(false, 'data-k="mute" aria-label="Mute notifications"')))}
     <p class="md-err" data-k="err" role="alert"></p>
   </div>`;
 
@@ -95,6 +109,7 @@ export function createEditor(host, hooks) {
   let cur = null;                  // {id, builtin, items, groups, extra}
   let isOpen = false, busy = false, seq = 0;
   let brief = null;                // blocklist_brief(), once it has arrived
+  let cats = [];                   // the categories the editor shows (Python's list, with `within`)
   let picker = null, ways = null;  // the target picker and the "When blocked" boxes, built the first time "+ Other site or app" is pressed
   let lastSingle = "", building = null, classify = null;
   const touched = {};              // group -> the owner changed its ways (so a Steam game doesn't change them back)
@@ -171,7 +186,10 @@ export function createEditor(host, hooks) {
     name.disabled = cur.builtin;
     del.hidden = !(mode && !cur.builtin);
     q("held").hidden = !m.held;
-    q("cats").replaceChildren(...data.categories.map((c) => el(`<label class="check md-cat" style="--cat:${esc(colorOf(c))}"><input type="checkbox" data-cat="${esc(c.key)}" ${m.categories.includes(c.key) ? "checked" : ""}><span class="ellip">${esc(c.name)}</span></label>`)));
+    cats = data.categories;
+    const names = Object.fromEntries(cats.map((c) => [c.key, c.name]));
+    q("cats").replaceChildren(...cats.map((c) => el(`<label class="check md-cat" style="--cat:${esc(colorOf(c))}"${c.within ? ` title="${esc(names[c.within] || c.within)} includes ${esc(c.name)}"` : ""}><input type="checkbox" data-cat="${esc(c.key)}" ${m.categories.includes(c.key) ? "checked" : ""}><span class="ellip">${esc(c.name)}</span></label>`)));
+    syncWithin(cats, [...host.querySelectorAll("[data-cat]")]);
     const p = m.pomodoro || data.pomodoro_defaults;
     for (const input of host.querySelectorAll("[data-pomo]")) input.value = String(p[input.dataset.pomo]);
     q("pomo-on").checked = !!m.pomodoro;
@@ -290,7 +308,7 @@ export function createEditor(host, hooks) {
   // ---------------- save / delete
   function collect() {
     const data = {
-      id: cur.id, name: q("name").value, categories: [...host.querySelectorAll("[data-cat]")].filter((c) => c.checked).map((c) => c.dataset.cat),
+      id: cur.id, name: q("name").value, categories: [...host.querySelectorAll("[data-cat]")].filter((c) => c.checked && !c.disabled).map((c) => c.dataset.cat),
       items: cur.items, groups: cur.groups, extra: cur.extra, mute: q("mute").checked, pomodoro: null, windows: null,
     };
     if (q("pomo-on").checked) data.pomodoro = Object.fromEntries([...host.querySelectorAll("[data-pomo]")].map((i) => [i.dataset.pomo, i.value]));
@@ -348,7 +366,8 @@ export function createEditor(host, hooks) {
   });
   host.addEventListener("change", (e) => {
     const t = e.target;
-    if (t.dataset.k === "pomo-on") q("pomo").hidden = !t.checked;
+    if (t.dataset.cat) syncWithin(cats, [...host.querySelectorAll("[data-cat]")]);
+    else if (t.dataset.k === "pomo-on") q("pomo").hidden = !t.checked;
     else if (t.dataset.k === "auto-on") q("auto").hidden = !t.checked;
     else if (t.dataset.k === "from-list") {
       const [kind, id] = String(t.value).split(":");

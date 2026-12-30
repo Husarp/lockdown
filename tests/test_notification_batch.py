@@ -53,7 +53,7 @@ def test_rule_events_keep_different_reasons_and_end_times():
               for i, reason, end in [(items[0], "limit", now.replace(hour=21)),
                                       (items[1], "temporary", now.replace(hour=22))]]
     messages = w.check(items, [], no_usage, now, set(), DEFAULTS, active_blocks=blocks)
-    assert messages == ["YouTube is now blocked until 21:00 - time limit reached.",
+    assert messages == ["YouTube is now blocked until 21:00 (time limit reached).",
                         "Instagram is now blocked until 22:00 (temporary block)."]
 
 
@@ -118,6 +118,23 @@ def test_history_records_each_dispatched_batch_once_for_both_channels(tmp_path, 
     env.hub.notify(BlockingMessage("YouTube blocked."))
     scheduled.pop()[1]()
     assert len(env.db.notification_history()) == 1
+
+
+def test_history_is_written_by_the_service_for_the_tray_app(tmp_path, monkeypatch):
+    import service_writes
+    env, toaster, scheduled, _ = _sink(tmp_path, monkeypatch)
+    sent = []
+
+    class Writes:                              # (the write pipe to the service)
+        def call(self, name, args):
+            sent.append((name, args))
+            return {"ok": True, "data": None}, []
+    monkeypatch.setattr(service_writes, "_client", [Writes()])
+    env.hub.notify(BlockingMessage("YouTube blocked."))
+    scheduled.pop()[1]()
+    recorded = [args for name, args in sent if name == "notification_recorded"]
+    assert [message for _when, message in recorded] == ["YouTube blocked."]
+    assert isinstance(recorded[0][0], float) and env.db.notification_history() == []
 
 
 def test_global_emergency_silences_block_alerts_but_delivers_reminders(tmp_path, monkeypatch):

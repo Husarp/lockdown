@@ -66,7 +66,7 @@ def test_the_heartbeat_key_is_the_services():
 # ---------------------------------------------------------------- get_status
 
 STATUS_KEYS = {"running", "off", "pause", "mode", "blocks", "antibypass", "emergency", "update", "clock_offset",
-               "clock_now", "draft", "tray_text"}      # the snapshot's page part (resident/snapshot.py) + the shell's own
+               "clock_now", "draft", "tray_text", "pause_text"}      # the snapshot's page part (resident/snapshot.py) + the shell's own
 
 
 def test_get_status_has_the_blueprint_keys(api):
@@ -95,7 +95,7 @@ def test_off_state_and_tray_text(ctx, api):
     ab.switch_off(ctx.db, NOW)
     st = data(api.get_status())
     assert st["off"] == "2026-09-20 19:00:00"                  # (the snapshot's word, as the page gets it in a push)
-    assert st["tray_text"] == "OFF - nothing is enforced"
+    assert st["tray_text"] == "OFF (nothing is enforced)"
 
 
 def test_active_mode_is_reported(ctx, api):

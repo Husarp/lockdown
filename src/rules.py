@@ -12,6 +12,8 @@ import functools
 import json
 from datetime import datetime, time, timedelta
 
+from schedule_text import window_lines
+
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 # When several rules on one item are active, the reason shown is the first in this order.
 REASON_ORDER = ["permanent", "temporary", "limit", "switches", "schedule"]
@@ -390,7 +392,7 @@ def limits(rule: dict, fields: dict, now: datetime | None = None, clock: "LimitC
 
 
 def day_limits_text(days: list[int | None], fmt=lambda minutes: duration_text(minutes * 60)) -> str:
-    """[180]*5 + [120]*2 -> '3h 00m Mon–Fri, 2h 00m Sat–Sun' (fmt: how an amount is written); a day without a
+    """[180]*5 + [120]*2 -> '3h 00m Mon to Fri, 2h 00m Sat to Sun' (fmt: the amount format). A day without a
     limit reads 'no limit'."""
     runs: list[list[int]] = []
     for d in range(7):
@@ -399,7 +401,7 @@ def day_limits_text(days: list[int | None], fmt=lambda minutes: duration_text(mi
         else:
             runs.append([d])
     def span(r):
-        return DAY_NAMES[r[0]][:3] if len(r) == 1 else f"{DAY_NAMES[r[0]][:3]}–{DAY_NAMES[r[-1]][:3]}"
+        return DAY_NAMES[r[0]][:3] if len(r) == 1 else f"{DAY_NAMES[r[0]][:3]} to {DAY_NAMES[r[-1]][:3]}"
     return ", ".join(f"{fmt(days[r[0]]) if days[r[0]] else 'no limit'} {span(r)}" for r in runs)
 
 
@@ -757,7 +759,7 @@ def blocked_text(until: datetime | None, now: datetime) -> str:
 
 
 def days_text(days: list[int]) -> str:
-    """[0,1,2,3,4] -> 'Monday–Friday', [0,2,5,6] -> 'Monday, Wednesday, Saturday–Sunday'."""
+    """[0,1,2,3,4] -> 'Monday to Friday', [0,2,5,6] -> 'Monday, Wednesday, Saturday to Sunday'."""
     if days == list(range(7)):
         return "Every day"
     runs: list[list[int]] = []
@@ -766,7 +768,7 @@ def days_text(days: list[int]) -> str:
             runs[-1].append(d)
         else:
             runs.append([d])
-    return ", ".join(DAY_NAMES[r[0]] if len(r) == 1 else f"{DAY_NAMES[r[0]]}–{DAY_NAMES[r[-1]]}" for r in runs)
+    return ", ".join(DAY_NAMES[r[0]] if len(r) == 1 else f"{DAY_NAMES[r[0]]} to {DAY_NAMES[r[-1]]}" for r in runs)
 
 
 def duration_text(seconds: float) -> str:
@@ -820,7 +822,7 @@ def describe_rule(rule: dict, now: datetime, usage=no_usage, allowance: bool = T
     if kind == "scheduled":
         s = load_schedule(rule["schedule"])
         label = "Allowed only" if s["mode"] == ALLOW else "Blocked"
-        text = f"{label}{own}:\n" + "\n".join(f"{days_text(w['days'])} {w['start']}-{w['end']}" for w in s["windows"])
+        text = f"{label}{own}:\n" + "\n".join(window_lines(s["windows"], days_text, " "))
         note = allowance_note(rule, now, usage, used) if allowance else None
         return f"{text}\n{note}" if note else text
     if kind == "temporary":

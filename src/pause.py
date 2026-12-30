@@ -21,8 +21,13 @@ from datetime import datetime, timedelta
 KEY = "pause.blocks"   # JSON {"started", "until" (trusted local time), "silent": bool}; "" = not paused
 REVISION_KEY = "pause.blocks.revision"
 REST_OF_DAY = "Rest of the day"
-DURATIONS = {"30 min": 30, "1 h": 60, "2 h": 120, "4 h": 240, REST_OF_DAY: None}   # label -> minutes (None: the day)
+DURATIONS = {"10 min": 10, "30 min": 30, "1 h": 60, "2 h": 120, "4 h": 240, REST_OF_DAY: None}   # label -> minutes (None: the day)
 MAX_SPAN = timedelta(days=1)   # the longest a pause can run ("Rest of the day" ends at the next reset time)
+MOST = MAX_SPAN // timedelta(minutes=1)
+LENGTH_KEY = "pause.length"    # JSON {"pick", "own", "silent"}: the next pause, chosen on the Anti-Bypass page
+OWN = "own"                    # the pick for an own time of 1 to MOST minutes
+PICKS = {"day" if m is None else str(m): m for m in DURATIONS.values()}   # pick -> minutes
+DEFAULT_LENGTH = {"pick": "60", "own": 15, "silent": False}
 
 
 def _load(text: str | None) -> dict | None:
@@ -83,4 +88,46 @@ def resume(db, now: datetime | None = None):
 
 
 def label(minutes: int | None) -> str:
-    return next(k for k, v in DURATIONS.items() if v == minutes)
+    """"10 min" and "Rest of the day" from the list, else an own time such as "45 min" or "1 h 30 min"."""
+    for name, value in DURATIONS.items():
+        if value == minutes:
+            return name
+    hours, rest = divmod(minutes, 60)
+    return " ".join(part for part in (f"{hours} h" if hours else "", f"{rest} min" if rest else "") if part)
+
+
+def how_long(minutes: int | None) -> str:
+    return "for the rest of the day" if minutes is None else f"for {label(minutes)}"
+
+
+def allowed(minutes) -> bool:
+    """A length pause_start accepts: None (the rest of the day) or 1 to MOST whole minutes."""
+    return minutes is None or (type(minutes) is int and 1 <= minutes <= MOST)
+
+
+def parse_length(text: str | None) -> dict:
+    """{"pick", "own", "silent", "minutes"} of a saved length. A missing or bad part has its default, and `minutes` is the
+    length of the pick (None: the rest of the day)."""
+    try:
+        raw = json.loads(text or "null")
+    except (ValueError, TypeError):
+        raw = None
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(DEFAULT_LENGTH)
+    if isinstance(raw.get("pick"), str) and raw["pick"] in (*PICKS, OWN):
+        out["pick"] = raw["pick"]
+    if raw.get("own") is not None and allowed(raw["own"]):
+        out["own"] = raw["own"]
+    if isinstance(raw.get("silent"), bool):
+        out["silent"] = raw["silent"]
+    out["minutes"] = out["own"] if out["pick"] == OWN else PICKS[out["pick"]]
+    return out
+
+
+def next_length(db) -> dict:
+    """The saved length of the next pause, used by all pause buttons."""
+    return parse_length(db.get_setting(LENGTH_KEY, ""))
+
+
+def save_length(db, length: dict):
+    db.set_setting(LENGTH_KEY, json.dumps({k: length[k] for k in DEFAULT_LENGTH}))

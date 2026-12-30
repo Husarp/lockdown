@@ -244,7 +244,7 @@ def test_every_dialog_opens_and_closes(pg, big):
     for kind, hosted, group_way in (("site", False, "dns"), ("app", False, "close"), ("app", True, "close")):
         titles[f"member way {kind}{' file' if hosted else ''}"] = open_close(
             pg, "member way", f"""{imp('customize_member')}.then((m) => m.openMemberWay({{name: 'Thing', kind: {kind!r}, hosted: {str(hosted).lower()},
-                groupWay: {group_way!r}, itemWay: {group_way!r}, way: null, onDone() {{}} }}))""", "How Thing is blocked")
+                groupWay: {group_way!r}, itemWay: {group_way!r}, way: null, onDone() {{}} }}))""", "Block method for Thing")
     titles["extra limits"] = open_close(pg, "extra limits", f"""{imp('customize_member')}.then((m) => m.openCustomizeMember({{name: 'Thing', overrides: {{}},
         groupRules: [{{rule_type: 'time_limit', same: true, day: '1h'}}], now: () => Date.now(), onDone() {{}} }}))""", "Extra limits for Thing")
 
@@ -259,7 +259,7 @@ def test_every_dialog_opens_and_closes(pg, big):
 
     # --- the dialogs of a page's own buttons
     P = lambda page_id: f'.page-host[data-page="{page_id}"]'         # noqa: E731
-    titles["overview help"] = open_close(pg, "overview help", f"""document.querySelector('{P("blocking")} [data-k="help"]').click()""", "How to read", page="blocking",
+    titles["overview help"] = open_close(pg, "overview help", f"""document.querySelector('{P("blocking")} [data-k="help"]').click()""", "About this list", page="blocking",
                                          tab=(f'{P("blocking")} [data-tab="overview"]', f'{P("blocking")} [data-k="help"]'))
     titles["screen time calendar help"] = open_close(pg, "calendar help", f"""document.querySelector('{P("screentime")} [data-pane="calendar"] [data-k="help"]').click()""",
                                                      "The calendar", page="screentime", tab=(f'{P("screentime")} [data-tab="calendar"]', f'{P("screentime")} [data-pane="calendar"] [data-k="help"]'))

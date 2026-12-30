@@ -2,7 +2,7 @@
 
 What is checked: every state of the lock banner and its countdown (it ticks on the page's own clock, without an Api
 call), saving the challenges (a stricter change asks "are you sure?", a weaker one opens the challenge and snaps back
-when it is cancelled, a bad length shows Python's error), Pause my blocks (start asks, resume is free, the top bar's
+when it is cancelled, a bad length shows Python's error), Pause blocks (start asks, resume is free, the top bar's
 button lands on the card), Turn Lockdown off, status pushes, and a clean console in every theme."""
 import re
 import time
@@ -121,16 +121,17 @@ def bar_width(page):
 def test_the_page_shows_every_part(shell, page, harness):
     open_page(shell, page)
     heads = page.eval_on_selector_all(".ab .card-h h3", "els => els.map(e => e.textContent)")
-    assert heads == ["Challenges", "Always on", "Pause my blocks", "Turn Lockdown off", "What needs the challenge",
-                     "Keeping Lockdown running"]
-    for label in ("Ask a challenge", "Steps - done top to bottom", "Add a step", "How long", "Save steps", "Undo",
+    assert heads == ["Challenges", "Always on", "Codes I supervise", "Pause blocks", "Turn Lockdown off",
+                     "Actions that need the challenge", "Keeping Lockdown running"]
+    for label in ("Ask a challenge", "Steps (top to bottom)", "Add a step", "Duration", "Save steps", "Undo",
                   "Numbers & CAPITALS", "3×3 grid", "Use my own phrase", "Your own phrase", "Save phrase", "Then wait",
                   "Only during these hours", "Add time window", "Save hours", "Try the challenge",
                   "Silence all notifications", "Resume blocking", "Uninstall protection", "Trusted time"):
         assert page.locator(f".ab :text('{label}')").count() >= 1, label
-    assert page.locator('.ab .card:has(h3:text("What needs the challenge")) li').count() == 8
+    assert page.locator('.ab .card:has(h3:text("Actions that need the challenge")) li').count() == 8
     assert page.locator('.ab .card:has(h3:text("Keeping Lockdown running")) li').count() == 4
-    assert page.locator('[data-k="p-seg"] button').all_inner_texts() == ["30 min", "1 h", "2 h", "4 h", "Rest of the day"]
+    assert page.locator('[data-k="p-seg"] button').all_inner_texts() == [
+        "10 min", "30 min", "1 h", "2 h", "4 h", "Rest of the day", "Own time"]
     # the saved values
     assert page.input_value('[data-k="wait"]') == "Off"
     assert step_rows(page) == [{"kind": "phrase", "level": "60", "times": "1"}]        # the old single phrase, as a list
@@ -155,7 +156,7 @@ def test_banner_closed_with_the_next_chance(shell, page, harness):
     open_page(shell, page)
     assert title(page) == "Closed right now" and "k-block" in tone(page)
     text = page.inner_text('[data-k="b-text"]')
-    assert "Sunday 18:00-20:00" in text and "Next chance: 18:00." in text
+    assert "Sunday 18:00 to 20:00" in text and "Next chance: 18:00." in text
     assert page.is_hidden('[data-act="unlock"]')                           # nothing to unlock: it is closed
 
 
@@ -171,7 +172,7 @@ def test_banner_unlocked_has_lock_now_and_a_draining_bar(shell, page, harness):
     lock(harness)
     ab.unlock(harness.db, NOW)
     open_page(shell, page)
-    assert re.fullmatch(r"Unlocked for [45]:\d\d - loosening changes are allowed", title(page)), title(page)
+    assert re.fullmatch(r"Unlocked for [45]:\d\d", title(page)), title(page)
     assert "k-ok" in tone(page)
     assert page.is_visible('[data-act="lock"]') and page.is_hidden('[data-act="unlock"]')
     assert 98 <= bar_width(page) <= 100
@@ -181,7 +182,7 @@ def test_banner_waiting_has_the_time_and_a_filling_bar(shell, page, harness):
     lock(harness, wait_min=10)
     ab.unlock(harness.db, NOW)
     open_page(shell, page)
-    assert re.fullmatch(r"Passed - unlocks in (9:\d\d|10:00) \(at 15:52\)", title(page)), title(page)
+    assert re.fullmatch(r"Unlocks in (9:\d\d|10:00) \(at 15:52\)", title(page)), title(page)
     assert "k-limit" in tone(page) and page.is_hidden('[data-act="lock"]') and page.is_hidden('[data-act="unlock"]')
     assert 0 <= bar_width(page) <= 2
 
@@ -212,7 +213,10 @@ def test_the_countdown_ticks_on_the_page_without_an_api_call(shell, page, harnes
         return int(m.group(1)) * 60 + int(m.group(2))
     assert 1 <= secs(first) - secs(second) <= 4, (first, second)
     assert bar_width(page) < bar1
-    assert len(harness.calls) == n, harness.calls[n:]                          # no Api call while it counts down
+    # no Api call during the countdown, except the code refresh of the Codes I supervise card every second
+    # (tests/ui/js/supervised_codes.test.mjs)
+    others = [c for c in harness.calls[n:] if c[1] != "supervised_codes_get"]
+    assert others == [], others
 
 
 def test_a_countdown_that_ends_asks_once_for_the_new_state(shell, page, harness):
@@ -316,7 +320,7 @@ def test_adding_a_step_is_free_and_only_asks_are_you_sure(shell, page, harness):
     open_page(shell, page)
     page.click('[data-act="sl-add"]')
     assert step_rows(page)[1] == {"kind": "math", "level": "0", "times": "3"}
-    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved - free."
+    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved. Saving is free."
     assert page.inner_text('[data-k="save-steps"]') == "Save steps"
     assert page.locator('[data-step].chg').count() == 1                                  # the new row is marked
     page.click('[data-k="save-steps"]')
@@ -334,7 +338,7 @@ def test_removing_a_step_asks_the_challenge_and_cancelling_keeps_the_edit(shell,
     page.locator('[data-step] [data-act="sl-x"]').nth(1).click()
     assert [r["kind"] for r in step_rows(page)] == ["phrase"]
     assert page.inner_text('[data-k="steps-why"]') == "Looser: removed Math ×3."
-    assert page.inner_text('[data-k="save-steps"]') == "Save - asks the challenge"
+    assert page.inner_text('[data-k="save-steps"]') == "Save (needs the challenge)"
     page.click('[data-k="save-steps"]')
     escape_dialog(page)
     assert len(stored(harness)["steps"]) == 2 and [r["kind"] for r in step_rows(page)] == ["phrase"]   # the draft stays
@@ -368,7 +372,7 @@ def test_moving_a_step_is_free_and_saves_without_a_question(shell, page, harness
     open_page(shell, page)
     page.locator('[data-step] [data-act="sl-down"]').first.click()
     assert [r["kind"] for r in step_rows(page)] == ["math", "phrase"]
-    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved - free."
+    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved. Saving is free."
     page.click('[data-k="save-steps"]')
     assert eventually(lambda: stored_steps(harness) == [("math", 1, 3), ("phrase", 30, 1)])
     assert not dialog_open(page)
@@ -382,7 +386,7 @@ def test_raising_a_level_is_free_of_the_challenge(shell, page, harness):
     lock(harness, steps=MIXED)
     open_page(shell, page)
     page.locator('[data-step] [data-f="level"]').nth(1).select_option("3")
-    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved - free."
+    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved. Saving is free."
     page.click('[data-k="save-steps"]')
     answer_yes(page)
     assert eventually(lambda: stored_steps(harness) == [("phrase", 30, 1), ("math", 3, 3)])
@@ -414,9 +418,9 @@ def test_more_times_is_free_and_the_times_box_can_be_typed(shell, page, harness)
     open_page(shell, page)
     box = page.locator('[data-step] .stepper input').nth(1)
     box.fill("12")
-    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved - free."
+    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved. Saving is free."
     box.fill("")                                                                          # mid-typing: nothing changes yet
-    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved - free."
+    assert page.inner_text('[data-k="steps-why"]') == "Only harder or moved. Saving is free."
     page.click("h1")
     assert box.input_value() == "12"
     page.click('[data-k="save-steps"]')
@@ -600,7 +604,7 @@ def test_the_hours_switch_says_what_it_will_do(shell, page, harness):
     open_page(shell, page)
     page.click('[data-k="hours"]')
     page.wait_for_selector("#dlg[open]")
-    assert "only Sunday 18:00-20:00" in page.inner_text("#dlg")
+    assert "only Sunday 18:00 to 20:00" in page.inner_text("#dlg")
     answer_yes(page)
     wait_for(page, "document.querySelector('[data-k=\"b-title\"]').textContent === 'Closed right now'")
 
@@ -610,7 +614,7 @@ def test_fewer_hours_while_closed_only_show_the_closed_note(shell, page, harness
     open_page(shell, page)
     page.click('[data-k="hours"]')                                              # off = looser
     wait_for(page, "document.querySelector('#dlg h2') && document.querySelector('#dlg h2').textContent === 'Closed right now'")
-    page.click("#dlg .dlg-f .btn-primary")
+    page.locator("#dlg .dlg-f").get_by_role("button", name="OK", exact=True).click()    # (Send request is the other one)
     dialog_closed(page)
     wait_for(page, "document.querySelector('[data-k=\"hours\"]').checked === true")
     assert stored(harness)["hours"] is True
@@ -629,7 +633,7 @@ def test_pause_starts_free_when_nothing_is_turned_on_and_resume_is_free(shell, p
     page.click('[data-k="p-silent"]')
     page.click('[data-act="pause"]')
     wait_for(page, "document.querySelector('[data-act=\"resume\"]').hidden === false")
-    assert re.fullmatch(r"Your blocks are paused until 16:12 \(.+ left\) - notifications are silenced\.", card_text(page))
+    assert re.fullmatch(r"Your blocks are paused until 16:12 \(.+ left\)\. Notifications are silenced\.", card_text(page))
     assert page.is_hidden('[data-k="p-form"]') and page.is_hidden('[data-act="pause"]')
     assert pause.state(harness.db, NOW + timedelta(seconds=1))["silent"] is True
     page.click('[data-act="resume"]')
@@ -653,6 +657,44 @@ def test_pause_while_locked_opens_the_challenge_and_resume_does_not(shell, page,
     page.click('[data-act="resume"]')                                           # still locked: no challenge
     wait_for(page, "document.querySelector('[data-act=\"pause\"]').hidden === false")
     assert not dialog_open(page) and pause.state(harness.db, NOW) is None
+
+
+def test_an_own_time_is_saved_and_used_by_the_button(shell, page, harness):
+    open_page(shell, page)
+    assert page.is_hidden('[data-k="p-own"]')
+    page.click('[data-k="p-seg"] button[data-v="own"]')
+    wait_for(page, "document.activeElement.dataset.k === 'p-own'")
+    assert page.input_value('[data-k="p-own"]') == "15 min"
+    page.keyboard.type("1h15")
+    page.keyboard.press("Enter")
+    assert eventually(lambda: pause.next_length(harness.db)["minutes"] == 75)
+    page.fill('[data-k="p-own"]', "25")                                          # typed, and the button right after it
+    page.click('[data-act="pause"]')
+    wait_for(page, "document.querySelector('[data-act=\"resume\"]').hidden === false")
+    assert "paused until 16:07" in card_text(page) and pause.next_length(harness.db)["own"] == 25
+    page.reload()
+    page.wait_for_selector('[data-card="pause"] .seg', state="attached", timeout=8000)
+    page.click('[data-act="resume"]')
+    wait_for(page, "document.querySelector('[data-act=\"pause\"]').hidden === false")
+    assert page.input_value('[data-k="p-own"]') == "25 min"                       # (still there after a reload)
+    assert page.get_attribute('[data-k="p-seg"] button[data-v="own"]', "aria-pressed") == "true"
+
+
+def test_a_bad_own_time_shows_the_reason_and_starts_no_pause(shell, page, harness):
+    open_page(shell, page)
+    page.click('[data-k="p-seg"] button[data-v="own"]')
+    wait_for(page, "document.activeElement.dataset.k === 'p-own'")
+    page.fill('[data-k="p-own"]', "soon")
+    page.click('[data-act="pause"]')
+    wait_for(page, "document.querySelector('[data-k=\"p-err\"]').textContent.startsWith('Own time: write a time')")
+    page.wait_for_timeout(200)
+    assert pause.state(harness.db, NOW + timedelta(seconds=1)) is None and page.input_value('[data-k="p-own"]') == "soon"
+    page.click('[data-k="p-seg"] button[data-v="10"]')
+    wait_for(page, "document.querySelector('[data-k=\"p-ownrow\"]').hidden")
+    assert page.inner_text('[data-k="p-err"]') == ""
+    page.click('[data-act="pause"]')
+    wait_for(page, "document.querySelector('[data-act=\"resume\"]').hidden === false")
+    assert "paused until 15:52" in card_text(page)
 
 
 def test_rest_of_the_day_ends_at_the_reset_time(shell, page, harness):
@@ -696,7 +738,7 @@ def test_turning_lockdown_off_and_back_on(shell, page, harness):
     type_challenge(page)
     wait_for(page, "document.querySelector('[data-k=\"o-title\"]').textContent.startsWith('Lockdown is OFF')")
     assert ab.is_off(harness.db) and not page.is_checked('[data-k="lockdown"]')
-    assert page.inner_text('[data-k="o-title"]').startswith("Lockdown is OFF - nothing has been enforced since 2026-10-11")
+    assert page.inner_text('[data-k="o-title"]').startswith("Lockdown is OFF. Nothing has been enforced since 2026-10-11")
     wait_for(page, "document.querySelector('[data-banner=\"off\"]') && !document.querySelector('[data-banner=\"off\"]').hidden")
     lock(harness)                                                               # (now locked: switching on needs nothing)
     page.click('[data-k="lockdown"]')
@@ -721,7 +763,7 @@ def test_a_pause_started_elsewhere_shows_up_and_an_equal_push_changes_nothing(sh
     push_pause(push, "2026-10-11T15:42:17", "2026-10-11T16:12:17", True)
     wait_for(page, "document.querySelector('[data-act=\"resume\"]').hidden === false")
     assert harness.rpc_count("antibypass_get") == n + 1
-    assert "notifications are silenced" in card_text(page)
+    assert "Notifications are silenced" in card_text(page)
     page.wait_for_timeout(300)
     push_pause(push, "2026-10-11T15:42:17", "2026-10-11T16:12:17", True)        # the same again: no more reloads
     page.wait_for_timeout(300)

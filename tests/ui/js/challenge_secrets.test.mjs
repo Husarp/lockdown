@@ -33,7 +33,7 @@ test("recoveryTyped: upper case, only signs and dashes, at most 19", () => {
 test("secretText: what the password and the code ask; what the recovery code does", () => {
   assert.match(secretText("password"), /password/);
   assert.match(secretText("totp"), /6-digit code/);
-  assert.match(RECOVERY_DOES, /passes one whole Anti-Bypass challenge \(every step\).*used up and a new code is shown/);
+  assert.match(RECOVERY_DOES, /passes 1 Anti-Bypass challenge with all steps.*shows a new code/);
   assert.equal(SHORT.password, "Password");
   assert.equal(SHORT.totp, "Code");
 });
@@ -67,18 +67,18 @@ test("the section's lines: set, set up, made, and the warnings", () => {
   const on = secretLines(status(true, true, true));
   assert.equal(on.password, "Set 13 Oct 2026.");
   assert.equal(on.totp, "Set up 12 Oct 2026.");
-  assert.equal(on.recovery, "Made 13 Oct 2026 10:12 - shown only then.");
+  assert.equal(on.recovery, "Made 13 Oct 2026 10:12 (shown only then).");
   assert.equal(secretLines(status(true, false, false)).recovery, "Off (none made).");     // (no code with a password)
   assert.equal(missingText(status(false, false, false)), "");
-  assert.match(missingText(status(false, false, false, ["password"])), /asks your password, but it isn't set up/);
-  assert.match(missingText(status(false, false, false, ["password", "totp"])), /password and authenticator, but they aren't/);
+  assert.match(missingText(status(false, false, false, ["password"])), /need setup on this PC: password\./);
+  assert.match(missingText(status(false, false, false, ["password", "totp"])), /need setup on this PC: password and authenticator\./);
   assert.equal(FORGOTTEN, "Forgotten / lost = only uninstalling Lockdown gets you out (your settings are kept for the next install).");
 });
 
 test("passwordProblem: the boxes are checked before sending (Python checks again)", () => {
   assert.equal(passwordProblem("", ""), "Type a password.");
   assert.equal(passwordProblem("abc", "abc"), "At least 4 characters, please.");
-  assert.equal(passwordProblem("abcd", "abce"), "The two passwords are not the same.");
+  assert.equal(passwordProblem("abcd", "abce"), "The passwords don't match.");
   assert.equal(passwordProblem("abcd", "abcd"), "");
 });
 

@@ -46,7 +46,7 @@ def test_rail_has_five_rows_a_count_a_note_and_a_blank_panel(page, editors):
     assert page.inner_text(".rail-note") == "Blocked when any ticked blocker applies."
     assert page.inner_text("[data-title]") == "Blocker settings"
     assert page.is_visible("[data-blank]") and "Tick a blocker" in page.inner_text("[data-blank]")
-    assert page.inner_text("[data-hint]") == "Blockers combine - it's blocked whenever any ticked one applies."
+    assert page.inner_text("[data-hint]") == "The block is on while any chosen blocker applies."
     assert page.inner_text("[data-sentence]") == ""
     assert all(page.inner_text(f"{row(t)} .sum") == "off" for t in ("scheduled", "time_limit", "switch_limit", "permanent", "temporary"))
     # a switch is a real checkbox with the blocker's name; the row button opens the panel
@@ -81,14 +81,14 @@ def test_hint_when_everything_is_ticked(page, editors):
     for t in ("scheduled", "time_limit", "switch_limit", "permanent", "temporary"):
         tick(page, t)
     assert page.inner_text("[data-count]") == "5 of 5 on"
-    assert page.inner_text("[data-hint]") == "Every blocker is ticked - blocked when any of them applies."
+    assert page.inner_text("[data-hint]") == "All blockers are chosen. The block is on while any blocker applies."
 
 
 def test_the_sentence_follows_the_name(page, editors):
     editors()
     tick(page, "scheduled")
     tick(page, "permanent")
-    assert page.inner_text("[data-sentence]") == ("YouTube will be blocked: by time (Allowed only 09:00-17:00 Every day); "
+    assert page.inner_text("[data-sentence]") == ("YouTube will be blocked: by time (Allowed only 09:00 to 17:00 Every day); "
                                                   "permanent (always blocked).")
     page.fill("#name", "Games")
     assert page.inner_text("[data-sentence]").startswith("Games will be blocked: by time")
@@ -122,7 +122,7 @@ def test_invalid_input_shows_the_error_under_the_field_and_clears_when_fixed(pag
     box = '.rule-ed[data-type="time_limit"] [data-f="day"]'
     page.fill(box, "abc")
     err = page.locator('.rule-ed[data-type="time_limit"] [data-zone="periods"]')
-    assert err.is_visible() and err.inner_text() == "Can't read 'abc' - write e.g. 45m, 2h or 1h30."
+    assert err.is_visible() and err.inner_text() == "Can't read 'abc'. Write e.g. 45m, 2h or 1h30."
     assert page.get_attribute(box, "aria-invalid") == "true"
     assert summary_of(page, "time_limit") == "check the settings"
     assert "bad" in page.get_attribute(row("time_limit"), "class")
@@ -146,10 +146,10 @@ def test_the_other_editors_show_their_own_errors(page, editors):
     tick(page, "switch_limit")
     ed = '.rule-ed[data-type="switch_limit"]'
     page.fill(f'{ed} [data-f="day"]', "20000")
-    assert page.inner_text(f'{ed} [data-zone="periods"]') == "Openings per day must be a number 0-10000."
+    assert page.inner_text(f'{ed} [data-zone="periods"]') == "Openings per day must be a number from 0 to 10000."
     page.fill(f'{ed} [data-f="day"]', "5")
     page.fill(f'{ed} [data-f="gap"]', "0")
-    assert page.inner_text(f'{ed} [data-zone="gap"]') == "Minutes away must be 1-1440 minutes."
+    assert page.inner_text(f'{ed} [data-zone="gap"]') == "Minutes away must be between 1 and 1440 minutes."
     page.click(f'{ed} .seg button[data-v="switch"]')                         # every switch: the gap no longer matters
     assert page.locator(f'{ed} [data-zone="gap"]').is_hidden() and page.locator(f"{ed} [data-visit]").is_hidden()
     assert page.is_visible(f"{ed} [data-switch]")
@@ -157,7 +157,7 @@ def test_the_other_editors_show_their_own_errors(page, editors):
     tick(page, "scheduled")
     hours = '.rule-ed[data-type="scheduled"]'
     page.fill(f'{hours} .stepper input', "5000")
-    assert page.inner_text(f'{hours} [data-zone="allowance"]') == "Allowance must be 0-1440 minutes."
+    assert page.inner_text(f'{hours} [data-zone="allowance"]') == "Allowance must be between 0 and 1440 minutes."
     page.fill(f'{hours} .stepper input', "10")
     page.fill(f'{hours} .tp-h >> nth=1', "25")                              # the first window's "to" hour
     assert page.inner_text(f'{hours} [data-zone="windows"]') == "Hours must look like 09:00 or 21:30."
@@ -181,7 +181,7 @@ def test_time_windows_are_added_and_removed_from_the_keyboard(page, editors):
     page.keyboard.press("Enter")                                           # + Add time window
     assert wins() == 2
     assert page.evaluate("document.activeElement.classList.contains('tp-h')")        # focus is in the new window
-    assert page.inner_text(f"{row('scheduled')} .sum") == "Allowed only 09:00-17:00 Every day +1 more"
+    assert page.inner_text(f"{row('scheduled')} .sum") == "Allowed only 09:00 to 17:00 Every day +1 more"
     assert page.get_attribute(f"{ed} [data-win] >> nth=1", "aria-label") == "Time window 2"
     # Tab through the new window to its remove button, press Space
     for _ in range(40):
@@ -192,17 +192,17 @@ def test_time_windows_are_added_and_removed_from_the_keyboard(page, editors):
     page.keyboard.press("Space")
     assert wins() == 1
     assert page.evaluate("document.activeElement.hasAttribute('data-add')")          # focus is not lost
-    assert page.inner_text(f"{row('scheduled')} .sum") == "Allowed only 09:00-17:00 Every day"
+    assert page.inner_text(f"{row('scheduled')} .sum") == "Allowed only 09:00 to 17:00 Every day"
     # a day can be switched by keyboard, and a window with no days is ignored
     page.focus(f"{ed} [data-win] .days button >> nth=0")
     page.keyboard.press("Space")
     assert page.get_attribute(f"{ed} [data-win] .days button >> nth=0", "aria-pressed") == "false"
-    assert summary_of(page, "scheduled") == "Allowed only 09:00-17:00 Tuesday–Sunday"
+    assert summary_of(page, "scheduled") == "Allowed only 09:00 to 17:00 Tuesday to Sunday"
     page.focus(f"{ed} [data-add]")
     page.keyboard.press("Enter")
     for i in range(7):                                                      # untick every day of the new window
         page.click(f"{ed} [data-win] >> nth=1 >> .days button >> nth={i}")
-    assert summary_of(page, "scheduled") == "Allowed only 09:00-17:00 Tuesday–Sunday"
+    assert summary_of(page, "scheduled") == "Allowed only 09:00 to 17:00 Tuesday to Sunday"
     forms = js(page, "() => rail.forms()")
     assert forms[0]["windows"][1]["days"] == []                             # (it is sent as it is; Python ignores it)
 
@@ -221,7 +221,7 @@ def test_the_overnight_label_appears_when_a_window_ends_before_it_starts(page, e
     page.fill(f"{ed} .tp-h >> nth=1", "07")
     page.fill(f"{ed} .tp-m >> nth=1", "00")                                 # 22:30 - 07:00
     assert nxt.is_visible()
-    assert summary_of(page, "scheduled") == "Allowed only 22:30-07:00 Every day"
+    assert summary_of(page, "scheduled") == "Allowed only 22:30 to 07:00 Every day"
     page.fill(f"{ed} .tp-h >> nth=0", "7")                                  # start = end: the whole day, so it runs on
     page.fill(f"{ed} .tp-m >> nth=0", "00")
     assert nxt.is_visible()
@@ -233,9 +233,9 @@ def test_hours_editor_modes_allowance_and_the_group_pot(page, editors):
     ed = '.rule-ed[data-type="scheduled"]'
     page.click(f'{ed} .seg button[data-v="block"]')
     page.click(f"{ed} .stepper button[aria-label=More]")                    # +5 minutes
-    assert summary_of(page, "scheduled") == "Blocked 09:00-17:00 Every day · +5 min"
+    assert summary_of(page, "scheduled") == "Blocked 09:00 to 17:00 Every day · +5 min"
     page.uncheck(f"{ed} [data-pot]")
-    assert summary_of(page, "scheduled") == "Blocked 09:00-17:00 Every day · +5 min each"
+    assert summary_of(page, "scheduled") == "Blocked 09:00 to 17:00 Every day · +5 min each"
     form = js(page, "() => rail.forms()[0]")
     assert form == {"rule_type": "scheduled", "mode": "block", "allowance": "5", "pot": False,
                     "windows": [{"days": [0, 1, 2, 3, 4, 5, 6], "start": "09:00", "end": "17:00"}]}
@@ -257,9 +257,9 @@ def test_time_limit_weekday_grid_fill_and_carry_over(page, editors):
     page.click(f'{ed} button[data-fill-days="0-4"]')                        # Fill 3h into Mon-Fri
     page.fill(f"{ed} [data-fill]", "2h")
     page.click(f'{ed} button[data-fill-days="5-6"]')                        # Fill 2h into Sat-Sun
-    assert summary_of(page, "time_limit") == "per day 3h Mon–Fri, 2h Sat–Sun"
+    assert summary_of(page, "time_limit") == "per day 3h Mon to Fri, 2h Sat to Sun"
     page.fill(f'{ed} [data-f="weekdays.6"]', "")                            # Sunday: no limit
-    assert summary_of(page, "time_limit") == "per day 3h Mon–Fri, 2h Sat, no limit Sun"
+    assert summary_of(page, "time_limit") == "per day 3h Mon to Fri, 2h Sat, no limit Sun"
     page.fill(f'{ed} [data-f="weekdays.5"]', "25h")
     assert page.inner_text(f'{ed} [data-zone="weekdays"]') == "The limit on Saturday must be between 1m and 24h."
     assert page.get_attribute(f'{ed} [data-f="weekdays.5"]', "aria-invalid") == "true"
@@ -279,7 +279,7 @@ def test_time_limit_loads_a_per_weekday_rule_and_labels_a_group_limit(page, edit
     ed = '.rule-ed[data-type="time_limit"]'
     assert page.locator(f"{ed} [data-grid]").is_visible()
     assert page.input_value(f'{ed} [data-f="weekdays.5"]') == "2h" and page.input_value(f'{ed} [data-f="week"]') == "20h"
-    assert summary_of(page, "time_limit") == "per day 3h Mon–Fri, 2h Sat–Sun · 20h per week"
+    assert summary_of(page, "time_limit") == "per day 3h Mon to Fri, 2h Sat to Sun · 20h per week"
     assert "Shared limit" in page.inner_text(f"{ed} .rule-row >> nth=0") and "For all members together" in page.inner_text(ed)
 
 
@@ -325,7 +325,7 @@ def test_a_keep_that_has_already_ended_says_so_when_it_is_loaded(page, editors):
     editors()
     js(page, """() => rail.load([{ rule_type: "temporary", temp_until: "2026-10-11 10:00:00" }])""")      # the trusted time is 15:42
     ed = '.rule-ed[data-type="temporary"]'
-    assert page.inner_text(f'{ed} [data-zone="choice"]') == "That block has already ended - pick a new length."
+    assert page.inner_text(f'{ed} [data-zone="choice"]') == "That block has already ended. Pick a new length."
     assert summary_of(page, "temporary") == "check the settings"
     page.click(f'{ed} [data-choice="60"]')
     assert page.locator(f'{ed} [data-zone="choice"]').is_hidden() and summary_of(page, "temporary") == "for 1h 00m"
@@ -364,7 +364,7 @@ def test_load_shows_the_rules_and_forms_gives_back_what_was_typed(page, editors)
     js(page, "(rules) => rail.load(rules)", RULES)
     assert page.inner_text("[data-count]") == "5 of 5 on" and page.inner_text("[data-title]") == "By time"
     assert [summary_of(page, t) for t in ("scheduled", "time_limit", "switch_limit", "permanent", "temporary")] == [
-        "Blocked 22:30-07:00 Monday–Friday · +10 min", "1h30 per day · 10h per week", "5 opens per day",
+        "Blocked 22:30 to 07:00 Monday to Friday · +10 min", "1h30 per day · 10h per week", "5 opens per day",
         "always blocked", "for 2h 30m"]
     forms = js(page, "() => rail.forms()")
     assert [f["rule_type"] for f in forms] == ["scheduled", "time_limit", "switch_limit", "permanent", "temporary"]
@@ -393,7 +393,7 @@ def test_validate_asks_python_and_agrees_with_the_page(page, editors, harness):
     # the same rule dicts from both readings, for every blocker (the shared fixture keeps this true in general)
     assert reply["rules"] == local["rules"]
     assert reply["sentence"] == "YouTube will be blocked: " + "; ".join([
-        "by time (Blocked 22:30-07:00 Monday–Friday · +10 min)", "time limit (1h30 per day · 10h per week)",
+        "by time (Blocked 22:30 to 07:00 Monday to Friday · +10 min)", "time limit (1h30 per day · 10h per week)",
         "opening limit (5 opens per day)", "permanent (always blocked)", "temporary (for 2h 30m)"]) + "."
     assert page.inner_text("[data-sentence]") == reply["sentence"]
     assert reply["summaries"]["time_limit"] == summary_of(page, "time_limit")

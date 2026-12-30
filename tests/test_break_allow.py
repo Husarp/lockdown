@@ -16,6 +16,7 @@ import webapi
 from monitor import win
 from resident import snapshot, workers
 from webapi import core
+from webapi import backup_service
 from webapi import settings as settings_api
 from webapi.guard import GuardService
 from db import Database
@@ -125,12 +126,12 @@ PATHS = {1: LOCKDOWN_PATH, 2: CHROME_PATH, 3: FRAME_PATH, 4: SETTINGS_PATH, 5: r
 def desktop(monkeypatch):
     """A desktop: 11 Lockdown, 12 Chrome, 13 the Settings frame (ApplicationFrameHost.exe pid 3, its content child owned
     by SystemSettings.exe pid 4), 14 the same kind of frame around Calculator, 15 Discord, 16 the uninstaller, 17 the
-    break cover (owned by Lockdown). This process's own pid is not any of them."""
+    break cover. This process (pid 999) owns only the cover, as the agent running a break does."""
     windows = {11: {"pid": 1, "title": "Lockdown"}, 12: {"pid": 2, "title": "Google"},
                13: {"pid": 3, "cls": win.UWP_FRAME, "title": "Settings", "child": 40},
                14: {"pid": 3, "cls": win.UWP_FRAME, "title": "Calculator", "child": 60},
                15: {"pid": 5, "title": "Discord"}, 16: {"pid": 7, "title": "Uninstall Lockdown"},
-               17: {"pid": 1, "title": "Lockdown overlay"}, 40: {"pid": 4}, 60: {"pid": 6}}
+               17: {"pid": 999, "title": "Lockdown overlay"}, 40: {"pid": 4}, 60: {"pid": 6}}
     fake = FakeUser32(windows, front=11)
     monkeypatch.setattr(win, "_user32", fake)
     monkeypatch.setattr(win, "window_pid", lambda hwnd: windows[hwnd]["pid"])
@@ -253,7 +254,7 @@ def test_an_allowed_app_in_front_is_not_sent_down_and_does_not_bring_the_cover_b
     assert covers == [] and notes == []
     tw.exe = "chrome.exe"
     worker.tick()
-    assert covers == [1] and notes == ["Break in progress - 5 min left."]
+    assert covers == [1] and notes == ["The break has 5 min left."]
 
 
 def test_a_user_added_app_is_allowed_and_a_removed_default_is_sent_down(tmp_path):
@@ -409,8 +410,8 @@ def backup_of(break_setting):
 
 def test_an_old_backup_without_the_list_loads_and_reads_as_the_default(tmp_path):
     old = json.dumps({k: v for k, v in reminders.DEFAULT_BREAK.items() if k != "allow"})
-    settings_api._check_shape(backup_of(old))
-    settings_api._check_shape(backup_of(None))
+    backup_service.check_shape(backup_of(old))
+    backup_service.check_shape(backup_of(None))
     import backup
     db = Database(tmp_path / "t.db")
     backup.restore(db, backup_of(old))
@@ -423,7 +424,7 @@ def test_a_backup_with_the_list_round_trips(tmp_path):
     db = Database(tmp_path / "a.db")
     reminders.save(db, reminders.BREAK_KEY, {**reminders.DEFAULT_BREAK, "allow": ["discord.exe"]})
     data_ = backup.export(db)
-    settings_api._check_shape(data_)
+    backup_service.check_shape(data_)
     other = Database(tmp_path / "b.db")
     backup.restore(other, data_)
     assert reminders.allowed_apps(reminders.load(other, reminders.BREAK_KEY, reminders.DEFAULT_BREAK)) == ["discord.exe"]
@@ -433,12 +434,12 @@ def test_a_backup_with_the_list_round_trips(tmp_path):
                                    ["x" * 300]])
 def test_a_backup_with_a_damaged_list_is_refused_before_anything_changes(allow):
     with pytest.raises(webapi.core.ApiError):
-        settings_api._check_shape(backup_of(json.dumps({"on": True, "allow": allow})))
+        backup_service.check_shape(backup_of(json.dumps({"on": True, "allow": allow})))
 
 
 def test_an_unreadable_break_setting_in_a_backup_is_not_a_reason_to_refuse_it():
-    settings_api._check_shape(backup_of("{not json"))
-    settings_api._check_shape(backup_of("[1, 2]"))
+    backup_service.check_shape(backup_of("{not json"))
+    backup_service.check_shape(backup_of("[1, 2]"))
 
 
 def test_the_cover_title_is_the_overlays():

@@ -7,6 +7,7 @@ Saving edits that loosen a block goes through Anti-Bypass first (`guard`, set by
 """
 import copy
 import json
+from contextlib import contextmanager
 from datetime import timedelta
 
 import alerts
@@ -69,6 +70,7 @@ class Draft:
         self.listeners = []       # fn(kind) after every change; kind: "changed" / "saved" / "discarded"
         # guard(changes, proceed, cancel): Anti-Bypass check for loosening edits (None: save freely)
         self.guard = None
+        self._held = 0            # > 0 inside batch(): autosave waits for the last edit of the batch
         self._next_new_id = -1
         self.reload()
 
@@ -94,9 +96,13 @@ class Draft:
 
     @autosave.setter
     def autosave(self, on: bool):
-        self.db.set_setting(AUTOSAVE_KEY, "1" if on else "0")
+        self._write_autosave(on)
         if on and self.dirty:
             self.save()
+
+    def _write_autosave(self, on: bool):
+        """(The agent's WebDraft has the service write it.)"""
+        self.db.set_setting(AUTOSAVE_KEY, "1" if on else "0")
 
     @property
     def dirty(self) -> bool:
@@ -140,10 +146,23 @@ class Draft:
         return self._next_new_id + 1
 
     def _changed(self):
+        if self._held:
+            return
         if self.autosave:
             self.save()
         else:
             self._notify("changed")
+
+    @contextmanager
+    def batch(self):
+        """Several edits as 1 change: autosave (and the guard's challenge) runs once, after the last edit."""
+        self._held += 1
+        try:
+            yield self
+        finally:
+            self._held -= 1
+        if not self._held:
+            self._changed()
 
     def _notify(self, kind: str):
         for fn in self.listeners:
@@ -250,7 +269,7 @@ class Draft:
         pending = self.groups if group else self.items
         if owner_id not in saved or owner_id not in pending:
             raise ValueError("Save this item or group before using Block now.")
-        end = self.db.block_now(owner_id, until.strftime(TIME_FMT), group)
+        end = self._write_block_now(owner_id, until.strftime(TIME_FMT), group)
         rule = {"rule_type": "temporary", "temp_until": end}
         saved[owner_id]["rules"] = [r for r in saved[owner_id]["rules"] if r["rule_type"] != "temporary"] + [rule]
         # Preserve a longer pending temporary block, including a duration whose clock hasn't started yet.
@@ -262,6 +281,10 @@ class Draft:
                                      + [copy.deepcopy(chosen)])
         self._notify("saved")
         return end
+
+    def _write_block_now(self, owner_id: int, until: str, group: bool) -> str:
+        """(The agent's WebDraft has the service write it.)"""
+        return self.db.block_now(owner_id, until, group)
 
     def loosening(self) -> list[str]:
         """The unsaved edits that loosen a block (removed items, higher limits, ...)."""

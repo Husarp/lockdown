@@ -3,8 +3,8 @@
 `blocking_overview_get` is the page's one call: every blocked thing with its rule chips and its status, the groups as
 boxes with their members, the disabled ones, the counts. It is the Overview of the old window (gui/blocking.py) worked
 out in Python once per load - the page only sorts, filters and paints. Statuses and "blocked now" use the SAVED state
-(what is enforced); the chips show the draft. The wording is the old window's, the chip colours too: red while a rule is
-blocking, orange while it is about to, green while it isn't.
+(what is enforced); the chips show the draft. The wording is the old window's. The state of a chip is the
+rule's current state (blocking, about to block, or neither), and a red dot marks a blocking rule.
 
 Classification: removing an item or a group and disabling a group edit the draft and loosen only when SAVED, which
 Draft.save does through the guard (the challenge) - they are `loosen`. The emergency unlock is bounded by its quota
@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import antibypass
 import emergency
 import group_look
+import site_categories
 import supervisor_actions
 from blocker import site_block
 from blocker.apps import block_flags
@@ -71,11 +72,13 @@ def _id(value, what="item") -> int:
 def _targets_text(item: dict) -> str:
     """The grey line under a name: what it covers and how it is blocked."""
     if item["item_type"] == "category":
-        return "everything in this category - on your list or not"
+        if site_categories.is_list(item["target"]):
+            return f"{site_categories.count_text(item['target'])} of the built-in site list"
+        return "all apps and sites in this category, on your list or not"
     if item["item_type"] == "app":
         flags = block_flags(item.get("block_type"))
-        words = (("close", "closes"), ("background", "background processes"), ("minimize", "minimises"),
-                 ("grey", "greys the screen"), ("internet", "internet blocked"))
+        words = (("close", "closes"), ("background", "background processes"), ("minimize", "minimizes"),
+                 ("grey", "grays the screen"), ("internet", "internet blocked"))
         how = " + ".join(w for f, w in words if f in flags)
         return f"app · {item['target']} · {how}"
     return " · ".join(item["target"].split()) + " · " + site_block.text(item.get("block_type"))
@@ -553,10 +556,8 @@ def blocking_block_now(ctx, owner_id, choice="hour", until=None, group=False):
         except ValueError as e:
             raise ApiError(str(e)) from e
         owner = (d.saved_groups if group else d.saved_items)[owner_id]
-        name = owner["name"] if group else owner["display_name"]
         note = _block_now_notes(ctx, owner, group, now)
         text = f"Block saved until {_short_when(datetime.strptime(saved_end, TIME_FMT))}."
-        applog.record("change", f"{name}: {text}", ctx.db)
     return {"until": saved_end.replace(" ", "T"), "text": " ".join([text, note]).strip()}
 
 

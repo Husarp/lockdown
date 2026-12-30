@@ -306,6 +306,7 @@ export function createOverlay(env = {}) {
     };
     card.className = "fs " + (data.kind === "break" ? "k-ok" : "k-sched");
     halo.replaceChildren(icon(data.kind === "break" ? "coffee" : "moon"));
+    halo.className = `halo ${data.kind === "break" ? "k-ok" : "k-sched"}`;
     title.textContent = data.title || "";
     text.textContent = data.text || "";
     asking = data.asks ? `After the wait, Dismiss asks: ${data.asks}.` : "";

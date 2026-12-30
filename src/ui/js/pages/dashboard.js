@@ -13,13 +13,15 @@
 // The shell owns the "Lockdown is off" and "service stopped" banners; this page only says it in the Blocked-now number.
 // Cards the owner hid are not in dashboard_get's answer (Python does not compute them). Customise opens a list of every card
 // (up / down and a switch each, Reset to default) like the phone's Edit Home; each change saves at once (display_set).
+// The page's styles are in css/dashboard.css.
 import { wireIconReady, iconImg } from "../appicon.js";
 import { ld } from "../bridge.js";
+import { manageCategoriesButton, markLegend, wireCategoryLegend } from "../category_list.js";
 import { barChart, timelineChart } from "../charts.js";
 import { openDialog } from "../dialog.js";
 import { openDisplay } from "../display.js";
 import { hhmm, parseNaive, trustedNow } from "../shell.js";
-import { el, empty, esc, fmt, ic, setText, sw } from "../ui.js";
+import { el, empty, esc, fmt, ic, setText, sw, toast } from "../ui.js";
 
 export const freshMs = 10_000;
 export const events = ["usage_tick", "status", "blocks_changed", "mode_changed"];
@@ -80,45 +82,6 @@ export function syncRows(host, rows, build, update) {
 }
 
 // ---------------------------------------------------------------- the page
-const STYLE = `<style>
-.dash-page .dash { grid-auto-flow: row dense; grid-auto-rows: 1px; row-gap: 0; }   /* masonry: rows are 1 px, see fit() */
-.dash .span-3 { grid-column: 1 / -1; }
-.dash-item { min-width: 0; display: grid; gap: var(--sp-2); align-content: start; }
-.dash-item[hidden] { display: none; }
-.dash-item .card-h .sub-note { color: var(--text-2); font-size: var(--fs-sm); }
-.dash-item .card-h:has(+ .card-b[hidden]) { padding-bottom: var(--sp-4); }   /* a folded card (Blocked visits): the body's bottom padding */
-.t-ok { color: var(--ok); } .t-warn { color: var(--k-limit); } .t-bad { color: var(--k-block); }
-.stat .d.t-ok, .stat .d.t-warn, .stat .d.t-bad { font-weight: var(--fw-semibold); }
-.dash-lg { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-sm); }
-.dash-lg i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
-.dash-legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
-.aic.gl-tile { --c: var(--k-soft); --fg: var(--k); }
-.aic.gl-tile .ic { width: 70%; height: 70%; stroke-width: 2; }
-.lim-row { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0; }
-.lim-row + .lim-row { border-top: 1px solid var(--line); }
-.lim-row .hstack { gap: var(--sp-3); }
-.lim-row .name { font-weight: var(--fw-semibold); }
-.lim-row .text { color: var(--text-2); font-size: var(--fs-sm); text-align: right; }
-.lim-row .meter { height: calc(5px * var(--s)); }
-.cm-row { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-2) 0; }
-.cm-row + .cm-row { border-top: 1px solid var(--line); }
-.cm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--k); margin-top: calc(7px * var(--s)); flex: none; }
-.cm-when { min-width: calc(44px * var(--s)); color: var(--brand); font: var(--fw-semibold) var(--fs-lg)/1.3 var(--font-display); font-variant-numeric: tabular-nums; }
-.cm-sub { color: var(--text-2); font-size: var(--fs-sm); }
-.vis-count { font: var(--fw-semibold) var(--fs-title)/1 var(--font-display); color: var(--brand); font-variant-numeric: tabular-nums; }
-.vis-row { display: flex; align-items: center; gap: var(--sp-3); height: calc(34px * var(--s)); }
-.gl-row { display: grid; gap: 1px; padding: var(--sp-2) 0; }
-.gl-row + .gl-row { border-top: 1px solid var(--line); }
-.gl-row b { font-weight: var(--fw-semibold); }
-.dash-note { color: var(--text-2); font-size: var(--fs-sm); }
-.dash-empty-btns { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
-.dash-empty-btns .btn { margin-top: 0; }
-.cust-rows { display: grid; gap: 2px; }
-.cust-row { display: flex; align-items: center; gap: var(--sp-1); min-height: calc(36px * var(--s)); }
-.cust-row .name { flex: 1; min-width: 0; }
-.cust-row .switch { margin-left: var(--sp-2); }
-</style>`;
-
 let root = null, page = null, grid = null;
 let data = null;                         // the last dashboard_get answer
 const cards = new Map();                 // key -> {node, update(d), tick?()}
@@ -138,8 +101,8 @@ function frame(key, title, note = false) {
 }
 
 const n = (node, k) => node.querySelector(`[data-n="${k}"]`);
-/** The icon of a Limits row: the app / site icon, or - for a group's row - the group's own icon and colour (js/groupicons.js is
- *  loaded only when there is such a row; the letter tile shows until it is there). */
+/** The icon of a Limits row: the app / site icon, or the group's icon in white on the group's color (js/groupicons.js
+ *  is loaded with the first group row, with the letter tile until then). */
 function limitIcon(node, row) {
   node.classList.remove("gl-tile");
   for (const c of [...node.classList]) if (c.startsWith("hue-")) node.classList.remove(c);
@@ -149,11 +112,20 @@ function limitIcon(node, row) {
   import("../groupicons.js").then((g) => {
     if (node.dataset.sig !== sig) return;                       // (the row was reused for something else meanwhile)
     node.classList.add("gl-tile");
-    g.setHue(node, row.look.color);
     node.innerHTML = ic(g.symbolOf(row.look.icon));
+    g.setHue(node, row.look.color);
   }).catch(() => {});
 }
 const iconBox = (icon, cls = "aic-sm") => `<span class="aic ${cls}">${iconImg(icon[0], icon[1])}</span>`;
+
+/** The apps and sites of a chart mark (js/usage_details.js, loaded on the first click). make(m) returns the query or
+ *  null. */
+function details(make) {
+  import("../usage_details.js").then((m) => {
+    const query = make(m);
+    if (query) m.openUsageDetails(query, { go: (id, opts) => page.go(id, opts) });
+  }).catch(() => toast("The details couldn't be loaded."));
+}
 
 // ---------------------------------------------------------------- the cards (one builder each: mount once, update(d) in place)
 const BUILD = {
@@ -165,6 +137,8 @@ const BUILD = {
       setText(n(boxes[k], "v"), s.value);
       setText(n(boxes[k], "d"), s.note);
       const d = n(boxes[k], "d");
+      const tip = s.note || "";
+      if (d.title !== tip) d.title = tip;
       const cls = `d ${TONE[s.tone] || ""}`.trim();
       if (d.className !== cls) d.className = cls;
     };
@@ -182,19 +156,23 @@ const BUILD = {
   },
 
   today(title) {
-    const [wrap, body] = frame("today", title);
+    const [wrap, body, head] = frame("today", title);
+    head.append(el('<span class="grow"></span>'), manageCategoriesButton());
     body.innerHTML = `<div data-n="chart"></div><div class="dash-legend" data-n="legend" style="margin-top:var(--sp-2)"></div>`;
-    let chart = null;
+    wireCategoryLegend(n(wrap, "legend"), () => "Today");
+    let chart = null, day = null;
     return {
       node: wrap,
       update(d) {
+        day = d.date || null;
         const input = { segments: d.segments, startHour: d.start_hour, colors: d.colors, names: d.names };
-        if (!chart) chart = timelineChart(n(wrap, "chart"), { label: "Your day" });
+        if (!chart) chart = timelineChart(n(wrap, "chart"), { label: "Your day", onPick: (key) => details((m) => (day ? m.spanOf(day, key) : null)) });
         chart.update(input);
         syncRows(n(wrap, "legend"), d.legend, (r) => el(`<span class="dash-lg"><i></i><span></span></span>`), (node, r) => {
           const sw = node.firstChild;
           if (sw.style.background !== r.color) sw.style.background = r.color;
           setText(node.lastChild, r.name);
+          markLegend(node, r);
         });
       },
     };
@@ -208,7 +186,7 @@ const BUILD = {
       update(d) {
         setText(n(wrap, "note"), d.note);
         n(wrap, "none").hidden = d.rows.length > 0;
-        syncRows(n(wrap, "rows"), d.rows, () => el(`<div class="lim-row"><div class="hstack"><span class="aic aic-sm" data-n="icon"></span><span class="name ellip" data-n="name"></span><span class="grow"></span><span class="text num ellip" data-n="text"></span><b class="num" data-n="left"></b></div><div class="meter"><i></i></div></div>`),
+        syncRows(n(wrap, "rows"), d.rows, () => el(`<div class="lim-row"><div class="hstack"><span class="aic aic-sm" data-n="icon"></span><span class="lim-name"><span class="name ellip" data-n="name"></span></span><span class="grow"></span><span class="text num ellip" data-n="text"></span><b class="num" data-n="left"></b></div><div class="meter"><i></i></div></div>`),
           (node, r) => {
             const icon = n(node, "icon");
             const sig = r.icon.join("|") + (r.look ? `|${r.look.icon}|${r.look.color}` : "");
@@ -253,12 +231,14 @@ const BUILD = {
   week(title) {
     const [wrap, body] = frame("week", title, true);
     body.innerHTML = `<div data-n="chart"></div>`;
-    let chart = null;
+    let chart = null, bars = [];
     return {
       node: wrap,
       update(d) {
+        bars = d.bars;
         setText(n(wrap, "note"), d.note);
-        if (!chart) chart = barChart(n(wrap, "chart"), { label: "Active screen time per day, last 7 days" });
+        if (!chart) chart = barChart(n(wrap, "chart"), { label: "Active screen time per day, last 7 days",
+          onPick: (key) => details(() => (bars[+key] && bars[+key].date ? { day: bars[+key].date } : null)) });
         chart.update({ bars: d.bars, goal: d.goal, goalLabel: d.goal_label });
       },
     };
@@ -373,7 +353,7 @@ const BUILD = {
     body.innerHTML = `<div data-n="paused" hidden><div class="notice k-grey">${ic("pause")}<div class="grow"><b>Your blocks are paused</b><div class="small muted" data-n="left"></div></div></div>
         <div class="btn-row" style="margin-top:var(--sp-3)"><button class="btn btn-primary" type="button" data-n="resume">${ic("play")}Resume now</button></div></div>
       <div data-n="on" hidden><p class="muted small">Your blocks are on. Pausing them asks for the challenge.</p>
-        <div class="btn-row" style="margin-top:var(--sp-3)"><button class="btn" type="button" data-n="start">${ic("pause")}Pause my blocks</button></div></div>`;
+        <div class="btn-row" style="margin-top:var(--sp-3)"><button class="btn" type="button" data-n="start">${ic("pause")}Pause blocks</button></div></div>`;
     let d = null;
     n(wrap, "start").addEventListener("click", () => page.go("antibypass", { focus: "pause" }));
     const resume = n(wrap, "resume");
@@ -456,9 +436,9 @@ const resetText = (iso) => {
 export function mount(el_, pg) {
   root = el_;
   page = pg;
-  root.innerHTML = `${STYLE}<div class="page dash-page">
+  root.innerHTML = `<div class="page dash-page">
     <div class="page-h"><div class="grow"><h1>Dashboard</h1><div class="sub" data-k="sub"></div></div>
-      <button class="btn" type="button" data-k="customise">${ic("dashboard")}Customise</button>
+      <button class="btn" type="button" data-k="customise">${ic("dashboard")}Customize</button>
       <button class="icon-btn" type="button" data-k="gear" aria-label="Display settings" title="Display settings">${ic("settings")}</button></div>
     <div class="dash" data-k="grid"></div>
     <div class="card" data-k="empty" hidden>${empty("k-mode", "chart", "Tracking started", "Your first numbers show up here in a few minutes, and the 7-day chart fills in as the week goes on. Nothing to do in the meantime.",
@@ -477,13 +457,26 @@ export function mount(el_, pg) {
 
 /** Masonry without holes: the grid's rows are 1 px and each card spans its own height plus the card spacing, so the dense
  *  flow puts every card (in the owner's order) right under the shortest column it fits. Runs when a card's height changes:
- *  data in, a window resize, a card shown again. */
+ *  data in, a window resize, a card shown again. The spans are written in the next frame: a span written inside the
+ *  observer moves cards between columns, and a card that changes width there raises the browser's ResizeObserver loop error. */
+const pendingSpans = new Map();
+let spanFrame = 0;
 function fit(entries) {
-  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
   for (const e of entries) {
     const h = e.borderBoxSize[0].blockSize;
-    if (h) e.target.style.gridRowEnd = `span ${Math.ceil(h + gap)}`;
+    if (h) pendingSpans.set(e.target, h);
   }
+  if (!spanFrame && pendingSpans.size) spanFrame = requestAnimationFrame(writeSpans);
+}
+
+function writeSpans() {
+  spanFrame = 0;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+  for (const [node, h] of pendingSpans) {
+    const span = `span ${Math.ceil(h + gap)}`;
+    if (node.style.gridRowEnd !== span) node.style.gridRowEnd = span;
+  }
+  pendingSpans.clear();
 }
 
 // ---------------------------------------------------------------- Customise: every card in a list (display_set)
@@ -519,7 +512,7 @@ function setLayout(order, hidden) {
 
 /** The Customise list (the phone's Edit Home): every card with up / down and a switch, and Reset to default. */
 function openCustomise() {
-  const body = el(`<div class="stack-sm"><p class="small muted">Choose the cards on the Dashboard and their order. Saved at once.</p>
+  const body = el(`<div class="stack-sm"><p class="small muted">Choose the cards on the Dashboard and the order. Changes are saved automatically.</p>
     <div class="cust-rows" data-n="rows"></div></div>`);
   const rows = n(body, "rows");
   const render = () => syncRows(rows, data.order.map((key, i) => ({ key, i })), (r) => {
@@ -550,7 +543,7 @@ function openCustomise() {
     setLayout(data.order, e.target.checked ? data.hidden.filter((k) => k !== key) : [...data.hidden, key]);
   });
   render();
-  openDialog({ key: "dash-customise", title: "Customise Dashboard", body, buttons: [
+  openDialog({ key: "dash-customise", title: "Customize Dashboard", body, buttons: [
     { label: "Reset to default", kind: "text", onClick: () => { setLayout(Object.keys(data.titles), []); render(); return false; } },
     { label: "Done", kind: "primary" },
   ] });

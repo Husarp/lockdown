@@ -204,10 +204,10 @@ def test_which_kind_must_be_said_and_must_exist(tmp_path):
     db, item = two_kinds(tmp_path)
     with pytest.raises(ValueError, match="Pick how long"):
         emergency.unlock(db, item, at(2, 12))
-    with pytest.raises(ValueError, match="kind is gone"):
+    with pytest.raises(ValueError, match="kind was deleted"):
         emergency.unlock(db, item, at(2, 12), tier="nope")
     emergency.save_tiers(db, [WEEK5])
-    with pytest.raises(ValueError, match="kind is gone"):
+    with pytest.raises(ValueError, match="kind was deleted"):
         emergency.unlock(db, item, at(2, 12), tier="mo")
     assert tiers_used(db) == []
     assert emergency.unlock(db, item, at(2, 12)) == at(2, 12, 5)           # one kind left: no need to say which
@@ -401,12 +401,12 @@ def test_unlock_times_per_day_two_in_a_day_past_midnight_and_none(tmp_path):
     db.add_unlock([1], ["YouTube"], at(-1, 23, 50), at(0, 0, 10))               # started before the first day asked for
     by_day = emergency.unlocks_by_day(db, at(0, 0).date())
     assert sorted(by_day) == [at(1, 0).date(), at(2, 0).date()]
-    assert [emergency.unlock_span(u["started"], u["until"]) for u in by_day[at(1, 0).date()]] == ["09:00–09:20", "14:05–14:25"]
-    assert [emergency.unlock_span(u["started"], u["until"]) for u in by_day[at(2, 0).date()]] == ["23:50–00:10"]
+    assert [emergency.unlock_span(u["started"], u["until"]) for u in by_day[at(1, 0).date()]] == ["09:00 to 09:20", "14:05 to 14:25"]
+    assert [emergency.unlock_span(u["started"], u["until"]) for u in by_day[at(2, 0).date()]] == ["23:50 to 00:10"]
     first, second = by_day[at(1, 0).date()]
-    assert emergency.unlock_line(first) == "Emergency unlock 09:00–09:20"
-    assert emergency.unlock_line(second, names=True) == "Emergency unlock 14:05–14:25 (YouTube, Reddit)"
-    assert emergency.unlock_line({**first, "names": []}, names=True) == "Emergency unlock 09:00–09:20"
+    assert emergency.unlock_line(first) == "Emergency unlock 09:00 to 09:20"
+    assert emergency.unlock_line(second, names=True) == "Emergency unlock 14:05 to 14:25 (YouTube, Reddit)"
+    assert emergency.unlock_line({**first, "names": []}, names=True) == "Emergency unlock 09:00 to 09:20"
 
 
 def test_used_by_tier_lists_the_uses_of_the_current_period_only(tmp_path):

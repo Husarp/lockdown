@@ -60,14 +60,17 @@ KINDS = {
     "clock_changed": "The Windows clock or time zone changed", "list_failed": "A protection list could not be downloaded",
     "challenge_passed": "Anti-Bypass challenge passed", "challenge_failed": "Anti-Bypass challenge failed",
     "antibypass_change": "Anti-Bypass settings changed", "off": "Lockdown switched off", "on": "Lockdown switched on",
-    "pause": "Pause my blocks", "emergency": "Emergency unlock used",
+    "pause": "Pause blocks", "emergency": "Emergency unlock used",
+    "list_tampered": "A protection list was changed outside Lockdown",
+    "config_tampered": "config.db was changed outside Lockdown, and the sealed copy was put back",
 }
 CHIPS = {
     "changes": ("change", "mode", "backup_import", "antibypass_change"),
     "updates": ("updated", "update_found", "update_install", "update_failed", "update_check_failed", "install",
                 "uninstall"),
     "problems": ("problem", "crash", "killed", "watchdog", "window_failed", "window_retry", "hosts_repaired",
-                 "clock_changed", "list_failed", "update_failed", "update_check_failed", "challenge_failed"),
+                 "clock_changed", "list_failed", "update_failed", "update_check_failed", "challenge_failed",
+                 "list_tampered", "config_tampered"),
     "antibypass": ("challenge_passed", "challenge_failed", "antibypass_change", "off", "on", "pause", "emergency",
                    "tray_exit", "uninstall"),
     # "Bypass used": every way a block was got around or let go - not the settings of Anti-Bypass, not a failed try
@@ -84,7 +87,11 @@ CHIP_NAMES = ("all",) + tuple(CHIPS)
 PERIODS = {0: "", 1: "today", 7: "last 7 days", 30: "last 30 days"}   # days -> words (0 = the whole log)
 
 SOURCES = ("agent", "service", "installer")
+MAX_UNSENT = 100                  # the agent's lines held while the service can't be reached (oldest dropped first)
 _source = ["agent"]               # who this process is (set_source)
+_service = [None]                 # the agent's write pipe client (use_service): the service writes its lines
+_unsent: list = []                # (kind, text) the service didn't take yet, given again before the next line
+_unsent_lock = threading.Lock()
 _state = threading.local()        # .quiet: depth of quiet(); .busy: inside the log handler
 _repeats: dict = {}               # error text -> [when written, times it came since]
 _repeat_lock = threading.Lock()
@@ -97,6 +104,33 @@ def set_source(source: str):
 
 def source() -> str:
     return _source[0]
+
+
+def use_service(client):
+    """Set the agent's write pipe client. After this call the service writes the lines, start and stop of this process
+    (webapi/resident_ops.py: applog_record, applog_started, applog_stopped)."""
+    _service[0] = client
+
+
+def _send(name: str, args: list) -> bool:
+    try:
+        reply, _events = _service[0].call(name, args)
+    except Exception:
+        return False
+    return bool(reply.get("ok"))
+
+
+def _sent(kind: str, text: str) -> bool:
+    """Write 1 of the agent's lines through the service, after the held ones. The line is held while the service can't
+    be reached."""
+    with _unsent_lock:
+        _unsent.append((kind, text))
+        del _unsent[:-MAX_UNSENT]
+        while _unsent:
+            if not _send("applog_record", list(_unsent[0])):
+                return False
+            _unsent.pop(0)
+    return True
 
 
 @contextmanager
@@ -150,6 +184,8 @@ def record(kind: str, text, db=None, source: str | None = None) -> bool:
             return False
         text = clip(text)
         src = source or _source[0]
+        if _service[0] is not None and src == "agent":
+            return _sent(kind, text)
         if db is not None:
             db.add_app_event(src, kind, text)
         else:
@@ -316,6 +352,9 @@ def process_started(db, version: str, source: str | None = None, extra: str = ""
     power loss, or stopped for the update) and "started". Never raises."""
     src = source or _source[0]
     who = "Lockdown" if src == "agent" else "The Lockdown service"
+    if _service[0] is not None and src == "agent":
+        _send("applog_started", [version, extra])
+        return
     try:
         last_version = db.get_setting(VERSION_KEY, "") or ""
         started, _, was_version = (db.get_setting(RUN_KEY + src, "") or "").partition("|")
@@ -337,6 +376,9 @@ def process_started(db, version: str, source: str | None = None, extra: str = ""
 def process_stopped(db, source: str | None = None, text: str = ""):
     """Call when the agent or the service ends normally."""
     src = source or _source[0]
+    if _service[0] is not None and src == "agent":
+        _send("applog_stopped", [text])
+        return
     try:
         record("stop", text or f"{'Lockdown' if src == 'agent' else 'The Lockdown service'} stopped", db, src)
         db.set_setting(RUN_KEY + src, "")

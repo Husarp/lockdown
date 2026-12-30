@@ -44,13 +44,13 @@ def describe_request(action, now) -> dict:
 
 
 def apply(ctx, action):
-    from webapi import antibypass_page, blocking, categories, draft, modes, protection, reminders, settings
+    from webapi import antibypass_page, blocking, categories, draft_service, modes, protection, reminders, settings
     from webapi.core import ApiError
 
     if action["until"] and ctx.now() >= datetime.fromisoformat(action["until"]):
         raise ApprovalExpired(action.get("cutoff_reason", "The original daily limit reset before the approval arrived."))
     handlers = {"add_time": blocking._approve_add_time, "challenge": antibypass_page._approve_challenge,
-                "draft": draft._approve_draft, "emergency": settings._approve_emergency,
+                "draft": draft_service._approve_draft, "emergency": settings._approve_emergency,
                 "pause": antibypass_page._approve_pause, "mode_stop": modes._approve_mode_stop,
                 "reminder": reminders._approve_reminder, "mode_edit": modes._approve_mode_edit,
                 "switch_off": antibypass_page._approve_switch_off, "minimize_interval": settings._approve_minimize_interval,
@@ -64,11 +64,11 @@ def apply(ctx, action):
 
 
 def renew(ctx, action) -> dict:
-    from webapi import antibypass_page, blocking, categories, draft, modes, protection, reminders, settings
+    from webapi import antibypass_page, blocking, categories, draft_service, modes, protection, reminders, settings
     from webapi.core import ApiError
 
     handlers = {"add_time": blocking._renew_add_time, "challenge": antibypass_page._check_challenge_request,
-                "draft": draft._check_draft_request, "emergency": settings._check_emergency_request,
+                "draft": draft_service._check_draft_request, "emergency": settings._check_emergency_request,
                 "pause": antibypass_page._renew_pause, "mode_stop": modes._check_mode_stop,
                 "reminder": reminders._check_reminder_request, "mode_edit": modes._check_mode_edit,
                 "switch_off": antibypass_page._check_switch_off_request,

@@ -76,7 +76,8 @@ def flow(win, tmp_path, monkeypatch):
     Database(path).close()
     hub = SimpleNamespace(open_db=lambda: Database(path), status_worker=None)
     f = update_flow.attach(hub, SimpleNamespace(check_soon=lambda: None), win.publisher.publish)
-    f._latest = lambda: {"version": "9.9.9", "url": "u", "newer": True, "asset": ASSET, "size": 40 * 1048576}
+    f._latest = lambda: {"version": "9.9.9", "url": f"https://github.com/{REPO}/releases/tag/v9.9.9", "newer": True, "asset": ASSET,
+                         "size": 40 * 1048576}      # (the service stores only https release pages)
     return f
 
 

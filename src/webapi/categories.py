@@ -1,5 +1,6 @@
 """Api for the shared pieces of Screen Time, Blocking, Modes and Settings: the categories (Productive / Neutral / Games /
-Distracting / Not assigned and your own), the right-click menu of an app or a site, and "Show in Explorer".
+Video / Social / Distracting / Not assigned and your own), the right-click menu of an app or a site, and "Show in Explorer".
+Video and Social are kinds of Distracting: what blocks Distracting blocks them too (modes.DISTRACTING_KINDS).
 
 Categories feed the modes that block a whole category, so changing which category an app or site is in - or adding or
 deleting one - is a loosening change: while Anti-Bypass is locked it goes through the challenge, in either direction
@@ -28,11 +29,28 @@ from .core import ApiError
 from . import shared
 
 KEY = "stats.categories"      # JSON {"custom": [{"key", "name", "color"}], "colors": {key: "#rrggbb"}}
-# key, name, (light colour, dark colour) - as gui/theme.py SUCCESS / MUTED / DANGER
-BUILTIN = [("productive", "Productive", ("#1E7A46", "#27AE60")), ("neutral", "Neutral", ("#5E6874", "#8D9AA8")),
-           ("games", "Games", ("#8E6CEF", "#8E6CEF")), ("distracting", "Distracting", ("#C0392B", "#E05A44")),
-           ("unassigned", "Not assigned", ("#697580", "#A6AFB8"))]
+# key, name, (light color, dark color). The 6 hues are distinct for color-blind users, and Not assigned is gray. Same
+# values as the --cat-* tokens of ui/css/tokens.css (the charts use the tokens until the owner picks a color).
+BUILTIN = [("productive", "Productive", ("#0D8124", "#47B777")), ("neutral", "Neutral", ("#2D86C8", "#2D86C8")),
+           ("games", "Games", ("#DFAE39", "#C69612")), ("video", "Video", ("#6D28D9", "#7453FE")),
+           ("social", "Social", ("#E248EE", "#E833AD")), ("distracting", "Distracting", ("#DA4149", "#C6484C")),
+           ("unassigned", "Not assigned", ("#8A9199", "#8E959C"))]
 BUILTIN_KEYS = tuple(k for k, _n, _c in BUILTIN)
+# a built-in category's color on the charts: its theme token, until the owner picks a color (css_color)
+CSS = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "games": "var(--cat-games)",
+       "video": "var(--cat-video)", "social": "var(--cat-social)", "distracting": "var(--cat-dist)",
+       "unassigned": "var(--cat-unassigned)"}
+# 1 line per built-in category for the legends, the category menus and the category rows (none for own categories)
+ABOUT = {"productive": "Work, study and anything you want more time for.",
+         "neutral": "Things you need that are neither good nor bad, such as system tools.",
+         "games": "Games. Your Steam games are placed here.",
+         "video": "Streaming and video sites. A block on Distracting applies to these too.",
+         "social": "Social media. A block on Distracting applies to these too.",
+         "distracting": "Time wasters. A block on Distracting applies to Video and Social too.",
+         "unassigned": "No category yet. Blocked sites and apps here count as Distracting."}
+# the legend entry of the day strip's empty track: time with no app or site in use recorded
+IDLE = {"key": "idle", "name": "No activity", "color": "var(--cat-idle)",
+        "about": "No app or site was in use, or the time is still ahead."}
 NEW_COLORS = ["#8E6CEF", "#2F9FD8", "#D4A017", "#E0559B", "#20B2AA", "#9C6B3F"]
 MAX_NAME = 30
 MAX_TARGET = 260
@@ -52,18 +70,37 @@ def _config(db) -> dict:
 
 @core.internal
 def load(db) -> list[dict]:
-    """[{key, name, color, color_light, builtin}] - built-in ones first. `color` is for the dark themes, `color_light`
-    for the light one (the same for a colour you chose). An own category with a built-in one's key is left out."""
+    """[{key, name, color, color_light, builtin, about, within?}], built-in ones first. `color` is for the dark
+    themes, `color_light` for the light one (the same for a color you chose). `about`: the meaning of the category
+    (ABOUT, "" for your own). `within`: the category that also covers this one (Video and Social: Distracting). An own
+    category with the key of a built-in one is left out, and the built-in one gets its color."""
     cfg = _config(db)
     colors = cfg.get("colors", {})
-    out = [{"key": k, "name": n, "color": colors.get(k, c[1]), "color_light": colors.get(k, c[0]), "builtin": True}
-           for k, n, c in BUILTIN]
+    own = {c["key"]: c["color"] for c in cfg.get("custom", [])}
+    out = []
+    for k, n, c in BUILTIN:
+        cat = {"key": k, "name": n, "color": colors.get(k, own.get(k, c[1])),
+               "color_light": colors.get(k, own.get(k, c[0])), "builtin": True, "about": ABOUT[k]}
+        if k in modes.DISTRACTING_KINDS:
+            cat["within"] = "distracting"
+        out.append(cat)
     taken = set(BUILTIN_KEYS)
     for c in cfg.get("custom", []):
         if c["key"] not in taken:
             color = colors.get(c["key"], c["color"])
-            out.append({"key": c["key"], "name": c["name"], "color": color, "color_light": color, "builtin": False})
+            out.append({"key": c["key"], "name": c["name"], "color": color, "color_light": color, "builtin": False,
+                        "about": ""})
     return out
+
+
+@core.internal
+def css_color(cat: dict) -> str:
+    """A built-in category uses the theme's color (the --cat-* token) until the owner picks a color. Own colors are
+    used as chosen."""
+    defaults = {k: c for k, _n, c in BUILTIN}
+    if cat["key"] in CSS and cat["color"] in defaults[cat["key"]] and cat["color_light"] in defaults[cat["key"]]:
+        return CSS[cat["key"]]
+    return cat["color"]
 
 
 def _add(db, name: str, color: str, *, pending=False) -> str:
@@ -104,7 +141,7 @@ def _remove(db, key: str, *, pending=False):
 
 def _color(value) -> str:
     if not isinstance(value, str) or not _HEX.fullmatch(value):
-        raise ApiError("Pick a colour as #rrggbb.")
+        raise ApiError("Pick a color as #rrggbb.")
     return value.lower()
 
 
@@ -191,18 +228,7 @@ def _free_assignment(db, kind, name, key) -> bool:
         return False
     before = {**before, (kind, name): "unassigned"}
     after = {**before, (kind, name): key}
-    protected = {i["target"] for i in items if i["item_type"] == "category"}
-    for mode in modes.load(db):
-        protected.update(mode.get("categories", []))
-        for extra in mode.get("extra", []):
-            if extra["kind"] == "category":
-                protected.update(extra["targets"])
-    for cat in protected:
-        old = {(i["item_type"], i["target"]) for i in modes.category_members({cat}, items, before)}
-        new = {(i["item_type"], i["target"]) for i in modes.category_members({cat}, items, after)}
-        if not old <= new:
-            return False
-    return True
+    return modes.keeps_protection(items, modes.load(db), before, after)
 
 
 def _category_request_state(db):

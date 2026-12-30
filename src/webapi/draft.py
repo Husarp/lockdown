@@ -1,10 +1,11 @@
 """The draft (unsaved changes) over the bridge: BLUEPRINT 3.0 "Draft" and the "Blocklist / Draft" rows of section 4.
 
-ONE `gui.draft.Draft` lives for the whole agent (made on first use, kept on the Context). It is the same class the old
-window uses - it has no Tk - so every check on what a change loosens is the existing one: `Draft.save()` asks
-`antibypass.draft_changes(saved, draft)` and, when something loosens, calls its `guard`. Here the guard is the agent's
-GuardService (`ctx.guard.request`): the SERVER-BUILT save waits under a ticket for the challenge, the page only gets the
-ticket. Nothing in this file (or in the page) decides what loosens, and no argument says "confirmed".
+The agent has 1 `gui.draft.Draft` (made on first use, stored on the Context): a WebDraft with all writes made by the
+service. A save sends the changes of the draft (`change_of`) to the service (`draft_apply` in
+webapi/draft_service.py). The service applies them on the current config.db and checks for loosening changes with
+`antibypass.draft_changes`. A loosening save waits in the service's GuardService for the challenge, and the page gets
+only the ticket. The result (`service_outcome`) reads the draft again, or discards the edit after a failed challenge
+(below). The service alone decides about loosening changes.
 
 - Autosave on: every edit saves at once through that guard; a challenge that is cancelled (or never passed) throws
   the edit away (`Draft.discard`), as today. Autosave off: edits stay pending until Save (also through the guard).
@@ -18,17 +19,16 @@ calling thread's own connection (see core.Context).
 """
 import itertools
 import json
+import secrets
 import threading
 import time
 
 import alerts
-import applog_changes
-import supervisor_actions
-from reminders import MIN_INTERVAL_SEC
-from gui.draft import Draft, _group_key, _item_key
+from gui.draft import Draft
 
-from . import core
+from . import core, service_methods
 from .core import ApiError, ok
+from .draft_service import MAX_SETTING, revision, revision_digest, setting_ok
 
 lock = threading.RLock()          # every use of the draft (the Api runs on many threads; GuardService actions too)
 _create = threading.Lock()
@@ -39,7 +39,6 @@ REFRESH_SEC = 30                  # a clean draft is read again from the databas
 #                                   removes expired temporary blocks) - or at once when the blocked items changed
 MAX_LINES = 20                    # what draft_get_state lists
 SUMMARY_NAMES = 3                 # names in the save bar's "what changed" text, then "and N more"
-MAX_SETTING = 2000                # characters of a notification text setting
 
 
 class _ThreadDb:
@@ -54,11 +53,15 @@ class _ThreadDb:
 
 
 class WebDraft(Draft):
-    """gui.draft.Draft that remembers when it was read, so a clean draft is read again only when it can have changed."""
+    """gui.draft.Draft with all writes made by the service (a save, Block now, Auto-save) and the time of the last
+    read. A clean draft is read again only after a possible change."""
 
-    def __init__(self, db):
+    def __init__(self, db, ctx):
+        self.ctx = ctx
         self.loaded_at = 0.0
         self.loaded_version = None
+        self.sent = None              # the save the service hasn't finished: (its seq, the draft's _revision then)
+        self.waiting = None           # that save's ticket while the service holds it for the challenge
         super().__init__(db)
 
     def reload(self):
@@ -73,6 +76,78 @@ class WebDraft(Draft):
         if self.stale() and not self.dirty:
             self.reload()
 
+    def save(self):
+        """draft_apply: the service saves the changes without a wait (the outcome reads this draft again) or after the
+        challenge passes (run_edit then returns the ticket)."""
+        seq = secrets.token_urlsafe(9)
+        self.sent, self.waiting = (seq, _revision(self)), None
+        data = _answer(service_methods.service_call(self.ctx, "draft_apply", [change_of(self, seq)]))
+        if isinstance(data, dict) and data.get("needs_challenge"):
+            self.waiting = data.get("ticket")
+            _local.reply = ok(data)
+
+    def outcome(self, seq, saved):
+        """The service finished the save `seq`. After a write, the draft is read again, or saved again for edits made
+        after the send (judged like any edit, R28). Without a write (a canceled or failed challenge), the edit is
+        discarded with Auto-save on and pending with Auto-save off. The outcome of an older save (a replaced ticket)
+        changes nothing."""
+        if self.sent is None or seq != self.sent[0]:
+            return
+        revision, self.sent, self.waiting = self.sent[1], None, None
+        if not saved:
+            if self.autosave:
+                self.discard()
+            else:
+                self._notify("changed")
+        elif _revision(self) != revision:
+            self.save()
+        else:
+            self.reload()
+            self._notify("saved")
+
+    def approved(self, written):
+        """A supervisor's approval wrote a draft (revision_digest `written`). This draft is read again when it has no
+        other unsaved edits. Other edits are still pending."""
+        if not self.dirty or revision_digest(self.items, self.groups, self.settings) == written:
+            self.sent = self.waiting = None
+            self.reload()
+            self._notify("saved")
+
+    def discard(self):
+        """Throw the unsaved edits away, and the challenge the service still holds for them: passing it can't save
+        them any more."""
+        ticket, self.sent, self.waiting = self.waiting, None, None
+        if ticket:
+            from .guard import challenge_cancel
+            service_methods.route(self.ctx, "challenge_cancel", challenge_cancel, (ticket,))
+        super().discard()
+
+    def _write_autosave(self, on: bool):
+        _answer(service_methods.service_call(self.ctx, "draft_autosave", [on]))
+
+    def _write_block_now(self, owner_id: int, until: str, group: bool) -> str:
+        return _answer(service_methods.service_call(self.ctx, "draft_block_now", [owner_id, until, group]))
+
+
+@core.internal
+def change_of(d: Draft, seq: str) -> dict:
+    """The changes of the draft for draft_apply (draft_service.read_change): new and changed items and groups as a
+    whole, the ids of the removed ones, and the changed settings."""
+    change = {"seq": seq,
+              "items": {i: item for i, item in d.items.items() if d.is_unsaved(i)},
+              "removed_items": sorted(set(d.saved_items) - set(d.items)),
+              "groups": {g: group for g, group in d.groups.items() if d.is_group_unsaved(g)},
+              "removed_groups": sorted(set(d.saved_groups) - set(d.groups)),
+              "settings": {k: v for k, v in d.settings.items() if v != d.saved_settings.get(k)}}
+    return json.loads(json.dumps(change))
+
+
+def _answer(reply):
+    """The data of the service's reply, or its error as an ApiError (the edit stays in the draft)."""
+    if not reply.get("ok"):
+        raise ApiError(reply.get("error") or "Not allowed.")
+    return reply.get("data")
+
 
 # ---------------------------------------------------------------- the one Draft
 
@@ -84,98 +159,44 @@ def draft_of(ctx) -> WebDraft:
         with _create:
             d = getattr(ctx, "draft", None)
             if d is None:
-                d = WebDraft(_ThreadDb(ctx))
-                d.guard = _guard_for(ctx)
+                d = WebDraft(_ThreadDb(ctx), ctx)
                 d.listeners.append(lambda kind: _changed(ctx, d, kind))
                 ctx.draft = d
                 ctx.draft_state = lambda: _shell_state(d)
     return d
 
 
-def _guard_for(ctx):
-    """Draft.guard(changes, proceed, cancel): ask the GuardService; keep its reply for run_edit."""
-    def locked(fn):
-        def run():
-            with lock:
-                return fn()
-        return run
-
-    def guard(changes, proceed, cancel):
-        d = ctx.draft
-        asked = _revision(d)
-
-        def save():
-            with lock:
-                if _revision(d) != asked:
-                    # edited after the ticket was issued (Auto-save off): those edits weren't in the challenge, so the
-                    # draft is judged again - it saves because the pass just opened the unlock (R28)
-                    return d.save()
-                return proceed()
-        _local.reply = ctx.guard.request(changes, save, locked(cancel), online=_online_draft(d))
-    return guard
+@core.internal
+def service_outcome(ctx, payload):
+    """draft_service.OUTCOME {seq, saved} from the service (service_methods._deliver) for the draft's save `seq`. The
+    outcome is part of the answer to another call (submit or cancel of a challenge), and the page gets that answer
+    even when this step fails."""
+    d = getattr(ctx, "draft", None)
+    if d is not None and isinstance(payload, dict):
+        with lock:
+            try:
+                d.outcome(payload.get("seq"), bool(payload.get("saved")))
+            except Exception:
+                import traceback
+                core.log_error(f"Following the service's save of the draft failed: {traceback.format_exc()}")
 
 
-def _draft_state_for_approval(d, saved=False):
-    prefix = "saved_" if saved else ""
-    state = {key: getattr(d, prefix + key) for key in ("items", "groups", "settings")}
-    return json.loads(json.dumps(state, sort_keys=True))
-
-
-def _online_draft(d):
-    if d.settings != d.saved_settings:
-        return None   # The notification settings are not described by draft_lines.
-    lines = applog_changes.draft_lines(d.saved_items, d.items, d.saved_groups, d.groups,
-                                      d.is_unsaved, d.is_group_unsaved)
-    if not lines:
-        return None
-    items = {**d.saved_items, **d.items}
-    changed = [item for iid, item in items.items() if iid not in d.items or d.is_unsaved(iid)]
-    sites = [item for item in changed if item["item_type"] == "site"]
-    lines.extend(f'{item["display_name"]} addresses: {item["target"]}' for item in sites)
-    host = sites[0]["target"].split()[0] if len(changed) == len(sites) == 1 else None
-    app = changed[0]["target"] if len(changed) == 1 and changed[0]["item_type"] == "app" else None
-    return supervisor_actions.operation("draft", lines, host=host, app=app, requested=_draft_state_for_approval(d),
-                                        expected=supervisor_actions.fingerprint(_draft_state_for_approval(d, saved=True)))
-
-
-def _checked_draft(ctx, action):
-    fresh = Draft(ctx.db)
-    if supervisor_actions.fingerprint(_draft_state_for_approval(fresh, saved=True)) != action["expected"]:
-        raise ApiError("Your saved rules changed. Start the edit again.")
-    current = getattr(ctx, "draft", None)
-    if current and current.dirty and _draft_state_for_approval(current) != action["requested"]:
-        raise ApiError("There are other unsaved edits. Save or discard them before trying again.")
-    return fresh
-
-
-def _check_draft_request(ctx, action):
-    with lock:
-        _checked_draft(ctx, action)
-    return action
-
-
-def _approve_draft(ctx, action):
-    with lock:
-        draft = _checked_draft(ctx, action)
-        change = action["requested"]
-        draft.items = {int(i): item for i, item in change["items"].items()}
-        draft.groups = {
-            int(g): {**group, **{key: {int(i): data for i, data in (group.get(key) or {}).items()}
-                                for key in ("members", "member_blocks")}}
-            for g, group in change["groups"].items()
-        }
-        draft.settings = change["settings"]
-        draft.save()
-        current = draft_of(ctx)
-        current.reload()
-        _changed(ctx, current, "saved")
-        return {"saved": True}
+@core.internal
+def service_approved(ctx, payload):
+    """draft_service.APPROVED {revision} from the service (service_methods._deliver): an online approval wrote a draft."""
+    d = getattr(ctx, "draft", None)
+    if d is not None and isinstance(payload, dict):
+        with lock:
+            try:
+                d.approved(payload.get("revision"))
+            except Exception:
+                import traceback
+                core.log_error(f"Following an approved draft failed: {traceback.format_exc()}")
 
 
 def _revision(d) -> tuple:
-    """Everything the draft holds, to tell whether it changed after a challenge ticket was issued."""
-    return (tuple(sorted((i, _item_key(it)) for i, it in d.items.items())),
-            tuple(sorted((g, _group_key(gr)) for g, gr in d.groups.items())), tuple(sorted(d.settings.items())))
+    """Everything the draft holds, to tell whether it changed after a save was sent."""
+    return revision(d.items, d.groups, d.settings)
 
 
 def _asks(reply) -> bool:
@@ -293,31 +314,6 @@ def run_edit(ctx, mutate, blocks: bool = True):
     return ok({**state, "result": result} if result is not None else state)
 
 
-# Number settings: whole digits only, within these limits (minutes: the old page offered 1-60 and 1-60; repeat seconds:
-# 0 = off, else MIN_INTERVAL_SEC to a day). Other keys: "1"/"0", a known format, the steps of the warning for the app in
-# front ("5, 1"), or free text (the messages).
-_NUMBER_RANGES = {"notify.cooldown_min": (1, 1440), "notify.warn.minutes": (1, 1440), "notify.warn.repeat_sec": (MIN_INTERVAL_SEC, 86400)}
-
-
-def _setting_ok(key: str, value: str) -> bool:
-    if key == "notify.front.steps":     # "5, 1": 1-3 steps of 1-30 minutes, in the one form that is saved
-        try:
-            return value == alerts.front_steps_text(alerts.parse_front_steps(value))
-        except ValueError:
-            return False
-    if key in _NUMBER_RANGES:
-        if not (value.isascii() and value.isdigit()):
-            return False
-        low, high = _NUMBER_RANGES[key]
-        number = int(value)
-        return low <= number <= high or (key == "notify.warn.repeat_sec" and number == 0)
-    if key == "notify.format":
-        return value in alerts.FORMATS
-    if key.startswith("notify.msg."):
-        return True
-    return alerts.DEFAULTS[key] in ("1", "0") and value in ("1", "0")
-
-
 # ---------------------------------------------------------------- Api
 
 @core.read
@@ -358,6 +354,6 @@ def draft_set_setting(ctx, key, value):
     page. Nothing else can be set from here. The page debounces typing (js/draft.js)."""
     if not isinstance(key, str) or not key.startswith("notify.") or key not in alerts.DEFAULTS:
         raise ApiError("That setting can't be changed from here.")
-    if not isinstance(value, str) or len(value) > MAX_SETTING or not _setting_ok(key, value):
+    if not isinstance(value, str) or len(value) > MAX_SETTING or not setting_ok(key, value):
         raise ApiError("That value isn't valid.")
     return run_edit(ctx, lambda d: d.set_setting(key, value), blocks=False)

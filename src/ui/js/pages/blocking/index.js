@@ -14,7 +14,7 @@
 //         tab.page        the router's page handle (page.every / page.go ...)
 //         tab.every(fn)   a 1 s tick that runs only while THIS tab is shown (and the window is visible)
 //         tab.reload()    load() again now      tab.stale()   mark it old (it reloads when shown next)
-//         tab.confirm(text, immediate)  the green "✓ text" under the title (5 s)
+//         tab.confirm(text, immediate)  the green check notice under the title (5 s)
 //         tab.editItem(id) / tab.editGroup(id) / tab.addPrefilled(target)   open the Add / Groups tab for something
 //         tab.go(tabId, opts)           open another tab
 //     export async function load() {}        // one Api call -> fill the tab (also for reloads)

@@ -8,7 +8,10 @@ import { injectSprite } from "./icons.js";
 import { router } from "./router.js";
 import { el, esc, ic, installControls, setText, toast, fmt } from "./ui.js";
 import { createRequestBar } from "./request_bar.js";
+import { wireModeMenu } from "./mode_menu.js";
+import { wirePauseButton } from "./pause_button.js";
 import { initUpdate } from "./update.js";   // R17: the update banner + dialog
+import { initShortcuts } from "./shortcuts.js";
 import "./challenge.js";   // R06: the challenge dialog (opens on a challenge_open push / needs-challenge event)
 
 const $ = (id) => document.getElementById(id);
@@ -52,7 +55,8 @@ const bannerEls = new Map();
 
 export const banners = {
   /**
-   * show(id, {tone: "k-block" | "k-brand" | ..., icon, title, text, actions: [{label, primary, onClick}], order, onClose}).
+   * show(id, {tone: "k-block" | "k-brand" | ..., icon, title, text, actions: [{label, primary, icon, onClick}], order, onClose}).
+   * An action's `icon` is a sprite icon shown after its label.
    * Calling it again with the same id updates that banner in place.
    */
   show(id, spec) {
@@ -62,7 +66,7 @@ export const banners = {
       bannerEls.set(id, b);
       $("banners").append(b.root);
     }
-    const sig = JSON.stringify([spec.tone, spec.icon, spec.title, spec.text, (spec.actions || []).map((a) => [a.label, !!a.primary]), !!spec.onClose]);
+    const sig = JSON.stringify([spec.tone, spec.icon, spec.title, spec.text, (spec.actions || []).map((a) => [a.label, !!a.primary, a.icon || ""]), !!spec.onClose]);
     b.root.style.order = String(spec.order ?? 5);
     if (b.key !== sig) {                                   // rebuilt only when what it says changed
       b.key = sig;
@@ -71,8 +75,9 @@ export const banners = {
       b.root.querySelector("b").textContent = spec.title || "";
       b.root.querySelector(".muted").textContent = spec.text || "";
       for (const a of spec.actions || []) {
-        const btn = el(`<button class="btn btn-sm ${a.primary ? "btn-primary" : "btn-text"}" type="button"></button>`);
+        const btn = el(`<button class="btn btn-sm${a.primary ? " btn-primary" : ""}" type="button"></button>`);
         btn.textContent = a.label;
+        if (a.icon) btn.insertAdjacentHTML("beforeend", ic(a.icon));
         btn.addEventListener("click", () => a.onClick(btn));
         b.root.append(btn);
       }
@@ -93,7 +98,7 @@ export const banners = {
 // ---------------------------------------------------------------- the status, rendered in place
 let status = {};
 
-async function action(name, ...args) {
+export async function action(name, ...args) {
   try {
     const data = await ld.call(name, ...args);
     if (data && typeof data === "object" && "clock_now" in data) { syncClockFrom(data); Object.assign(ld.status, data); setStatus(ld.status); }   // (a status answer)
@@ -128,7 +133,8 @@ function renderTop(st) {
   const paused = !!st.pause && !off;
   $("tb-div2").hidden = off;
   $("tb-active").hidden = off || paused;
-  $("tb-pause").hidden = off || paused;
+  $("tb-pause-box").hidden = off || paused;
+  if (st.pause_text) { $("tb-pause-now").title = st.pause_text; $("tb-pause-now").setAttribute("aria-label", st.pause_text); }
   $("tb-paused").hidden = !paused;
   $("tb-resume").hidden = !paused;
   renderPauseLeft();
@@ -144,7 +150,8 @@ function renderPauseLeft() {
 function renderFoot(st) {
   const run = !!st.running;
   const dot = $("svc-dot");
-  dot.style.setProperty("--k", run ? "var(--ok)" : "var(--k-block)");
+  dot.classList.toggle("k-block", !run);
+  dot.classList.toggle("k-ok", run);
   dot.classList.toggle("pulse", run);
   setText($("svc-text"), run ? "Service running" : "Service not running");
   $("side-foot").title = run ? "The Lockdown service is enforcing your blocks." : "The Lockdown service is not running: nothing is enforced.";
@@ -171,7 +178,7 @@ async function startService() {
   const reply = await action("service_start");
   if (!reply) return;
   if (reply.starting === false) { toast(reply.message || "The service is already running."); refreshStatus(); return; }   // (Python's own words: already running / just asked)
-  toast("Starting the service – Windows may ask for permission.");
+  toast("Starting the service. Windows may ask for permission.");
   setTimeout(refreshStatus, 3000);            // (once, after a click - not a poll)
 }
 
@@ -291,7 +298,10 @@ async function boot() {
   injectSprite();
   $("tb-prot-on").addEventListener("click", () => action("antibypass_switch_on"));
   $("tb-resume").addEventListener("click", () => action("pause_resume"));
+  wirePauseButton($("tb-pause-now"), $("tb-resume"), refreshStatus);
   $("tb-pause").addEventListener("click", () => router.go("antibypass", { focus: "pause" }));
+  wireModeMenu($("tb-mode"), { go: (id, opts) => router.go(id, opts), refresh: refreshStatus });
+  initShortcuts();                                // Ctrl+K search, Ctrl+N, Ctrl+F, Ctrl+1 to 9, ? and the Search button
   document.addEventListener("visibilitychange", syncHidden);
   ld.on("visible", syncHidden);
   ld.on("supervisor_requests_changed", refreshRequests);

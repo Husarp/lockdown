@@ -40,7 +40,8 @@ gui = Analysis([os.path.join(SRC, "main.py")], pathex=[SRC],
                hiddenimports=["comtypes.stream", "segno"] + TOASTS + WEB_UI,
                excludes=["pytest", "customtkinter"])
 svc = Analysis([os.path.join(SRC, "service_win.py")], pathex=[SRC],
-               hiddenimports=["win32timezone"], excludes=["pytest", "customtkinter", "PIL", "pystray", "uiautomation"])
+               hiddenimports=["win32timezone", "segno"] + collect_submodules("webapi"),  # for the write pipe
+               excludes=["pytest", "customtkinter", "pystray", "uiautomation"])  # (a captcha step uses PIL)
 
 gui_exe = EXE(PYZ(gui.pure), gui.scripts, [], exclude_binaries=True, name="Lockdown", icon=ICON, console=False,
               version=GUI_RES, upx=False)

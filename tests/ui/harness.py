@@ -80,6 +80,8 @@ def _handler_class():
 
 
 class _QuietServer(ThreadingHTTPServer):
+    request_queue_size = 64      # (for the dozens of files of a page load)
+
     def handle_error(self, request, client_address):      # (Chrome drops connections when a page goes away: not news)
         pass
 

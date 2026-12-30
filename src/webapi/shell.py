@@ -15,7 +15,7 @@ import pause
 import ui_theme
 from resident import snapshot
 
-from . import core
+from . import core, service_methods
 from .core import ApiError
 
 HEARTBEAT_KEY = "service_heartbeat"     # service.HEARTBEAT_KEY (not imported: service.py pulls in the whole enforcer)
@@ -54,7 +54,14 @@ def _status(ctx) -> dict:
     A snapshot is built for this call (about a millisecond), so a button that just changed something answers truthfully."""
     db, now = ctx.db, ctx.now()
     snap = snapshot.build(db, now)
-    return {**snap.public(), "clock_now": _iso(now), "draft": _draft(ctx, db), "tray_text": snap.tray.text}
+    return {**snap.public(), "clock_now": _iso(now), "draft": _draft(ctx, db), "tray_text": snap.tray.text,
+            "pause_text": _pause_text(db)}
+
+
+def _pause_text(db) -> str:
+    """The tooltip of the top bar's pause icon, with the saved length (pause.next_length)."""
+    length = pause.next_length(db)
+    return f"Pause blocks {pause.how_long(length['minutes'])}" + (" and silence notifications" if length["silent"] else "")
 
 
 # ---------------------------------------------------------------- reading
@@ -63,7 +70,7 @@ def _status(ctx) -> dict:
 def get_status(ctx):
     """The status snapshot's page part - running, off, pause, mode, blocks, antibypass, emergency, update,
     clock_offset (resident/snapshot.py PUBLIC_KEYS, the same words the `status` pushes use) - plus clock_now, draft
-    {dirty, autosave, change_summary} and tray_text."""
+    {dirty, autosave, change_summary}, tray_text and pause_text."""
     return _status(ctx)
 
 
@@ -94,7 +101,7 @@ def set_appearance(ctx, theme):
 @core.ui
 def set_accent(ctx, color):
     if not isinstance(color, str) or not HEX_RE.fullmatch(color):
-        raise ApiError("That isn't a colour (use #RRGGBB).")
+        raise ApiError("That isn't a color (use #RRGGBB).")
     ctx.db.set_setting(ui_theme.ACCENT_KEY, color.upper())
 
 
@@ -214,17 +221,24 @@ def _poke(ctx):
         worker.poke()
 
 
+def _done(reply):
+    """A service operation's answer: its error as an ApiError."""
+    if not reply.get("ok"):
+        raise ApiError(reply.get("error") or "Not allowed.")
+
+
 @core.tighten
 def antibypass_switch_on(ctx):
-    """Turn Lockdown back on after it was switched off. Never needs the challenge (it only adds protection)."""
-    antibypass.switch_on(ctx.db)
+    """Turn Lockdown back on after it was switched off. Never needs the challenge (it only adds protection). The
+    service writes it (lockdown_on)."""
+    _done(service_methods.service_call(ctx, "lockdown_on", []))
     _poke(ctx)
     return _status(ctx)
 
 
 @core.tighten
 def pause_resume(ctx):
-    """End "Pause my blocks" early: blocking is back on at once. Always free."""
-    pause.resume(ctx.db)
+    """End "Pause my blocks" early: blocking is back on at once. Always free. The service writes it (pause_end)."""
+    _done(service_methods.service_call(ctx, "pause_end", []))
     _poke(ctx)
     return _status(ctx)

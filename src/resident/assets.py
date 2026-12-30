@@ -40,12 +40,17 @@ class Response:
 LOGGED_REQUESTS = 40    # with `log`: the first this many requests are noted (did the window reach us, what failed)
 
 
+class _Server(ThreadingHTTPServer):
+    request_queue_size = 64      # (for the dozens of files of a page load)
+    daemon_threads = True
+
+
 class AssetServer:
     def __init__(self, root: Path | None = None, log=None):
         """`log(text)`: notes the first LOGGED_REQUESTS requests (path and status) - the start-up diagnostics."""
         self.root = (root or ui_dir()).resolve()
         self.routes: dict[str, object] = {}   # "/icon/" -> fn(rest: str, query: dict) -> Response | None
-        self.httpd: ThreadingHTTPServer | None = None
+        self.httpd: _Server | None = None
         self.base_url = ""
         self.log = log
         self.served = 0                        # requests answered so far
@@ -69,8 +74,7 @@ class AssetServer:
         server = self
         class Handler(_Handler):
             owner = server
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.httpd.daemon_threads = True
+        self.httpd = _Server(("127.0.0.1", 0), Handler)
         self.base_url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         threading.Thread(target=self.httpd.serve_forever, name="lockdown-assets", daemon=True).start()
         return self.base_url

@@ -12,7 +12,7 @@ What is measured (BLUEPRINT section 2 budget; "target" = what we aim for, "limit
     hidden_timers / hidden_rpc   timer callbacks / Api calls in 5 s while the window is hidden: must be 0
     fcp_ms               first contentful paint of the shell
 
-NEW PAGES PLUG IN HERE - everything is picked up automatically, nothing to register for the ten sidebar pages (their
+NEW PAGES PLUG IN HERE: everything is picked up automatically, nothing to register for the sidebar pages (their
 ids come from the router; a page that isn't built yet is measured as its stub). For the parts INSIDE a page add ONE
 line to the lists below:
     VIEWS.append(("screentime/apps", "screentime", '[data-tab="apps"]', ".st-apps .row"))

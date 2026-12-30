@@ -18,6 +18,8 @@ import sys
 import threading
 import time
 
+import service_writes
+
 TRAY_ARGS = ("--tray", "--watchdog")
 RETRIED = "--retried"   # added to the arguments of the second try: a run that has it does not try again
 FAILED = 3              # main()'s exit code: the new window could not be used
@@ -127,7 +129,7 @@ def _tray_exit(win, keeper, ctx):
     def quit_now():
         import antibypass
         _log("Tray Exit: the icon and the window are closed, blocking keeps running")
-        ctx.db.set_setting(antibypass.EXITED_KEY, "1")    # (no icon until you open Lockdown or log in again)
+        _exited(ctx, True)                                  # (no icon until you open Lockdown or log in again)
         keeper.hide()
         try:
             win.main.hide()
@@ -135,6 +137,26 @@ def _tray_exit(win, keeper, ctx):
             _log(f"WARNING The window did not hide: {error!r}")
         windows.set_visible(win, False)
     challenge_cli.ask_in_main(win, ctx, [EXIT_TEXT], quit_now)
+
+
+def _exited(ctx, on: bool):
+    """The tray Exit flag (antibypass.EXITED_KEY), written by the service (agent_exited)."""
+    try:
+        service_writes.write(ctx.db, "agent_exited", on)
+    except service_writes.Refused as error:
+        _log(f"WARNING The tray Exit flag was not saved: {error}")
+
+
+def _decide_request(ctx, request_id, decision):
+    """Approve or Decline on a supervisor request's card (resident/request_alerts.py): the page's
+    supervisor_request_decide, made by the service (the tray app opens the approvals file read-only). Raises ApiError
+    with the service's answer on a refusal."""
+    from webapi import service_methods, supervisor_requests as requests_api
+    from webapi.core import ApiError
+    reply = service_methods.route(ctx, "supervisor_request_decide", requests_api.supervisor_request_decide,
+                                  [request_id, decision])
+    if not reply["ok"]:
+        raise ApiError(reply["error"])
 
 
 def open_again(win, keeper, ctx):
@@ -145,7 +167,7 @@ def open_again(win, keeper, ctx):
     if keeper is not None and keeper.show():
         _log("Lockdown opened again: the tray icon is back")
     if ctx.db.get_setting(antibypass.EXITED_KEY, "0") == "1":
-        ctx.db.set_setting(antibypass.EXITED_KEY, "0")
+        _exited(ctx, False)
     windows.show_main(win)
 
 
@@ -269,6 +291,11 @@ def _run(argv: list[str], events, state: dict) -> int:
     import webapi
     ctx = webapi.make_context()
     import applog                  # the App log: this start (and an update, or a last run that was cut off), crashes, errors
+    if sys.platform == "win32":     # the calls in webapi/service_methods.py run in the service, and the agent's writes
+        from blocker import write_pipe
+        ctx.writes = write_pipe.Client()
+        service_writes.use(ctx.writes)
+        applog.use_service(ctx.writes)
     from version import VERSION
     applog.set_source("agent")
     applog.install_crash_hooks()
@@ -374,13 +401,10 @@ def _run(argv: list[str], events, state: dict) -> int:
             ctx.approval_alerts.decision(message, status, note, lambda: open_request("outgoing", request_id), request_id)
         ctx.notices.record(message)
 
-    def decide_request(request_id, decision):
-        import supervisor_requests
-        supervisor_requests.for_context(ctx).decide(request_id, decision)
-
     ctx.approval_notice = approval_notice
     ctx.approval_alerts = RequestAlerts(toaster, ctx.corner, lambda request_id: open_request("incoming", request_id),
-                                        decide_request, answered=lambda: light_taskbar(False), sound=play_sound)
+                                        lambda request_id, decision: _decide_request(ctx, request_id, decision),
+                                        answered=lambda: light_taskbar(False), sound=play_sound)
     approval_worker = None
     # R08: the full-screen cover (bedtime screen, running strict break): its Publisher, ctx.overlay, ui.overlay_handler
     overlay_publisher = overlay.attach(win, hub, ctx, ui, _log)
@@ -418,7 +442,7 @@ def _run(argv: list[str], events, state: dict) -> int:
         if "--watchdog" in argv and ctx.db.get_setting(antibypass.EXITED_KEY, "0") == "1":
             diag.note("started by the watchdog after a tray Exit: no tray icon (open Lockdown to get it)")
         else:       # (a start at login or by hand is a normal start: the icon comes, the "no icon" flag goes)
-            ctx.db.set_setting(antibypass.EXITED_KEY, "0")
+            _exited(ctx, False)
             keeper.show()
         from resident import update_flow   # R17: setup owns shutdown after preparing the update
         ctx.update_flow = update_flow.attach(pool.hub, pool.updates, win.publisher.publish,

@@ -36,6 +36,7 @@ from notification_batch import AdvanceWarning, BlockAlert, BlockingMessage
 import alerts
 import digest
 import reminders
+import service_writes
 import stats
 import updates
 from blocker import protection
@@ -481,7 +482,7 @@ class Alerter:
 
     "Last notified" times survive a restart (setting notify.last_alert), written at most every LAST_ALERT_SAVE_SEC -
     the first alert writes at once."""
-    KEY = "notify.last_alert"
+    KEY = alerts.LAST_ALERT_KEY
 
     def __init__(self, hub: Hub):
         self.hub = hub
@@ -509,7 +510,11 @@ class Alerter:
         import json
         keep = wall - 7 * 86400   # entries older than a week are dropped so it can't grow for ever
         data = {("null" if k is None else str(k)): v for k, v in self.last_alert.items() if v >= keep}
-        self._db.set_setting(self.KEY, json.dumps(data))
+        try:
+            service_writes.write(self._db, "alerts_saved", data)
+        except service_writes.Refused as error:
+            log.warning("The last notified times were not saved (tried again later): %s", error)
+            return
         self._dirty, self._saved_at = False, wall
 
     def _save_if_due(self, wall: float, force: bool = False):
@@ -656,6 +661,7 @@ class WatcherWorker(Worker):
         self._seen = None
         self._settings: dict | None = None
         self._slow_at: float | None = None
+        self.digest_held = None                 # (year, week) shown while the service couldn't note it
 
     def tick(self):
         hub = self.hub
@@ -684,12 +690,17 @@ class WatcherWorker(Worker):
                     hub.notify(message, force=message.in_use)
             else:
                 hub.notify(BlockAlert(message), force=message in self.watcher.urgent)
-        if slow and digest.due(self.db, snap.now):       # the weekly summary
+        week = snap.now.isocalendar()[:2]
+        if slow and digest.due(self.db, snap.now) and self.digest_held != week:      # the weekly summary
             db = self.db
             names = lambda kind, name: name_of(kind, name, snap.items)   # noqa: E731
             text = digest.summary(db, snap.now.date(), goal_seconds(db), names)
             hub.notify(text, action=("See the week", lambda: hub.open_page("Screen Time")))
-            digest.mark_shown(db, snap.now)
+            try:
+                service_writes.write(db, "digest_shown", now=snap.now)
+            except service_writes.Refused as error:
+                self.digest_held = week     # (shown: not again this week while the service can't note it)
+                log.warning("The weekly summary was not marked as shown: %s", error)
 
     def _announce_phase(self, snap):
         """Pomodoro: say when a break starts and when focus is back, and when the session is done. Starting or stopping
@@ -707,10 +718,10 @@ class WatcherWorker(Worker):
                 details = [alerts.BlockWatcher._started({"names": [b["item"]["display_name"]],
                            "reason": b["reason"], "until": b["until"], "rule": b["rule"]}, snap.now)
                            for b in snap.block_list]
-                self.hub.notify(BlockingMessage(f"Focus - round {ph['round']} of {ph['rounds']}, until {end:%H:%M}.\n"
+                self.hub.notify(BlockingMessage(f"Focus round {ph['round']} of {ph['rounds']} lasts until {end:%H:%M}.\n"
                                                + "\n".join(details)), force=True)
             else:
-                self.hub.notify(f"{ph['name'].capitalize()} until {end:%H:%M} - blocks are off.", force=True)
+                self.hub.notify(f"Blocks are off during the {ph['name']} until {end:%H:%M}.", force=True)
         elif last and not phase and self.last_end and snap.now >= datetime.fromisoformat(self.last_end):
             self.hub.notify("Focus session done.", force=True)
         self.last_phase = phase
@@ -791,7 +802,7 @@ class MinimizeWorker(Worker):
         if self.hub.win.minimize_foreground(allowed):     # you tried to open something - send it back and say why
             if now.timestamp() - self._break_notice_at > BREAK_NOTICE_SEC:
                 self._break_notice_at = now.timestamp()
-                self.hub.notify(BlockingMessage(f"Break in progress - {max(1, round((until - now).total_seconds() / 60))} min left."),
+                self.hub.notify(BlockingMessage(f"The break has {max(1, round((until - now).total_seconds() / 60))} min left."),
                                 force=True)
             blocked = getattr(self.reminder_ui, "break_blocked", None)
             if blocked is not None:     # (the new window: the cover comes back, unless it is up; any thread is fine)
@@ -931,10 +942,10 @@ class UpdateWorker(Worker):
         hours, self._hours = self._hours, updates.EVERY_HOURS
         now = clock.now(db)
         if updates.due(db, now, hours):
-            updates.trying(db, now)
+            service_writes.write(db, "update_tried", now=now)
             found = self.latest()          # the network
             if found:                      # a failed check is not written down, so it tries again later
-                updates.checked(db, clock.now(db), found)
+                service_writes.write(db, "update_checked", found, now=clock.now(db))
         self._tell(clock.now(db))
 
     def _tell(self, now: datetime):
@@ -948,13 +959,13 @@ class UpdateWorker(Worker):
             get = ("Install", lambda: hub.install_update(found))
         else:
             get = ("Open the page", lambda: webbrowser.open(found["url"]))
-        if hub.notify(f"{updates.label(found)} - you have {VERSION}.", sticky=True,
+        if hub.notify(f"{updates.label(found)}. You have {VERSION}.", sticky=True,
                       actions=[get, ("Remind me later", self.remind_later)]):
-            updates.said(db, found["version"])
+            service_writes.write(db, "update_said", found["version"])
 
     def remind_later(self):
         """"Remind me later" (any thread): popup and banner gone for updates.SNOOZE_HOURS, then both back."""
-        self.submit(lambda: updates.snooze(self.db, self.hub.clock.now(self.db)))
+        self.submit(lambda: service_writes.write(self.db, "update_snoozed", now=self.hub.clock.now(self.db)))
 
 
 # ---------------------------------------------------------------- Network Log live feed
@@ -1022,8 +1033,8 @@ class WordNotices:
                 return
             self._batch = []
             self._timer_handle = self._schedule(WORDS_BATCH_SEC, self._summary)
-        done = "closing the tab" if action == "close" else "going back"
-        self.hub.notify(BlockAlert(f'"{word.rstrip("*")}" is a blocked word - {done}.'))
+        done = "The tab is closed" if action == "close" else "The tab is sent back a page"
+        self.hub.notify(BlockAlert(f'"{word.rstrip("*")}" is a blocked word. {done}.'))
 
     def _summary(self):
         with self._lock:
@@ -1154,7 +1165,7 @@ class Workers:
                     from importer import distracting
                     db = self.hub.open_db()
                     try:
-                        distracting.seed(db)
+                        service_writes.write(db, "categories_seed")       # (importer.distracting.seed)
                         updates.remove_downloads()
                     finally:
                         db.close()

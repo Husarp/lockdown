@@ -182,7 +182,7 @@ def test_allow_only_hours_game_closed_outside_kept_inside(world):
     add_game(w, [allow("16:00", "20:00")])
     w.step()
     game = w.launch("hollowgame.exe", BOOT)
-    w.run(60)                                         # 17:00-18:00: allowed
+    w.run(60)                                         # 17:00 to 18:00: allowed
     assert w.alive(game) and w.killed == []
     w.jump(at(FRIDAY, "19:58"))
     w.run(1.9, every=2)                               # still allowed at 19:59:56

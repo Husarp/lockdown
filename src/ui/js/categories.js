@@ -1,12 +1,12 @@
 // Categories: the list (cached), the editor dialog, the "New category" prompt, and the two guarded changes the right-click
 // menu makes (put an app / site in a category, make a category and put it there). Python decides and checks everything
 // (webapi/categories.py): adding, deleting and moving something to a category go through the Anti-Bypass challenge while
-// it is locked (`guarded`), except a safe first sort from Not assigned when enabled; recolouring is free.
+// it is locked (`guarded`), except a safe first sort from Not assigned when enabled. Recoloring is free.
 //
-//   loadCategories()          [{key, name, color, color_light, builtin}] (asked once, kept until something changes)
-//   colorOf(cat)              the colour for the current theme
-//   openCategoryEditor({onClose})   rows swatch + name; built-ins recolour only; own ones Delete; + New category; Done
-//   promptNewCategory()       a name and a colour -> {name, color} or null
+//   loadCategories()          [{key, name, color, color_light, builtin, about, within?}] (cached until a change)
+//   colorOf(cat)              the color for the current theme
+//   openCategoryEditor({onClose})   rows with swatch, name and meaning (+ "part of Distracting"), Delete for your own, New category, Done
+//   promptNewCategory()       a name and a color -> {name, color} or null
 //   assignCategory(kind, name, key) / assignNewCategory(kind, name, {name, color})   -> the reply, or CANCELLED
 // A change anywhere fires the window event "ld:categories-changed" (pages showing categories reload on it).
 import { ld } from "./bridge.js";
@@ -89,8 +89,8 @@ export async function assignNewCategory(kind, name, { name: catName, color }) {
 
 function pickerHtml(current, label = "Custom") {
   const c = String(current || "").toLowerCase();
-  return NEW_COLORS.map((v) => `<button type="button" data-c="${v}" style="--c:${v}" aria-label="Colour ${v}" aria-pressed="${v.toLowerCase() === c}"></button>`).join("") +
-    `<label>${esc(label)} <input type="color" value="${isHex(current) ? esc(current) : NEW_COLORS[0]}" aria-label="Pick any colour"></label>`;
+  return NEW_COLORS.map((v) => `<button type="button" data-c="${v}" style="--c:${v}" aria-label="Color ${v}" aria-pressed="${v.toLowerCase() === c}"></button>`).join("") +
+    `<label>${esc(label)} <input type="color" value="${isHex(current) ? esc(current) : NEW_COLORS[0]}" aria-label="Pick any color"></label>`;
 }
 
 function markPressed(root, hex) {
@@ -109,7 +109,7 @@ export function promptNewCategory({ title = "New category", ok = "Add" } = {}) {
   let color = NEW_COLORS[0];
   const body = el(`<div class="cat-ed"><label class="grid" style="gap:var(--sp-1)"><span class="cap">Name</span>` +
     `<input class="input" maxlength="${MAX_NAME}" autocomplete="off" spellcheck="false" aria-label="Name of the new category"></label>` +
-    `<div><span class="cap">Colour</span><div class="cat-pick" style="padding-left:0;padding-top:var(--sp-2)">${pickerHtml(color)}</div></div>` +
+    `<div><span class="cap">Color</span><div class="cat-pick" style="padding-left:0;padding-top:var(--sp-2)">${pickerHtml(color)}</div></div>` +
     `<div class="cat-err" role="alert"></div></div>`);
   const input = body.querySelector("input.input"), err = body.querySelector(".cat-err"), pick = body.querySelector(".cat-pick");
   loadCategories().then((cats) => {
@@ -152,7 +152,7 @@ const EDITOR = "categories";
  */
 export function openCategoryEditor({ onClose } = {}) {
   ensureCss();
-  const body = el(`<div class="cat-ed"><p class="muted small" style="margin:0">Click a colour to change it. Deleting a category moves its apps and sites back to their default.</p>` +
+  const body = el(`<div class="cat-ed"><p class="muted small" style="margin:0">Choose a color to change. The apps and sites of a deleted category get the default category again.</p>` +
     `<div class="cat-list" role="list" aria-busy="true"></div>` +
     `<div class="cat-new" hidden><label class="grid" style="gap:var(--sp-1)"><span class="cap">New category</span>` +
     `<input class="input" maxlength="${MAX_NAME}" autocomplete="off" spellcheck="false" aria-label="Name of the new category"></label>` +
@@ -167,9 +167,10 @@ export function openCategoryEditor({ onClose } = {}) {
   const reopen = () => { if (!closed && !isOpen(EDITOR)) openCategoryEditor({ onClose }); };
 
   function rowHtml(c) {
+    const within = c.within ? (cats.find((x) => x.key === c.within) || { name: c.within }).name : "";   // (Video, Social: part of Distracting)
     return `<div class="cat-row" role="listitem" data-key="${esc(c.key)}">` +
-      `<button type="button" class="cat-sw" style="background:${esc(colorOf(c))}" aria-label="Colour of ${esc(c.name)}" aria-expanded="false"></button>` +
-      `<span class="cat-name">${esc(c.name)}</span><span class="cat-act">${c.builtin ? '<span class="chip chip-soft chip-xs">Built-in</span>' : ""}</span>` +
+      `<button type="button" class="cat-sw" style="background:${esc(colorOf(c))}" aria-label="Color of ${esc(c.name)}" aria-expanded="false"></button>` +
+      `<span class="cat-txt"><span class="cat-name">${esc(c.name)}</span>${c.about ? `<span class="cat-about">${esc(c.about)}</span>` : ""}</span><span class="cat-act">${within ? `<span class="small muted">part of ${esc(within)}</span> ` : ""}${c.builtin ? '<span class="chip chip-soft chip-xs">Built-in</span>' : ""}</span>` +
       `<div class="cat-pick" hidden>${pickerHtml(colorOf(c))}</div></div>`;
   }
 

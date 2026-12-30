@@ -170,16 +170,20 @@ def test_nothing_is_written_when_the_colour_is_already_back(backend):
 
 
 def test_release_gives_the_colour_back_and_lets_go_of_the_api(screen, backend):
+    others = {t for t in threading.enumerate() if t.name == "lockdown-grey"}    # (other tests' screens, not this one)
     screen.want("bedtime", True)
     settle(screen)
     assert backend.grey
+    first = screen._thread
     assert screen.release() is True
+    assert not first.is_alive()                      # (the API is let go of: its thread has ended)
     assert backend.screen == IDENTITY and backend.calls[-1] == ("stop",) and not screen.applied
     assert not screen.wanted                         # (nobody wants grey after a release)
     screen.want("bedtime", True)                      # ... but it starts again when somebody does
     settle(screen)
     assert backend.grey
-    assert threading.active_count() < 50
+    mine = [t for t in threading.enumerate() if t.name == "lockdown-grey" and t not in others]
+    assert mine == [screen._thread]                  # (one thread at a time, however often it starts again)
 
 
 def test_release_before_anything_was_grey_is_harmless(screen, backend):

@@ -22,11 +22,11 @@ REASONS = {  # reason -> (label in settings, text for {reason})
 DEFAULT_MESSAGES = {
     "permanent": "{site} is permanently blocked.",
     "schedule": "{site} is blocked until {until}.",
-    "limit": "{site}: time limit reached - blocked until {until}.",
-    "switches": "{site}: opened too many times - blocked until {until}.",
-    "temporary": "{site} is blocked for now - until {until}.",
-    "mode": "{site} is blocked while this mode is on - until {until}.",
-    "protection": "{site} is blocked - it's {reason}.",
+    "limit": "{site} is blocked until {until}. The time limit is used up.",
+    "switches": "{site} was opened too many times and is blocked until {until}.",
+    "temporary": "{site} is temporarily blocked until {until}.",
+    "mode": "{site} is blocked until {until} while this mode is on.",
+    "protection": "{site} is blocked. Reason: {reason}.",
 }
 FORMATS = {"toast": "Windows notifications (recommended)", "inapp": "Lockdown pop-ups", "both": "Both"}   # "Show as"
 COOLDOWN_OPTIONS = [1, 5, 15, 30, 60]
@@ -35,6 +35,7 @@ WARN_MINUTE_OPTIONS = [1, 2, 5, 10, 15, 20, 30, 60]
 # the way Lockdown's pop-up window did (it made full-screen games stutter). While something is full-screen even
 # "Lockdown pop-ups" / "Both" use them (App._show).
 FULLSCREEN_WARNINGS = "notify.warn.fullscreen"
+LAST_ALERT_KEY = "notify.last_alert"   # "last notified" times of the alert worker (resident/workers.py)
 DEFAULTS = {FULLSCREEN_WARNINGS: "1","notify.cooldown_min": "30", "notify.format": "toast",
             "notify.warn.enabled": "1", "notify.warn.minutes": "5",
             "notify.warn.repeat_sec": "0",   # "remind me again every", in seconds (0 = don't); see get
@@ -351,7 +352,7 @@ class BlockWatcher:
             state = self._episode_state(key, until)
             if state["allowance"]:
                 continue
-            text = (f"{name} is blocked now - you have {max(1, math.ceil(left / 60))} min of your "
+            text = (f"{name} is blocked now. You have {max(1, math.ceil(left / 60))} min of your "
                     f"{allowed // 60} min allowance left (until {until:%H:%M}).")
             messages.append(self._warning_message(text, key, ("start",), True, timing))
             state["allowance"] = True
@@ -372,7 +373,7 @@ class BlockWatcher:
             return (f"Your blocks are back on in {minutes} min ({_when_text(e['when'], now)}): {what} will be "
                     "blocked again.")
         if kind == "allowance":
-            return f"{names}: {minutes} min of your allowance left - then it's blocked."
+            return f"You have {minutes} min of your allowance left for {names}. Then the block starts."
         if rule.get("group"):
             return f"{rule['group']['name']} starts in {minutes} min ({_when_text(e['when'], now)}): {names} will be blocked."
         return f"{names} will be blocked in {minutes} min ({_when_text(e['when'], now)})."
@@ -381,14 +382,14 @@ class BlockWatcher:
     def _started(e: dict, now: datetime) -> str:
         """One line per shared reason and end time, naming every affected app and site."""
         until = f" until {_when_text(e['until'], now)}" if e["until"] else ""
-        why = {"limit": " - time limit reached", "switches": " - opened too many times",
+        why = {"limit": " (time limit reached)", "switches": " (opened too many times)",
                "temporary": " (temporary block)",
-               "mode": f" - {e['rule'].get('mode', 'active')} mode"}.get(e["reason"], "")
+               "mode": f" ({e['rule'].get('mode', 'active')} mode)"}.get(e["reason"], "")
         names = _names(e["names"])
         count = len(set(e["names"]))
         if e["rule"].get("group"):
-            return (f"{e['rule']['group']['name']} started - "
-                    f"{names} blocked{until}{why}.")
+            return (f"{e['rule']['group']['name']} started. "
+                    f"{names} {'is' if count == 1 else 'are'} blocked{until}{why}.")
         if count == 1:
             return f"{names} is now blocked{until}{why}."
         return f"{names} are now blocked{until}{why}."
