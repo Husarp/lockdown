@@ -8,6 +8,7 @@ import { ld } from "./bridge.js";
 import { CANCELLED, guarded } from "./challenge.js";
 import { isOpen, openDialog } from "./dialog.js";
 import { closeMenu, isMenuOpen } from "./menu.js";
+import { pauseBlocks } from "./pause_button.js";
 import { router } from "./router.js";
 import { action, refreshStatus, setLook } from "./shell.js";
 import { KBD_CSS, keyHtml, openShortcuts } from "./shortcuts.js";
@@ -131,6 +132,7 @@ export async function runEntry(entry) {
   if (run.group != null) return (await import("./pages/blocking.js")).editGroup(run.group);
   if (run.mode) return router.go("modes", { start: run.mode });
   if (run.call) return action(run.call);
+  if (run.pause) return pauseBlocks(refreshStatus);
   if (run.stopMode) return stopMode();
   if (run.unlock) return unlockToEdit();
   if (run.emergency) return (await import("./emergency.js")).openEmergency({ onDone: (r) => { if (r && r.text) toast(r.text); } });

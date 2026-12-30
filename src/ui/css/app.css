@@ -39,6 +39,9 @@
 .topbar .tb-chev { width: calc(14px * var(--s)); height: calc(14px * var(--s)); }
 /* (1px at the top of the bar and even icon sizes: icons and capital letters have the same center) */
 .topbar .chip-paused .ic { width: calc(14px * var(--s)); height: calc(14px * var(--s)); }
+/* the pause icon is a square button (js/pause_button.js), and the text beside it opens the Anti-Bypass page */
+.topbar .tb-pause { display: inline-flex; align-items: center; flex: none; }
+.topbar #tb-pause-now { width: var(--control-h-sm); padding: 0; }
 .topbar .div { width: 1px; height: 18px; background: var(--line); flex: none; }
 .topbar .grow { flex: 1; }
 .view { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }

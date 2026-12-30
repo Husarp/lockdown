@@ -11,7 +11,8 @@ SERVICE_METHODS = frozenset({
     # the Anti-Bypass page: the challenge itself, its secrets, pausing and switching Lockdown off
     "antibypass_lock", "antibypass_password_set", "antibypass_recovery_new", "antibypass_recovery_remove",
     "antibypass_save", "antibypass_secret_remove", "antibypass_totp_begin", "antibypass_totp_confirm",
-    "antibypass_try", "antibypass_unlock_to_edit", "lockdown_switch_off", "pause_start", "supervised_codes_change",
+    "antibypass_try", "antibypass_unlock_to_edit", "lockdown_switch_off", "pause_choose", "pause_start",
+    "supervised_codes_change",
     # categories
     "category_add", "category_add_and_assign", "category_assign", "category_remove", "category_set_color",
     # reminders and breaks

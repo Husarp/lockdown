@@ -80,7 +80,10 @@ html[data-theme=amoled],html[data-theme=amoled] body{background:#000}
       <span class="div" id="tb-div2"></span>
       <span class="seg-item muted opt" id="tb-active">Blocks active</span>
       <span class="chip chip-paused" id="tb-paused" hidden><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span id="tb-paused-t"></span></span>
-      <button class="btn btn-sm btn-ghost" id="tb-pause" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span class="opt">Pause blocks</span></button>
+      <span class="tb-pause" id="tb-pause-box">
+        <button class="btn btn-sm" id="tb-pause-now" type="button" aria-label="Pause blocks" title="Pause blocks"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></button>
+        <button class="btn btn-sm btn-ghost opt" id="tb-pause" type="button" title="Pause options">Pause blocks</button>
+      </span>
       <button class="btn btn-sm btn-primary" id="tb-resume" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Resume</button>
       <span class="grow"></span>
       <button class="btn btn-sm btn-ghost" id="tb-search" type="button" aria-label="Search" aria-keyshortcuts="Control+K" title="Search (Ctrl+K)"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="opt">Search</span></button>

@@ -547,7 +547,7 @@ def test_upcoming_is_computed_once(env, monkeypatch):
 def test_get_status_is_the_snapshot_s_page_part_plus_the_shell_bits(env):
     from resident import snapshot
     st = data(env.api.get_status())
-    assert set(st) == set(snapshot.PUBLIC_KEYS) | {"clock_now", "draft", "tray_text"}
+    assert set(st) == set(snapshot.PUBLIC_KEYS) | {"clock_now", "draft", "tray_text", "pause_text"}
     assert st["running"] is True and st["off"] is None and st["pause"] is None and st["mode"] is None
     assert st["clock_now"] == "2026-09-14T12:00:00" and st["tray_text"] == "0 sites/apps blocked"
     ab.switch_off(env.db, env.state["now"])

@@ -130,7 +130,8 @@ def test_the_page_shows_every_part(shell, page, harness):
         assert page.locator(f".ab :text('{label}')").count() >= 1, label
     assert page.locator('.ab .card:has(h3:text("Actions that need the challenge")) li').count() == 8
     assert page.locator('.ab .card:has(h3:text("Keeping Lockdown running")) li').count() == 4
-    assert page.locator('[data-k="p-seg"] button').all_inner_texts() == ["30 min", "1 h", "2 h", "4 h", "Rest of the day"]
+    assert page.locator('[data-k="p-seg"] button').all_inner_texts() == [
+        "10 min", "30 min", "1 h", "2 h", "4 h", "Rest of the day", "Own time"]
     # the saved values
     assert page.input_value('[data-k="wait"]') == "Off"
     assert step_rows(page) == [{"kind": "phrase", "level": "60", "times": "1"}]        # the old single phrase, as a list
@@ -656,6 +657,44 @@ def test_pause_while_locked_opens_the_challenge_and_resume_does_not(shell, page,
     page.click('[data-act="resume"]')                                           # still locked: no challenge
     wait_for(page, "document.querySelector('[data-act=\"pause\"]').hidden === false")
     assert not dialog_open(page) and pause.state(harness.db, NOW) is None
+
+
+def test_an_own_time_is_saved_and_used_by_the_button(shell, page, harness):
+    open_page(shell, page)
+    assert page.is_hidden('[data-k="p-own"]')
+    page.click('[data-k="p-seg"] button[data-v="own"]')
+    wait_for(page, "document.activeElement.dataset.k === 'p-own'")
+    assert page.input_value('[data-k="p-own"]') == "15 min"
+    page.keyboard.type("1h15")
+    page.keyboard.press("Enter")
+    assert eventually(lambda: pause.next_length(harness.db)["minutes"] == 75)
+    page.fill('[data-k="p-own"]', "25")                                          # typed, and the button right after it
+    page.click('[data-act="pause"]')
+    wait_for(page, "document.querySelector('[data-act=\"resume\"]').hidden === false")
+    assert "paused until 16:07" in card_text(page) and pause.next_length(harness.db)["own"] == 25
+    page.reload()
+    page.wait_for_selector('[data-card="pause"] .seg', state="attached", timeout=8000)
+    page.click('[data-act="resume"]')
+    wait_for(page, "document.querySelector('[data-act=\"pause\"]').hidden === false")
+    assert page.input_value('[data-k="p-own"]') == "25 min"                       # (still there after a reload)
+    assert page.get_attribute('[data-k="p-seg"] button[data-v="own"]', "aria-pressed") == "true"
+
+
+def test_a_bad_own_time_shows_the_reason_and_starts_no_pause(shell, page, harness):
+    open_page(shell, page)
+    page.click('[data-k="p-seg"] button[data-v="own"]')
+    wait_for(page, "document.activeElement.dataset.k === 'p-own'")
+    page.fill('[data-k="p-own"]', "soon")
+    page.click('[data-act="pause"]')
+    wait_for(page, "document.querySelector('[data-k=\"p-err\"]').textContent.startsWith('Own time: write a time')")
+    page.wait_for_timeout(200)
+    assert pause.state(harness.db, NOW + timedelta(seconds=1)) is None and page.input_value('[data-k="p-own"]') == "soon"
+    page.click('[data-k="p-seg"] button[data-v="10"]')
+    wait_for(page, "document.querySelector('[data-k=\"p-ownrow\"]').hidden")
+    assert page.inner_text('[data-k="p-err"]') == ""
+    page.click('[data-act="pause"]')
+    wait_for(page, "document.querySelector('[data-act=\"resume\"]').hidden === false")
+    assert "paused until 15:52" in card_text(page)
 
 
 def test_rest_of_the_day_ends_at_the_reset_time(shell, page, harness):

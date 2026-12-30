@@ -41,7 +41,7 @@ NOTIFY = {   # notify.* -> (label, kind)
 }
 EXACT = {"antibypass", "protection", "words", "modes.list", "modes.active", "pause.blocks", "app.off", "agent.exited",
          "stats.categories", "limits.reset", "emergency.tiers", "reminders.sleep", "reminders.break",
-         "reminders.custom", "search.limits", *SIMPLE}
+         "reminders.custom", "search.limits", "pause.length", *SIMPLE}
 IGNORED = {"notify.last_alert"}   # (a timestamp the program keeps)
 
 
@@ -355,6 +355,16 @@ def _pause(old, new):
     return []
 
 
+def _pause_length(old, new):
+    import pause
+    a, b, out = pause.parse_length(old), pause.parse_length(new), []
+    if a["minutes"] != b["minutes"]:
+        out.append(("change", f"Setting changed: Pause length {pause.label(a['minutes'])} {ARROW} {pause.label(b['minutes'])}"))
+    if a["silent"] != b["silent"]:
+        out.append(("change", f"Setting changed: Silence notifications during a pause turned {_onoff(b['silent'])}"))
+    return out
+
+
 def _off(old, new):
     if new and not old:
         return [("off", "Lockdown switched off: nothing is blocked until it is switched on again")]
@@ -489,6 +499,7 @@ HANDLERS = {
     "reminders.sleep": lambda o, n: _reminder_named("bedtime", SLEEP_LABELS, _reminder_defaults("DEFAULT_SLEEP"), o, n),
     "reminders.break": lambda o, n: _reminder_named("breaks", BREAK_LABELS, _reminder_defaults("DEFAULT_BREAK"), o, n),
     "reminders.custom": _custom, "search.limits": _search_limits,
+    "pause.length": _pause_length,
 }
 
 

@@ -131,7 +131,7 @@ def needs_ticket(reply):
 
 def test_methods_are_classified():
     kinds = dict(webapi.api_methods())
-    assert kinds["antibypass_get"] == "read" and kinds["pause_get"] == "read"
+    assert kinds["antibypass_get"] == "read" and kinds["pause_get"] == "read" and kinds["pause_choose"] == "ui"
     assert kinds["antibypass_lock"] == "tighten"
     for name in ("antibypass_save", "antibypass_unlock_to_edit", "antibypass_try", "pause_start",
                  "lockdown_switch_off"):
@@ -162,7 +162,7 @@ def test_the_page_data_has_everything(api, ctx):
     assert (d["min_length"], d["max_length"], d["unlock_min"]) == (30, 2000, 5)
     assert d["pause"]["running"] is False and d["lockdown"] == {"off": False, "since": None}
     assert [(o["label"], o["minutes"]) for o in d["pause"]["options"]] == [
-        ("30 min", 30), ("1 h", 60), ("2 h", 120), ("4 h", 240), ("Rest of the day", None)]
+        ("10 min", 10), ("30 min", 30), ("1 h", 60), ("2 h", 120), ("4 h", 240), ("Rest of the day", None)]
 
 
 def test_banner_off(api):
@@ -514,10 +514,52 @@ def test_every_option_starts_a_pause_and_none_can_run_longer_than_a_day(api, ctx
     assert d["until"] == "2026-10-12T00:00:00"
 
 
-@pytest.mark.parametrize("minutes", [0, 1, 45, 61, 1440, 1500, 10 ** 9, -30, 30.5, "30", True, False, [30]])
-def test_a_pause_that_is_not_one_of_the_five_is_refused(api, ctx, minutes):
-    assert "Pick 30 min" in error(api.pause_start(minutes, False))
+@pytest.mark.parametrize("minutes", [0, 1441, 1500, 10 ** 9, -30, 30.5, "30", True, False, [30]])
+def test_a_pause_outside_1_min_to_24_h_is_refused(api, ctx, minutes):
+    assert "Pick a pause from 1 min to 24 h" in error(api.pause_start(minutes, False))
     assert pause.state(ctx.db, NOW) is None
+
+
+@pytest.mark.parametrize("minutes, words", [(1, "for 1 min"), (45, "for 45 min"), (61, "for 1 h 1 min"), (90, "for 1 h 30 min"),
+                                            (1440, "for 24 h")])
+def test_an_own_length_pauses_for_exactly_that_time(api, ctx, minutes, words):
+    locked(ctx)
+    ticket = needs_ticket(api.pause_start(minutes, False))
+    assert data(api.challenge_begin(ticket))["changes"][0].startswith(f"Pause all your blocks {words} (until ")
+    pass_challenge(ctx, api, ticket)
+    assert pause.state(ctx.db, NOW + timedelta(seconds=1))["until"] == NOW + timedelta(minutes=minutes)
+
+
+def test_the_next_pause_has_the_saved_length_and_silent_option(api, ctx):
+    assert data(api.pause_get())["length"] == {"pick": "60", "own": 15, "own_text": "15 min", "silent": False, "minutes": 60}
+    assert data(api.pause_start())["until"] == "2026-10-11T16:42:17"                # nothing saved: 1 h
+    data(api.pause_choose({"pick": "10"}))
+    assert data(api.pause_start())["until"] == "2026-10-11T15:52:17"
+    length = data(api.pause_choose({"pick": "own", "own": "1h30", "silent": True}))["length"]
+    assert length == {"pick": "own", "own": 90, "own_text": "1h30", "silent": True, "minutes": 90}
+    d = data(api.pause_start())
+    assert (d["until"], d["silent"]) == ("2026-10-11T17:12:17", True)
+    data(api.pause_choose({"pick": "day", "silent": False}))
+    d = data(api.pause_start())
+    assert (d["until"], d["silent"]) == ("2026-10-12T00:00:00", False)
+    assert data(api.pause_get())["length"]["own"] == 90                             # (the own time is still there for later)
+
+
+def test_saving_a_length_is_free_and_starting_the_pause_asks(api, ctx):
+    locked(ctx)
+    data(api.pause_choose({"pick": "own", "own": "25"}))
+    assert data(api.challenge_begin(needs_ticket(api.pause_start())))["changes"][0].startswith("Pause all your blocks for 25 min (until 16:07)")
+    assert pause.state(ctx.db, NOW) is None
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"own": "abc"}, "Own time: write a time"), ({"own": "0"}, "Own time"), ({"own": "25h"}, "Own time"), ({"own": "45s"}, "Own time"),
+    ({"own": "1.5"}, "Own time"), ({"own": True}, "Own time"), ({"own": [5]}, "Own time"), ({"pick": "45"}, "Pick a length"),
+    ({"pick": 60}, "Pick a length"), ({"silent": "yes"}, "yes or no"), ({}, "Bad request"), ({"minutes": 5}, "Bad request"), ("60", "Bad request")])
+def test_a_bad_length_is_refused_and_the_saved_one_stays(api, ctx, change, words):
+    data(api.pause_choose({"pick": "own", "own": "20"}))
+    assert words in error(api.pause_choose(change))
+    assert data(api.pause_get())["length"]["minutes"] == 20
 
 
 def test_the_pause_flag_must_be_a_flag(api, ctx):

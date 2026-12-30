@@ -14,7 +14,8 @@ import { CANCELLED, clockOf, countdownText, guarded, parseNaive, whenText } from
 import { openDialog } from "../dialog.js";
 import { stepListEditor, stepsLooser } from "../steplist.js";
 import { paintSecrets, secretsSection, wireSecrets } from "./antibypass_secrets.js";
-import { csec, csecNote, days as dayChips, esc, field, fmt, helpBtn, helpText, ic, kic, seg, setText, sw, toast, toggleHelp, tpRange } from "../ui.js";
+import { LENGTH_CSS, createPauseLength, lengthHtml } from "./pause_length.js";
+import { csec, csecNote, days as dayChips, esc, field, fmt, helpBtn, helpText, ic, kic, setText, sw, toast, toggleHelp, tpRange } from "../ui.js";
 
 export const freshMs = 5000;
 export const events = ["status"];
@@ -119,6 +120,7 @@ const STYLE = `<style>
 @keyframes ab-flash { from { box-shadow: 0 0 0 3px var(--brand); } to { box-shadow: var(--shadow-card); } }
 .ab .ab-list { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-2); color: var(--text-2); }
 .ab .ab-list li::marker { color: var(--brand); }
+${LENGTH_CSS}
 .ab .ab-foot { margin: 0; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); color: var(--text-2); font-size: var(--fs-sm); }
 </style>`;
 
@@ -129,7 +131,7 @@ const win = (w) => `<div class="win-row" data-win role="group">${dayChips(Array.
 
 let root, page, d = null;
 let clock = { base: NaN, at: 0 };            // Python's "now" when the page was loaded, and our clock then
-let pauseMinutes = 60;                       // what the pause buttons have picked (null = the rest of the day)
+let pauseLength = null;                      // the length controls of the pause card (pause_length.js)
 let hoursDirty = false;                      // the time windows were edited and not saved yet
 let winKey = "";                             // the windows the rows were built from
 let lastWait = "";                           // the wait as last saved (what the box shows when nothing is being typed)
@@ -201,11 +203,10 @@ function pauseCard() {
   return `<section class="card" data-card="pause"><header class="card-h">${kic("k-grey", "pause")}<h3>Pause blocks</h3></header>
     <div class="card-b ab-pause">
       <p class="ab-note" data-k="p-note"></p>
-      <div class="stack-sm" data-k="p-form"><div data-k="p-seg"></div>
-        <label class="check"><input type="checkbox" data-k="p-silent"><span>Silence all notifications (warnings, reminders, bedtime and break alerts, pop-ups)</span></label></div>
+      ${lengthHtml()}
       <div class="hstack"><button class="btn btn-primary" type="button" data-act="pause" data-k="p-start">${ic("pause")}Pause blocks</button>
         <button class="btn btn-primary" type="button" data-act="resume" data-k="p-resume" hidden>${ic("play")}Resume blocking</button></div>
-      <p class="small muted">Unblocks your whole list for a while: hours, time limits, opening limits, modes, temporary and permanent blocks. Protection lists, blocked words and SafeSearch are still on. A pause uses no time limit, allowance, opening or emergency unlock. The pause ends automatically, and resuming early is free. While Anti-Bypass is locked, a pause needs the challenge, a supervisor code or an approved request.</p>
+      <p class="small muted">Unblocks your whole list for a while: hours, time limits, opening limits, modes, temporary and permanent blocks. Protection lists, blocked words and SafeSearch are still on. A pause uses no time limit, allowance, opening or emergency unlock. The pause ends automatically, and resuming early is free. While Anti-Bypass is locked, a pause needs the challenge, a supervisor code or an approved request. The pause icon in the top bar uses the length and the notification option from this card.</p>
     </div></section>`;
 }
 
@@ -350,12 +351,7 @@ function paintStepsBar() {
 
 function paintPause() {
   const p = d.pause;
-  const holder = q("p-seg");
-  const labels = p.options.map((o) => o.label).join("|");
-  if (holder.dataset.labels !== labels) {                  // built once, from what Python offers
-    holder.dataset.labels = labels;
-    holder.innerHTML = seg("pause", p.options.map((o) => [o.minutes == null ? "day" : String(o.minutes), o.label]), pauseMinutes == null ? "day" : String(pauseMinutes));
-  }
+  pauseLength.paint(p);
   q("p-form").hidden = p.running;
   q("p-start").hidden = p.running;
   q("p-resume").hidden = !p.running;
@@ -514,7 +510,8 @@ async function startPause() {
   const btn = q("p-start");
   btn.disabled = true;
   try {
-    const res = await guarded(ld.call("pause_start", pauseMinutes, q("p-silent").checked));
+    if (!(await pauseLength.settled())) return;
+    const res = await guarded(ld.call("pause_start"));
     if (res !== CANCELLED) { d.pause = res; paintPause(); refreshShell(); }
   } catch (err) {
     toast(err.message || "That didn't work.");
@@ -614,10 +611,7 @@ function wire() {
     }
   });
 
-  root.addEventListener("seg", (e) => {
-    const { name, value } = e.detail;
-    if (name === "pause") pauseMinutes = value === "day" ? null : Number(value);
-  });
+  pauseLength = createPauseLength(root, (pause) => { d.pause = pause; paintPause(); refreshShell(); });
 
   root.addEventListener("press", (e) => { if (e.target.closest("[data-win]")) windowsEdited(); });
 

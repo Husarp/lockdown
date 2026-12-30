@@ -22,7 +22,7 @@ export const FEATURES = [
     "Anti-Bypass: anything that loosens a block needs a phrase typed out first (no pasting), only inside the hours you allow, and after a wait if you set one.",
     "The enforcer runs as a Windows service with a separate trusted clock. Changes to the Windows clock have no effect on blocks.",
     "Emergency unlock: a few uses a week, for when you really need something back.",
-    "Pause blocks (Anti-Bypass page or the tray): your whole list unblocked for 30 min up to the rest of the day, after the challenge. Protection lists and blocked words are still on.",
+    "Pause blocks (top bar, Anti-Bypass page or the tray): your whole list unblocked for 10 min up to the rest of the day or for an own time, after the challenge. Protection lists and blocked words are still on.",
   ]],
   ["Knowing where the time goes", [
     "Screen Time: what you used, for how long, by category, with a timeline of the day.",

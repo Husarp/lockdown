@@ -245,6 +245,17 @@ def test_search_caps_say_which_list_changed_and_what_it_shows(db):
                          f"Setting changed: Search (App browser) all matches {a} 60"]
 
 
+def test_a_new_pause_length_is_a_line(db):
+    db.set_setting("pause.length", json.dumps({"pick": "10"}))
+    db.set_setting("pause.length", json.dumps({"pick": "own", "own": 75, "silent": True}))
+    db.set_setting("pause.length", json.dumps({"pick": "day", "own": 75}))
+    a = applog_changes.ARROW
+    assert lines(db) == [f"Setting changed: Pause length 1 h {a} 10 min", f"Setting changed: Pause length 10 min {a} 1 h 15 min",
+                         "Setting changed: Silence notifications during a pause turned on",
+                         f"Setting changed: Pause length 1 h 15 min {a} Rest of the day",
+                         "Setting changed: Silence notifications during a pause turned off"]
+
+
 def test_notification_settings(db):
     db.set_setting("notify.warn.minutes", "10")
     db.set_setting("notify.warn.enabled", "0")

@@ -4,6 +4,8 @@ action of each.
 Reason: each kind of row has a different path (router, editor entry points, the Modes page, the Api with its
 challenge).
 Defines: test functions and their helpers only."""
+from datetime import timedelta
+
 import pause
 
 BOX = "#dlg[open] .cs input"
@@ -110,13 +112,15 @@ def test_a_mode_opens_its_start_panel(shell, page):
     assert page.inner_text('[data-k="start-title"]') == "Start Focus"
 
 
-def test_pause_blocks_opens_the_page_like_the_top_bar(shell, page):
+def test_pause_blocks_starts_a_pause_of_1_h_on_the_current_page(shell, page, harness):
     shell()
     open_search(page)
     find(page, "pause blocks")
-    assert rows(page)[0] == ["Pause blocks", "Action"]
+    assert rows(page)[0] == ["Pause blocks for 1 h", "Action"]
     page.keyboard.press("Enter")
-    page.wait_for_selector('.page-host[data-page="antibypass"] [data-card="pause"].ab-flash', timeout=8000)
+    page.wait_for_function("document.querySelector('#tb-paused').hidden === false", timeout=8000)
+    assert pause.until(harness.db, harness.now) == harness.now + timedelta(hours=1)
+    assert shown_page(page) == "dashboard"
 
 
 def test_resume_shows_while_paused_and_resumes(shell, page, harness):

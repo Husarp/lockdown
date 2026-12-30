@@ -216,12 +216,37 @@ def test_a_backup_neither_carries_a_pause_in_nor_ends_one(tmp_path):
     assert pause.state(db, NOW) is not None
 
 
-@pytest.mark.parametrize("label,end", [("30 min", datetime(2026, 10, 2, 22, 30)), ("1 h", datetime(2026, 10, 2, 23)),
+@pytest.mark.parametrize("label,end", [("10 min", datetime(2026, 10, 2, 22, 10)), ("30 min", datetime(2026, 10, 2, 22, 30)), ("1 h", datetime(2026, 10, 2, 23)),
                                        ("2 h", datetime(2026, 10, 3, 0)), ("4 h", datetime(2026, 10, 3, 2)),
                                        ("Rest of the day", datetime(2026, 10, 3, 0))])
 def test_the_lengths(tmp_path, label, end):
     db = Database(tmp_path / "t.db")
     assert pause.start(db, NOW, pause.DURATIONS[label], False) == end
+
+
+def test_the_first_length_is_10_min_and_an_own_time_has_words():
+    assert list(pause.DURATIONS) == ["10 min", "30 min", "1 h", "2 h", "4 h", "Rest of the day"]
+    assert [pause.label(m) for m in (1, 45, 60, 75, 1440, None)] == ["1 min", "45 min", "1 h", "1 h 15 min", "24 h", "Rest of the day"]
+    assert (pause.how_long(75), pause.how_long(None)) == ("for 1 h 15 min", "for the rest of the day")
+    assert [pause.allowed(m) for m in (None, 1, 1440, 0, 1441, 2.5, "30", True)] == [True, True, True, False, False, False, False, False]
+
+
+@pytest.mark.parametrize("text, minutes, silent", [
+    (None, 60, False), ("", 60, False), ("not json", 60, False), ("[1]", 60, False), ('{"pick": "10"}', 10, False),
+    ('{"pick": "day", "silent": true}', None, True), ('{"pick": "own", "own": 25}', 25, False),
+    ('{"pick": "own", "own": 0}', 15, False), ('{"pick": "own", "own": 5000}', 15, False), ('{"pick": 7, "silent": "yes"}', 60, False)])
+def test_a_saved_length_with_a_bad_part_has_the_default_there(tmp_path, text, minutes, silent):
+    length = pause.parse_length(text)
+    assert (length["minutes"], length["silent"]) == (minutes, silent)
+
+
+def test_the_saved_length_is_in_a_backup_and_a_running_pause_is_not(tmp_path):
+    import backup
+    db = Database(tmp_path / "a.db")
+    pause.save_length(db, {**pause.DEFAULT_LENGTH, "pick": "own", "own": 25})
+    pause.start(db, NOW, 25, False)
+    settings = backup.export(db)["settings"]
+    assert pause.LENGTH_KEY in settings and pause.KEY not in settings
 
 
 def test_rest_of_the_day_ends_when_the_limit_day_resets(tmp_path):

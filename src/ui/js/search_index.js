@@ -100,7 +100,7 @@ export function actionEntries(st = {}) {
   add("add", "Add a block", "plus", "k-brand", { go: ["blocking", { tab: "add" }] }, "new site app website program", "Control+N");
   if (st.off) add("on", "Turn Lockdown back on", "power", "k-ok", { call: "antibypass_switch_on" }, "switch enable");
   else if (st.pause) add("resume", "Resume blocks", "play", "k-ok", { call: "pause_resume" }, "unpause continue");
-  else add("pause", "Pause blocks", "pause", "k-temp", { go: ["antibypass", { focus: "pause" }] }, "break suspend");
+  else add("pause", st.pause_text || "Pause blocks", "pause", "k-temp", { pause: true }, "break suspend");
   if (st.mode && st.mode.name) add("stop-mode", `Stop ${st.mode.name}`, "target", "k-mode", { stopMode: true }, "mode end");
   const ab = st.antibypass || {};
   if (ab.status === "phrase") add("unlock", "Unlock to edit", "unlock", "k-protect", { unlock: true }, "anti-bypass challenge");

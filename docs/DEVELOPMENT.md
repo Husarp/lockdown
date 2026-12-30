@@ -70,10 +70,11 @@ The page for users is the [README](../README.md).
   pasting; optionally word by word in a 3×3 grid of boxes picked at random - macros can't type blindly)
   and/or only during chosen hours; tightening is always instant. The tray app and the service come back
   within a minute if they're closed; a new time zone counts only after 24 hours; uninstalling asks for the challenge.
-- **Pause blocks (0.84.8):** on the Anti-Bypass page or from the tray ("Pause blocks..."): every site and app on
-  your list - items, groups, modes, categories; hours, time limits, opening limits, temporary and permanent blocks -
-  is unblocked for 30 min, 1 h, 2 h, 4 h or the rest of the day (until the next reset time), then blocked again by
-  itself. Optionally **Silence all notifications** for the same while (warnings, reminders, bedtime and break
+- **Pause blocks (0.84.8):** with the pause icon in the top bar, on the Anti-Bypass page or from the tray ("Pause
+  blocks..."). Every site and app on your list (items, groups, modes, categories; hours, time limits, opening limits,
+  temporary and permanent blocks) is unblocked for 10 min, 30 min, 1 h, 2 h, 4 h, an own time (1 min to 24 h) or the
+  rest of the day (until the next reset time), then blocked again by itself. The pause icon uses the length saved on
+  the Anti-Bypass page. Optionally **Silence all notifications** for the same while (warnings, reminders, bedtime and break
   alerts and screens, pop-ups and Windows notifications). The protection lists, blocked words and SafeSearch stay
   on, and the time you use still counts toward your limits. Starting it needs the Anti-Bypass challenge; **Resume
   now** (the banner over every page, the tray, the Anti-Bypass page) ends it early, free. Kept in trusted time, so a

@@ -70,14 +70,14 @@ supervisor_pairing_save words_update"""
 UI = """supervised_codes_change antibypass_totp_begin applog_save backup_export backup_import_pick blocking_set_sort category_set_color challenge_begin challenge_cancel challenge_submit
 corner_answer corner_ready corner_size digest_set display_set draft_discard draft_set_notify draft_set_setting
 log_client_error network_export_csv network_live_stop notify_front_steps_set notify_repeat_set notify_test open_path
-open_url overlay_ready
+open_url overlay_ready pause_choose
 page_ready protection_preview protection_set_updates protection_update_now reveal_in_explorer screentime_export_csv
 set_accent set_appearance set_goal set_icons_download set_scale set_search_limits suggest_clear_history ui_ready ui_setting update_check
 supervisor_pairing_create supervisor_request_send supervisor_request_decide supervisor_request_mark_read supervisor_request_resend supervisor_requests_set_popups
 supervisor_request_report_send supervisor_requests_auto_reports_set
 update_download update_install update_opened update_set_prefs whats_new_claim window_seen"""
 CLASSES = {kind: text.split() for kind, text in (("read", READ), ("tighten", TIGHTEN), ("loosen", LOOSEN), ("ui", UI))}
-COUNTS = {"read": 58, "tighten": 11, "loosen": 51, "ui": 57}
+COUNTS = {"read": 58, "tighten": 11, "loosen": 51, "ui": 58}
 # Loosen methods that are NOT a challenge: the emergency unlock's quota is their limit (BLUEPRINT 4: "not a challenge").
 QUOTA = ("emergency_unlock", "overlay_emergency")
 
@@ -86,7 +86,7 @@ def test_every_api_method_is_classified_here_and_the_count_is_known():
     table = {name: kind for kind, names in CLASSES.items() for name in names}
     assert sum(len(n) for n in CLASSES.values()) == len(table)              # (no name twice)
     assert dict(webapi.api_methods()) == table
-    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 177
+    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 178
 
 
 def test_every_public_function_of_a_webapi_module_is_an_api_method_or_marked_internal():
@@ -670,7 +670,7 @@ UI_ARGS = {
     "notify_test": [], "open_path": ["data"], "open_url": ["https://evil.example"], "overlay_ready": [],
     "protection_preview": ["https://example.com/l.txt"], "protection_set_updates": [False, 168],
     "protection_update_now": [], "reveal_in_explorer": ["C:\\Windows\\notepad.exe"], "screentime_export_csv": [],
-    "set_accent": ["#112233"], "set_appearance": ["light"], "set_goal": [3], "set_icons_download": [False], "set_scale": ["80"],
+    "pause_choose": [{"pick": "10"}], "set_accent": ["#112233"], "set_appearance": ["light"], "set_goal": [3], "set_icons_download": [False], "set_scale": ["80"],
     "set_search_limits": [{"suggest": 8, "apps": 0}],
     "suggest_clear_history": [], "page_ready": ["main"], "ui_ready": [], "ui_setting": ["dash.cards", "x"],
     "update_check": [], "update_download": [], "update_install": [], "update_opened": [], "update_set_prefs": [False, False],

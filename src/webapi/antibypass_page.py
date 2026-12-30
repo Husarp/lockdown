@@ -47,6 +47,7 @@ MAX_PHRASE_CHARS = 2000              # the longest own phrase (as long as the lo
 MAX_WINDOWS = 14
 SAVE_KEYS = ("phrase", "steps", "length", "grid", "complex", "use_own", "custom_phrase", "hours", "windows", "wait",
              "sort_unassigned", "challenge_only")
+SAVED = "saved"                      # pause_start without a length: the one saved by pause_choose
 OFF_CHANGE = "Turn Lockdown off entirely (no blocking, no limits, no reminders, until you turn it back on)"
 _setup_lock = threading.Lock()
 TOTP_SETUP_SEC = 600                 # an authenticator setup that isn't confirmed within this is forgotten
@@ -123,9 +124,11 @@ def _banner(cfg: dict, now) -> dict:
 def _pause_data(db, now) -> dict:
     state = pause.state(db, now)
     mode = modes.active(db, now)
+    length = pause.next_length(db)
     return {"running": bool(state), "started": _iso(state["started"]) if state else None,
             "until": _iso(state["until"]) if state else None, "silent": bool(state and state["silent"]),
             "options": [{"label": label, "minutes": minutes} for label, minutes in pause.DURATIONS.items()],
+            "length": {**length, "own_text": reminders.minutes_text(length["own"])},
             "locked_mode": bool(mode and mode["locked"] and not mode["scheduled"])}
 
 
@@ -179,7 +182,8 @@ def antibypass_get(ctx):
 
 @core.read
 def pause_get(ctx):
-    """The Pause my blocks card: {running, started, until, silent, options: [{label, minutes}], locked_mode}."""
+    """The Pause my blocks card: {running, started, until, silent, options: [{label, minutes}], length:
+    {pick, own, own_text, silent, minutes}, locked_mode}."""
     return _pause_data(ctx.db, ctx.now())
 
 
@@ -227,6 +231,17 @@ def _wait(value):
     except ValueError as e:
         raise ApiError(str(e)) from None
     return int(minutes) if minutes == int(minutes) else minutes
+
+
+def _own_time(value) -> int:
+    """An own time for a pause in whole minutes, typed as "45", "1h" or "1h30"."""
+    try:
+        minutes = reminders.parse_minutes(str(value), allow_off=False, least=1, most=pause.MOST)
+    except ValueError:
+        minutes = 0
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not minutes or minutes != int(minutes):
+        raise ApiError("Own time: write a time from 1 min to 24 h, like 45, 1h or 1h30.")
+    return int(minutes)
 
 
 def _windows(value) -> list:
@@ -484,18 +499,40 @@ def _approve_pause(ctx, action):
     return _pause_data(ctx.db, ctx.now())
 
 
+@core.ui
+def pause_choose(ctx, change):
+    """Save the length of the next pause, for all pause buttons: {"pick": "30" (minutes), "day" or "own", "own": "1h30",
+    "silent": bool}. A missing field leaves the saved one unchanged. The challenge is in pause_start."""
+    if not isinstance(change, dict) or not change or not set(change) <= set(pause.DEFAULT_LENGTH):
+        raise ApiError("Bad request: pick, own or silent expected.")
+    length = pause.next_length(ctx.db)
+    if "pick" in change:
+        if change["pick"] not in (*pause.PICKS, pause.OWN):
+            raise ApiError("Pick a length from the list, or an own time.")
+        length["pick"] = change["pick"]
+    if "own" in change:
+        length["own"] = _own_time(change["own"])
+    if "silent" in change:
+        length["silent"] = _flag(change["silent"], "Silence all notifications")
+    pause.save_length(ctx.db, length)
+    return _pause_data(ctx.db, ctx.now())
+
+
 @core.loosen
-def pause_start(ctx, minutes, silent=False):
-    """Pause every block from your own list for 30 min / 1 h / 2 h / 4 h / the rest of the day (`minutes` null), and
-    optionally silence all notifications. Starting it loosens, so it asks for the challenge (even with none turned on
-    while a locked mode is on - the pause would lift that mode's blocks too). Resuming is free (pause_resume)."""
-    if not (minutes is None or (type(minutes) is int and minutes in pause.DURATIONS.values())):
-        raise ApiError("Pick 30 min, 1 h, 2 h, 4 h or the rest of the day.")
-    silent = _flag(silent, "Silence all notifications")
+def pause_start(ctx, minutes=SAVED, silent=None):
+    """Pause every block from your own list for 1 min to 24 h or the rest of the day (`minutes` null), and optionally
+    silence all notifications. Without arguments: the length and the silent option saved by pause_choose. Starting a
+    pause loosens blocks and needs the challenge, also with none turned on while a locked mode is on: the pause lifts
+    the blocks of that mode too. Resuming is free (pause_resume)."""
     db, now = ctx.db, ctx.now()
+    if minutes == SAVED:
+        length = pause.next_length(db)
+        minutes, silent = length["minutes"], length["silent"]
+    if not pause.allowed(minutes):
+        raise ApiError("Pick a pause from 1 min to 24 h, or the rest of the day.")
+    silent = _flag(silent is not None and silent, "Silence all notifications")
     end = pause.end_for(db, minutes, now)
-    how = "for the rest of the day" if minutes is None else f"for {pause.label(minutes)}"
-    change = (f"Pause all your blocks {how} (until {end:%H:%M}): every blocked site and app, limits, hours, "
+    change = (f"Pause all your blocks {pause.how_long(minutes)} (until {end:%H:%M}): every blocked site and app, limits, hours, "
               "modes, temporary and permanent blocks" + (", and silence all notifications" if silent else ""))
 
     def start():

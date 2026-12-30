@@ -48,6 +48,7 @@ An emergency unlock is there for when you really need it.
 - **Protection lists:** scam, malware and adult sites, updated daily, with an optional news list, SafeSearch and blocked words
 - **Modes:** work, study, focus with breaks, do not disturb, relax and custom modes, with a top bar menu
 - **Batch actions:** disable, enable, move to a group or remove several items together
+- **Pause:** all blocks off from the top bar, for 10 min to 4 h, an own time or the rest of the day
 - **Reminders:** bedtime, breaks and your own
 - **Screen time:** by app, site and category, with a calendar, export, and app and site details for the charts
 - **Categories:** productive, neutral, games, video, social, distracting and custom, with Video and Social included in Distracting blocks

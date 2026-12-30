@@ -54,7 +54,14 @@ def _status(ctx) -> dict:
     A snapshot is built for this call (about a millisecond), so a button that just changed something answers truthfully."""
     db, now = ctx.db, ctx.now()
     snap = snapshot.build(db, now)
-    return {**snap.public(), "clock_now": _iso(now), "draft": _draft(ctx, db), "tray_text": snap.tray.text}
+    return {**snap.public(), "clock_now": _iso(now), "draft": _draft(ctx, db), "tray_text": snap.tray.text,
+            "pause_text": _pause_text(db)}
+
+
+def _pause_text(db) -> str:
+    """The tooltip of the top bar's pause icon, with the saved length (pause.next_length)."""
+    length = pause.next_length(db)
+    return f"Pause blocks {pause.how_long(length['minutes'])}" + (" and silence notifications" if length["silent"] else "")
 
 
 # ---------------------------------------------------------------- reading
@@ -63,7 +70,7 @@ def _status(ctx) -> dict:
 def get_status(ctx):
     """The status snapshot's page part - running, off, pause, mode, blocks, antibypass, emergency, update,
     clock_offset (resident/snapshot.py PUBLIC_KEYS, the same words the `status` pushes use) - plus clock_now, draft
-    {dirty, autosave, change_summary} and tray_text."""
+    {dirty, autosave, change_summary}, tray_text and pause_text."""
     return _status(ctx)
 
 

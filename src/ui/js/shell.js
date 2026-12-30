@@ -9,6 +9,7 @@ import { router } from "./router.js";
 import { el, esc, ic, installControls, setText, toast, fmt } from "./ui.js";
 import { createRequestBar } from "./request_bar.js";
 import { wireModeMenu } from "./mode_menu.js";
+import { wirePauseButton } from "./pause_button.js";
 import { initUpdate } from "./update.js";   // R17: the update banner + dialog
 import { initShortcuts } from "./shortcuts.js";
 import "./challenge.js";   // R06: the challenge dialog (opens on a challenge_open push / needs-challenge event)
@@ -132,7 +133,8 @@ function renderTop(st) {
   const paused = !!st.pause && !off;
   $("tb-div2").hidden = off;
   $("tb-active").hidden = off || paused;
-  $("tb-pause").hidden = off || paused;
+  $("tb-pause-box").hidden = off || paused;
+  if (st.pause_text) { $("tb-pause-now").title = st.pause_text; $("tb-pause-now").setAttribute("aria-label", st.pause_text); }
   $("tb-paused").hidden = !paused;
   $("tb-resume").hidden = !paused;
   renderPauseLeft();
@@ -296,6 +298,7 @@ async function boot() {
   injectSprite();
   $("tb-prot-on").addEventListener("click", () => action("antibypass_switch_on"));
   $("tb-resume").addEventListener("click", () => action("pause_resume"));
+  wirePauseButton($("tb-pause-now"), $("tb-resume"), refreshStatus);
   $("tb-pause").addEventListener("click", () => router.go("antibypass", { focus: "pause" }));
   wireModeMenu($("tb-mode"), { go: (id, opts) => router.go(id, opts), refresh: refreshStatus });
   initShortcuts();                                // Ctrl+K search, Ctrl+N, Ctrl+F, Ctrl+1 to 9, ? and the Search button

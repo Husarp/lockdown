@@ -73,7 +73,8 @@ test("the actions follow the status", () => {
   assert.ok(titles({}).includes("Pause blocks") && !titles({}).includes("Resume blocks"));
   assert.ok(titles({ pause: { until: "2026-10-11T16:00:00" } }).includes("Resume blocks"));
   const off = titles({ off: "2026-10-11T15:00:00", pause: { until: "x" } });
-  assert.ok(off.includes("Turn Lockdown back on") && !off.includes("Resume blocks") && !off.includes("Pause blocks"));
+  assert.ok(off.includes("Turn Lockdown back on") && !off.includes("Resume blocks") && !off.some((t) => t.startsWith("Pause blocks")));
+  assert.ok(titles({ pause_text: "Pause blocks for 10 min" }).includes("Pause blocks for 10 min"));       // (the saved length)
   assert.ok(titles({ mode: { name: "Focus" } }).includes("Stop Focus"));
   assert.ok(titles({ antibypass: { status: "phrase" } }).includes("Unlock to edit"));
   assert.ok(titles({ antibypass: { status: "free", unlocked_until: "2026-10-11T16:00:00" } }).includes("Lock now"));
