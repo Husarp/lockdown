@@ -99,8 +99,8 @@ The page for users is the [README](../README.md).
 
 ## How it works
 
-- The **GUI + tray agent** (runs as you, starts hidden at login) writes the blocklist to `C:\ProgramData\Lockdown\config.db`
-  and shows notifications.
+- The **GUI + tray agent** (runs as you, starts hidden at login) shows the window and notifications, reads
+  `C:\ProgramData\Lockdown\config.db` and sends all changes to the service. Only the service writes the file.
 - The **enforcement service** (runs as SYSTEM) every 2 s:
   - evaluates the rules (permanent / by hours / temporary) and rewrites a marked `# >>> Lockdown` section in
     `C:\Windows\System32\drivers\etc\hosts`, redirecting blocked hostnames to `127.0.0.1`.
@@ -164,7 +164,7 @@ The page for users is the [README](../README.md).
   not enforced). Original settings are saved and restored on uninstall or with `service.py restore-dns`.
 - Service log: `C:\ProgramData\Lockdown\lockdown.log`.
 - **Data kept:** per-minute screen time, the switch log, blocked visits and reminder answers for 32 days; older days
-  are rolled into daily totals (kept forever) by the tray app once a day, so charts, streaks, the calendar and the
+  are rolled into daily totals (kept forever) by the service once a day. Charts, streaks, the calendar and the
   CSV export are unchanged. Only once 33 days with recorded data follow a day is it rolled up, so a wrong clock
   can't take recent detail. Limit usage, emergency unlocks, settings and rules are never pruned (`src/retention.py`).
 
@@ -281,3 +281,7 @@ are in `assets/fonts`.
 - Lockdown does not change the DNS settings of tunnel and VPN adapters, and the WFP filters allow the DNS servers of
   these adapters. Lookups that Windows sends to the DNS servers of a connected VPN skip the DNS filter. The hosts file
   still blocks the exact names on your list.
+- Anti-Bypass applies inside the app. An administrator can still stop the scheduled tasks. Only the service (SYSTEM)
+  and Administrators can write `config.db` and the online approvals inbox (`config.db.approvals`). The service undoes
+  changes to settings and blocks made by other programs. An administrator can still change `config.db` together with
+  the sealed copy. The usage history and the approvals inbox have no sealed copy.

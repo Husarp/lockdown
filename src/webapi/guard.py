@@ -100,6 +100,11 @@ class GuardService:
         self.secrets = challenge_secrets.Checker(db_provider)
         self.online_peer = lambda: ""
 
+    def knows(self, ticket) -> bool:
+        """Did this guard issue `ticket` (open now or ended lately)? Each process answers only its own tickets."""
+        with self._lock:
+            return isinstance(ticket, str) and (ticket == self._ticket or ticket in self._ended)
+
     def _now(self, db):
         if self._clock:
             return self._clock(db)

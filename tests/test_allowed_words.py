@@ -13,7 +13,7 @@ import keywords as kw
 import webapi
 from blocker import protection
 from monitor.word_guard import WordGuard
-from webapi import core, settings
+from webapi import backup_service, core, settings
 from webapi.guard import GuardService
 
 NOW = datetime(2026, 10, 12, 15, 0, 0)
@@ -204,7 +204,7 @@ def test_a_backup_carries_the_skip_list_and_restores_it(env, tmp_path):
     data = backup.export(env.db)
     path = tmp_path / "b.json"
     path.write_text(json.dumps(data), encoding="utf-8")
-    settings._check_shape(backup.load(str(path)))
+    backup_service.check_shape(backup.load(str(path)))
     set_cfg(env, allowed=[], allowed_words=[])
     backup.restore(env.db, backup.load(str(path)))
     assert cfg(env)["allowed"] == ["a.com", "b.com"] and cfg(env)["allowed_words"] == ["b.com"]
@@ -218,7 +218,7 @@ def test_an_old_backup_without_the_list_loads_with_every_entry_off(env, tmp_path
     path = tmp_path / "old.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     loaded = backup.load(str(path))
-    settings._check_shape(loaded)
+    backup_service.check_shape(loaded)
     backup.restore(env.db, loaded)
     assert cfg(env)["allowed"] == ["old.com"] and cfg(env)["allowed_words"] == []
 
@@ -228,7 +228,7 @@ def test_a_backup_with_a_damaged_skip_list_is_refused(env, bad):
     data = backup.export(env.db)
     data["settings"][protection.SETTINGS_KEY] = json.dumps({"allowed": ["a.com"], "allowed_words": bad})
     with pytest.raises(core.ApiError):
-        settings._check_shape(data)
+        backup_service.check_shape(data)
 
 
 def test_the_app_log_names_the_change():

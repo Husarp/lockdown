@@ -126,7 +126,8 @@ class Notices:
             with self._lock:
                 if self._db is None:
                     self._db = self.hub.open_db()
-                self._db.record_notification(self.hub.clock.wall(), str(message))
+                import service_writes      # (the service writes Notifications > History: notification_recorded)
+                service_writes.write(self._db, "notification_recorded", self.hub.clock.wall(), str(message))
             self._history_changed()
         except Exception as error:
             self.hub.report("Notification history", error)

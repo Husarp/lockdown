@@ -114,10 +114,15 @@ SEEN_KEY = "categories.steam_seen"     # the Steam games already given a categor
 def seed_games(db, exes) -> int:
     """Your installed games (exe names) go into Games unless you chose otherwise - each game only once, so changing
     one sticks. Games seeded as Distracting before that category existed are moved over, unless you have since
-    put them somewhere else."""
+    put them somewhere else. A game on your blocklist with no category counts as Distracting and moves to Games only
+    where all modes and rules still block the game (modes.keeps_protection)."""
     import json
+    import modes
     done = set(json.loads(db.get_setting(SEEN_KEY, "[]")))
     saved = db.categories()
+    items = db.list_items()
+    listed = [i for i in items if i["item_type"] == "app"]
+    mode_list = None
     added = 0
     if db.get_setting(GAMES_KEY, "") != "1":
         for exe in done:
@@ -129,8 +134,15 @@ def seed_games(db, exes) -> int:
         if exe in done:
             continue
         done.add(exe)
-        if ("app", exe) not in saved:
-            db.set_category("app", exe, "games")
-            added += 1
+        if ("app", exe) in saved:
+            continue
+        after = {**saved, ("app", exe): "games"}
+        if any(modes.item_category(i, saved) != modes.item_category(i, after) for i in listed):
+            mode_list = modes.load(db) if mode_list is None else mode_list
+            if not modes.keeps_protection(items, mode_list, saved, after):
+                continue
+        db.set_category("app", exe, "games")
+        saved = after
+        added += 1
     db.set_setting(SEEN_KEY, json.dumps(sorted(done)))
     return added

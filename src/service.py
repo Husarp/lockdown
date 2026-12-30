@@ -32,6 +32,7 @@ from logging.handlers import RotatingFileHandler
 import alerts
 import antibypass
 import applog
+import config_seal
 import enforcement_wake
 from blocker import apps, browser_policy, connections, data_acl, dnsfilter, firewall, hosts, list_seals, netlog, pause_request, protection, site_block
 from blocker import dns_adapters, firewall_legacy
@@ -39,9 +40,10 @@ import keywords
 from blocker.listener import BlockListener
 from db import Database
 from monitor.usage import COUNTED_KEY, MAX_GAP_SEC, MEMBERS_KEY
-from paths import APP_DIR, DATA_DIR, HOSTS_BACKUP_PATH, LOG_PATH
+from paths import APP_DIR, DATA_DIR, DB_PATH, HOSTS_BACKUP_PATH, LOG_PATH
 import pause
 from trusted_time import LAST_TRUSTED_KEY, OFFSET_KEY, ZONE_KEY, TrustedClock, utc_offset, zone_name, zone_step
+from ui_theme import ENGINE_KEY
 
 INTERVAL_SEC = 2
 CLOCK_JUMP_SEC = 60
@@ -1008,12 +1010,25 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
     if not ctypes.windll.shell32.IsUserAnAdmin():
         log.error("Not running as administrator - cannot write the hosts file")
         return 1
+    # config.db is compared with the seal (config_seal.py) before any other use. The first Database is open until the
+    # end of the process: SQLite deletes the WAL files after the last connection closes, and new ones get the data
+    # folder's permissions.
+    problems = data_acl.lock_service_files(DATA_DIR)
+    config_seal.start(DATA_DIR, DB_PATH, log, watch=cmd == "run")
+    db = Database()
+    approvals = None              # (the approvals file, open like db for the WAL files)
+    try:
+        import approval_store
+        approvals = approval_store.open_store(DB_PATH)
+    except Exception as error:
+        log.warning("Online approvals file: %s", error)
+    for problem in problems + data_acl.lock_database(DATA_DIR):
+        log.warning("Data folder permissions: %s", problem)
     if cmd == "restore-dns":
-        dns_adapters.restore(Database(), log)
+        dns_adapters.restore(db, log)
         return 0
     if cmd == "remove-policies":
         browser_policy.remove()
-        db = Database()
         dns_adapters.restore(db, log)
         legacy_removed = firewall_legacy.remove_legacy()   # (WFP filters end with the service's session)
         db.set_setting(FIREWALL_KEY, "{}")
@@ -1029,14 +1044,14 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
             return 1
         log.info("Browser policies, firewall rules, DNS filter and hosts-file entries removed")
         return 0
-    enforcer = Enforcer(Database())
+    enforcer = Enforcer(db)
     if cmd == "once":
         enforcer.enforce_once()
         return 0
     log.info("Service started")
     firewall_legacy.migrate(enforcer.db)
-    for problem in data_acl.lock_service_files(DATA_DIR):
-        log.warning("Data folder permissions: %s", problem)
+    enforcer.db.write("DELETE FROM settings WHERE key = ?", (ENGINE_KEY,))   # (main.forget_engine_choice: the tray
+    #                                                                          app may only read config.db now)
     from version import VERSION
     applog.set_source("service")
     applog.install_crash_hooks()
@@ -1049,6 +1064,8 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
     threading.Thread(target=netlog_loop, args=(enforcer,), daemon=True).start()
     threading.Thread(target=protection_loop, args=(enforcer,), daemon=True).start()
     stop = enforcer.stop = stop or threading.Event()
+    from webapi import service_methods     # the tray app's calls listed there run here, over the write pipe
+    service_methods.serve(stop, log.info)
     dns_thread = threading.Thread(target=dns_loop, args=(enforcer, stop), daemon=True)
     wake = enforcement_wake.Wake()
     try:

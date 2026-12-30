@@ -16,6 +16,7 @@ import webapi
 from monitor import win
 from resident import snapshot, workers
 from webapi import core
+from webapi import backup_service
 from webapi import settings as settings_api
 from webapi.guard import GuardService
 from db import Database
@@ -409,8 +410,8 @@ def backup_of(break_setting):
 
 def test_an_old_backup_without_the_list_loads_and_reads_as_the_default(tmp_path):
     old = json.dumps({k: v for k, v in reminders.DEFAULT_BREAK.items() if k != "allow"})
-    settings_api._check_shape(backup_of(old))
-    settings_api._check_shape(backup_of(None))
+    backup_service.check_shape(backup_of(old))
+    backup_service.check_shape(backup_of(None))
     import backup
     db = Database(tmp_path / "t.db")
     backup.restore(db, backup_of(old))
@@ -423,7 +424,7 @@ def test_a_backup_with_the_list_round_trips(tmp_path):
     db = Database(tmp_path / "a.db")
     reminders.save(db, reminders.BREAK_KEY, {**reminders.DEFAULT_BREAK, "allow": ["discord.exe"]})
     data_ = backup.export(db)
-    settings_api._check_shape(data_)
+    backup_service.check_shape(data_)
     other = Database(tmp_path / "b.db")
     backup.restore(other, data_)
     assert reminders.allowed_apps(reminders.load(other, reminders.BREAK_KEY, reminders.DEFAULT_BREAK)) == ["discord.exe"]
@@ -433,12 +434,12 @@ def test_a_backup_with_the_list_round_trips(tmp_path):
                                    ["x" * 300]])
 def test_a_backup_with_a_damaged_list_is_refused_before_anything_changes(allow):
     with pytest.raises(webapi.core.ApiError):
-        settings_api._check_shape(backup_of(json.dumps({"on": True, "allow": allow})))
+        backup_service.check_shape(backup_of(json.dumps({"on": True, "allow": allow})))
 
 
 def test_an_unreadable_break_setting_in_a_backup_is_not_a_reason_to_refuse_it():
-    settings_api._check_shape(backup_of("{not json"))
-    settings_api._check_shape(backup_of("[1, 2]"))
+    backup_service.check_shape(backup_of("{not json"))
+    backup_service.check_shape(backup_of("[1, 2]"))
 
 
 def test_the_cover_title_is_the_overlays():

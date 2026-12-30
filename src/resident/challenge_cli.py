@@ -13,6 +13,7 @@ Python decides everything (webapi/guard.py): the page only shows what GuardServi
 - `ask_in_main(win, ctx, changes, action)`: tray Exit and friends - run the action now if Anti-Bypass is "free", else
   show the main window and push `challenge_open` so the page opens the challenge.
 """
+import sys
 import threading
 from pathlib import Path
 from urllib.parse import quote
@@ -34,9 +35,10 @@ def challenge_text(argv: list[str]) -> str:
 
 def exit_code(ctx, text: str, show) -> int:
     """0 = nothing to pass or passed, 1 = cancelled, closed, in the wait, or outside the allowed hours.
-    `show(ticket)` returns when the challenge is over (window closed)."""
-    passed = []
-    reply = ctx.guard.request([text], lambda: passed.append(True), uninstall=True)
+    `show(ticket)` returns after the challenge window closes. The service's guard runs the challenge and has the
+    uninstaller's wait (webapi/uninstall_service.py). The window's challenge calls go through service_methods.route."""
+    from webapi import guard, service_methods
+    reply = service_methods.service_call(ctx, "uninstall_challenge", [text])
     data = reply.get("data") if reply.get("ok") else None
     if not (isinstance(data, dict) and data.get("needs_challenge")):
         return 0 if reply.get("ok") else 1
@@ -44,8 +46,9 @@ def exit_code(ctx, text: str, show) -> int:
     try:
         show(ticket)
     finally:
-        ctx.guard.cancel(ticket)        # (nothing left to cancel after a pass)
-    return 0 if passed else 1
+        service_methods.route(ctx, "challenge_cancel", guard.challenge_cancel, (ticket,))   # (none left after a pass)
+    passed = service_methods.service_call(ctx, "uninstall_passed", [ticket])
+    return 0 if passed.get("ok") and passed.get("data") is True else 1
 
 
 def standalone_api(ctx, close_window):
@@ -72,6 +75,9 @@ def run(argv: list[str]) -> int:
     from resident.assets import AssetServer
 
     ctx = webapi.make_context()
+    if sys.platform == "win32":     # the uninstaller's challenge is the service's (exit_code)
+        from blocker import write_pipe
+        ctx.writes = write_pipe.Client()
     server = AssetServer(log=diag.note)
     ready, gave_up = threading.Event(), []
     ctx.on_page_ready = lambda name: ready.set()

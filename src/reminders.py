@@ -17,6 +17,7 @@ from pathlib import Path
 import challenges
 import emergency
 import pause
+import service_writes
 from rules import TIME_FMT, days_text, parse_hhmm
 
 TICK_SEC = 5
@@ -586,6 +587,10 @@ class Engine:
         running."""
         return seconds * (2 if self.backed_off.get(key) == now.date() else 1)
 
+    def _logged(self, what: str, result: str, now: datetime):
+        """One line of the reminder log, written by the service (reminder_logged; log() below writes it there)."""
+        service_writes.write(self.db, "reminder_logged", what, result, now=now)
+
     def _dismissed(self, key: str, name: str, now: datetime):
         """A reminder you keep waving away is noise. After BACKOFF_AFTER in a row it asks half as often for the
         rest of the day, and says so once. Doing it (or taking the break) starts the count again."""
@@ -666,7 +671,7 @@ class Engine:
                 self.break_until = None
                 self.break_snoozes = 0
                 self.ui.break_end()
-                log(self.db, "break", "emergency", now)
+                self._logged("break", "emergency", now)
             if idle_sec >= BREAK_RESET_SEC:
                 self.continuous = 0
             elif using and b["on"]:
@@ -678,14 +683,14 @@ class Engine:
                 self.break_until = None
                 self.continuous = 0
                 self.break_snoozes = 0
-                log(self.db, "break", "taken", now)
+                self._logged("break", "taken", now)
             return
         if not b["on"]:
             self.continuous = 0
             return
         if idle_sec >= BREAK_RESET_SEC:
             if self.continuous >= 10 * 60:   # a real stretch of use, then away = a break
-                log(self.db, "break", "away", now)
+                self._logged("break", "away", now)
             self.continuous = 0
             self._close("break")
         elif using:
@@ -755,7 +760,7 @@ class Engine:
         self.break_snoozes = 0
         self._close("break")
         self.ui.break_start(self.break_until)
-        log(self.db, "break", "started", now)
+        self._logged("break", "started", now)
 
     # ---------- sleep ----------
 
@@ -969,23 +974,23 @@ class Engine:
                 else:                                   # gentle: trust you took it
                     self.continuous = 0
                     self.break_snoozes = 0
-                    log(self.db, "break", "taken", now)
+                    self._logged("break", "taken", now)
                 self.streak["break"] = 0
                 for rid in folded:                      # up and away: not "done" (that is yours to say), not skipped
-                    log(self.db, rid, "with break", now)
+                    self._logged(rid, "with break", now)
                     self.streak[rid] = 0
             elif action == "snooze":
                 self.break_snoozes += 1
                 self.snoozed["break"] = now + timedelta(seconds=b.get("snooze_sec", 300))
-                log(self.db, "break", "snoozed", now)
+                self._logged("break", "snoozed", now)
                 self.folded = folded                    # they come back with it
             elif action == "dismiss":
                 self.continuous = 0     # skipped, not taken: it asks again after another full stretch of use
                 self.break_snoozes = 0
-                log(self.db, "break", "dismissed", now)
+                self._logged("break", "dismissed", now)
                 self._dismissed("break", "Time for a break", now)
                 for rid in folded:
-                    log(self.db, rid, "dismissed", now)
+                    self._logged(rid, "dismissed", now)
                     if rid in by_id:
                         self._dismissed(rid, by_id[rid]["text"], now)
         elif key == "sleep" and (action == "emergency" or action.startswith("emergency:")):
@@ -993,14 +998,14 @@ class Engine:
             # "emergency": the shortest kind with a use left) pauses the bedtime and break alerts for its length.
             # The bedtime settings themselves are not touched.
             try:
-                tier = action.partition(":")[2] or emergency.shortest_left(self.db, now)
-                self.paused = emergency.unlock(self.db, [], now, alerts=True, tier=tier)
-            except ValueError as e:
+                until = service_writes.write(self.db, "bedtime_emergency", action.partition(":")[2] or None, now=now)
+                self.paused = datetime.fromisoformat(until)       # (emergency.unlock, in the service)
+            except service_writes.Refused as e:
                 self.ui.toast(str(e))
                 self.answer("sleep", "dismiss")   # (as if dismissed: back on the escalation)
                 return
             self.ui.close("sleep")   # a bedtime screen that came back while you were confirming goes too
-            log(self.db, "sleep", "emergency", now)
+            self._logged("sleep", "emergency", now)
             self.ui.toast(f"Emergency: bedtime and break alerts paused until {self.paused:%H:%M}.")
         elif key == "sleep":
             s = load(self.db, SLEEP_KEY, DEFAULT_SLEEP)
@@ -1010,15 +1015,15 @@ class Engine:
                 nkey = bed.strftime(TIME_FMT)
                 if action == "off_tonight":                 # behind the challenge: no more tonight
                     self.sleep_next[nkey] = wake
-                    log(self.db, "sleep", "off tonight", now)
+                    self._logged("sleep", "off tonight", now)
                 elif action == "back":                      # backed out of Disable alerts / Emergency while
                     self.sleep_next[nkey] = now              # Dismiss was still waiting: straight back
                 elif action.startswith("snooze:"):          # behind the challenge: your own amount
                     self.sleep_next[nkey] = now + timedelta(minutes=max(1, int(action.split(":", 1)[1])))
-                    log(self.db, "sleep", "snoozed", now)
+                    self._logged("sleep", "snoozed", now)
                 else:                                        # "dismiss": back after the escalating interval
                     self.sleep_next[nkey] = now + timedelta(seconds=self._sleep_interval(s, bed, now))
-                    log(self.db, "sleep", "dismissed", now)
+                    self._logged("sleep", "dismissed", now)
         elif key.startswith("custom:"):
             by_id = {x["id"]: x for x in custom_list(self.db)}
             for rid in self.grouped.pop(key, [key.split(":", 1)[1]]):   # one answer for everything it showed
@@ -1028,7 +1033,7 @@ class Engine:
                 if action == "done":
                     self.snoozes_used.pop(key, None)
                     self.streak[rid] = 0
-                    log(self.db, rid, "done", now)
+                    self._logged(rid, "done", now)
                     self.done_today[(rid, now.date())] = self.done_today.get((rid, now.date()), 0) + 1
                     self.counters[rid] = 0
                     if r["check"]:
@@ -1036,17 +1041,17 @@ class Engine:
                 elif action == "snooze":
                     self.snoozes_used[key] = self.snoozes_used.get(key, 0) + 1
                     self.snoozed[key] = now + timedelta(minutes=r["snooze"])
-                    log(self.db, rid, "snoozed", now)
+                    self._logged(rid, "snoozed", now)
                 elif action == "dismiss":
                     # Skip this one. Nothing counts as done, so the daily limit is untouched and no "did you
                     # actually do it?" follows; the next one comes at its normal time, which the interval
                     # counter (reset when it fired) and `fired` already arrange.
                     self.snoozes_used.pop(key, None)
-                    log(self.db, rid, "dismissed", now)
+                    self._logged(rid, "dismissed", now)
                     self._dismissed(rid, r["text"], now)
         elif key.startswith("check:"):
             rid = key.split(":", 1)[1]
-            log(self.db, rid, "really done" if action == "yes" else "not done", now)
+            self._logged(rid, "really done" if action == "yes" else "not done", now)
             if action == "no":
                 r = next((x for x in custom_list(self.db) if x["id"] == rid), None)
                 if r:

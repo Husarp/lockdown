@@ -38,6 +38,8 @@ _MAX_RESPONSE = 2 * 1024 * 1024
 _POLL_BATCH = 10
 _MAX_PER_TOPIC = 32
 _TIMEOUT = 5
+_PROTECTED = "dpapi:"                # a signing key protected with Windows DPAPI for the account that stored it
+_ENTROPY = b"Lockdown supervisor signing key"
 
 
 def _pack(value):
@@ -95,6 +97,33 @@ def generate_pair() -> tuple[dict, str]:
     return {**public_fields, "role": "supervisor", "signing_key": _encode(private_bytes)}, invitation
 
 
+def protect_profile(profile: dict) -> dict:
+    """`profile` with its signing key protected for this Windows account (DPAPI): another account on this PC can't
+    read it back. A key protected already, a profile without one, or a PC without DPAPI gives `profile` itself."""
+    key = profile.get("signing_key")
+    if not isinstance(key, str) or key.startswith(_PROTECTED):
+        return profile
+    try:
+        import win32crypt
+    except ImportError:
+        return profile
+    blob = win32crypt.CryptProtectData(key.encode("ascii"), None, _ENTROPY, None, None, 0x1)  # CRYPTPROTECT_UI_FORBIDDEN
+    return {**profile, "signing_key": _PROTECTED + _encode(blob)}
+
+
+def _signing_key(profile) -> bytes:
+    value = profile.get("signing_key")
+    if isinstance(value, str) and value.startswith(_PROTECTED):
+        import pywintypes
+        import win32crypt
+        try:
+            value = win32crypt.CryptUnprotectData(_decode(value[len(_PROTECTED):]), _ENTROPY, None, None, 0x1)[1]
+            value = value.decode("ascii")
+        except (pywintypes.error, ValueError, UnicodeError):
+            raise ValueError("The signing key of this pairing can't be read by this Windows account.") from None
+    return _key_bytes(value)
+
+
 def new_cloudflare_pair(transport):
     profile, _invitation = generate_pair()
     supervisor, requester = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -147,7 +176,7 @@ def seal(profile, kind, message: dict) -> str:
         raise ValueError("Invalid approval message.")
     body = _pack([1, profile["id"], kind, message])
     if kind == "decision":
-        private = Ed25519PrivateKey.from_private_bytes(_key_bytes(profile.get("signing_key")))
+        private = Ed25519PrivateKey.from_private_bytes(_signing_key(profile))
         body = private.sign(body) + body
     ciphertext = Fernet(profile["encryption_key"]).encrypt(body)
     if len(ciphertext) > _MAX_MESSAGE:

@@ -419,6 +419,37 @@ def test_connect_is_refused_without_a_good_preview(env):
     assert call(env, "protection_connect", "X", "https://example.com/l.txt", "token")["ok"] is False
 
 
+def test_connect_is_written_by_the_service_with_what_this_process_previewed(env, monkeypatch):
+    token = _preview(env, monkeypatch)
+    sent, answer = [], [{"ok": False, "error": "You can connect at most 20 lists."}]
+
+    class Writes:                              # (the write pipe to the service)
+        def call(self, name, args):
+            sent.append((name, args))
+            return answer[0], []
+    env.writes = Writes()
+    reply = call(env, "protection_connect", "  Crypto  ", "https://example.com/list.txt", token)
+    assert reply["ok"] is False and reply["error"] == "You can connect at most 20 lists."
+    answer[0] = {"ok": True, "data": {"key": "c1", "name": "Crypto", "count": 1234, "text": "Connected"}}
+    assert data(env, "protection_connect", "  Crypto  ", "https://example.com/list.txt", token)["key"] == "c1"
+    assert sent == [("protection_connect_apply", ["Crypto", "https://example.com/list.txt", 1234])] * 2
+    assert call(env, "protection_connect", "Again", "https://example.com/list.txt", token)["ok"] is False   # (used)
+    assert cfg(env)["custom"] == []            # (nothing written in this process)
+
+
+def test_the_services_side_of_connect_checks_the_address_the_name_and_the_count(env):
+    from webapi import service_methods
+    url = "https://example.com/l.txt"
+    for args in (["X", "ftp://example.com/l.txt", 5], [7, url, 5], ["X", url, 0], ["X", url, True], ["X", url, "5"],
+                 ["X", url, api.MAX_CONNECT_COUNT + 1], ["X", url]):
+        assert service_methods.service_call(env, "protection_connect_apply", args)["ok"] is False, args
+    assert cfg(env)["custom"] == []
+    reply = service_methods.service_call(env, "protection_connect_apply", ["  My   list ", url, 5])
+    assert reply["ok"] and reply["data"]["text"] == "Connected My list (5 sites). The download takes a few seconds."
+    assert cfg(env)["custom"] == [{"key": reply["data"]["key"], "name": "My list", "url": url}]
+    assert reply["data"]["key"] in cfg(env)["enabled"]
+
+
 def test_at_most_two_previews_run_at_once(env, monkeypatch):
     import threading
     gate = threading.Event()

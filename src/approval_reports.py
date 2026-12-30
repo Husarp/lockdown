@@ -1,4 +1,7 @@
-"""Short-lived, structured diagnostics for the supervisor relay."""
+"""Short-lived, structured diagnostics for the supervisor relay.
+Reason: the owner can send relay errors and application faults to the approval server as error reports, by hand or
+automatically, for up to 7 days (MAX_AGE).
+Defines: MAX_AGE, MERGE_WINDOW, RETRY_DELAY, MAX_REPORTS, APP_CODES, SCHEMA, RelayError, Reports."""
 import uuid
 from time import time
 
@@ -100,18 +103,28 @@ class Reports:
         if not changed:
             raise ApiError("This report has already been sent or expired.")
 
-    def flush(self, send_report, send_application=None):
+    def next_due(self, pairs, application):
+        """The next queued report with a sender (pairs: the relay of a pairing, application: the app's own reports),
+        or None. The report is held back for RETRY_DELAY after a failed send."""
         now = int(time())
         with self._db(write=True) as db:
             db.execute("DELETE FROM relay_reports WHERE first_seen<=?", (now - MAX_AGE,))
             row = db.execute("""SELECT * FROM relay_reports WHERE queued>0 AND sent=0 AND retry_at<=?
                                 AND ((category='application' AND ?) OR (category<>'application' AND ?))
-                                ORDER BY rowid LIMIT 1""", (now, bool(send_application), bool(send_report))).fetchone()
+                                ORDER BY rowid LIMIT 1""", (now, bool(application), bool(pairs))).fetchone()
             if row is None:
-                return False
+                return None
             db.execute("UPDATE relay_reports SET retry_at=? WHERE id=?", (now + RETRY_DELAY, row["id"]))
-        sender = send_application if row["category"] == "application" else send_report
-        sender({key: row[key] for key in _FIELDS})
+        return {key: row[key] for key in _FIELDS}
+
+    def mark_sent(self, report_id):
         with self._db(write=True) as db:
-            db.execute("UPDATE relay_reports SET queued=0, sent=1 WHERE id=?", (row["id"],))
+            db.execute("UPDATE relay_reports SET queued=0, sent=1 WHERE id=?", (report_id,))
+
+    def flush(self, send_report, send_application=None):
+        fields = self.next_due(bool(send_report), bool(send_application))
+        if fields is None:
+            return False
+        (send_application if fields["category"] == "application" else send_report)(fields)
+        self.mark_sent(fields["id"])
         return True

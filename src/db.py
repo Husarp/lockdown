@@ -375,14 +375,30 @@ def _write(fn):
 
 
 class Database:
-    def __init__(self, path: Path = DB_PATH, ui: bool = False):
+    def __init__(self, path: Path = DB_PATH, ui: bool = False, service: bool = False):
         """ui=True for the window's own connection: a short busy timeout, so a lock held by the service or a
         worker never freezes the window for 10 s. Settings written while locked are kept in memory (and read
-        back from there) and written by a background thread as soon as the lock is free - never lost."""
+        back from there) and written by a background thread as soon as the lock is free, never lost.
+        service=True for the service's own connections (webapi/service_methods.ServiceContext,
+        webapi/resident_ops.database_migrate, config_seal.py): they write config.db themselves, also in a test that
+        runs the tray app and the service in one process."""
+        import service_writes
+        agent = service_writes.through_service() and not service     # (the tray app: its writes go to the service)
         path.parent.mkdir(parents=True, exist_ok=True)
+        if agent and not Path(path).exists():
+            service_writes.write(None, "database_migrate")       # (the agent: the service makes config.db)
         self.path, self.ui = Path(path), ui
+        # The tray app opens config.db read-only. Only SYSTEM and Administrators may write the file
+        # (blocker/data_acl.py), and a write from here raises an error.
+        self.read_only = agent
         # (the long timeout while opening: right after an update the service may be busy creating the indexes)
-        self.conn = sqlite3.connect(path, timeout=BUSY_SEC, check_same_thread=False)
+        if self.read_only:
+            self.conn = sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True, timeout=BUSY_SEC,
+                                        check_same_thread=False)
+        else:          # (the service's connections update the seal of config.db: config_seal.py)
+            import config_seal
+            self.conn = sqlite3.connect(path, timeout=BUSY_SEC, check_same_thread=False,
+                                        factory=config_seal.SealedConnection)
         self.conn.row_factory = sqlite3.Row
         self._write_depth = 0
         self._items = None                            # (items_version, list_items() result)
@@ -393,6 +409,11 @@ class Database:
         self._flushing = False
         self._wal(BUSY_SEC)
         self.conn.execute("PRAGMA foreign_keys=ON")
+        if agent and self._behind():
+            service_writes.write(self, "database_migrate")    # (the agent: the service updates config.db)
+            if self._behind():
+                raise sqlite3.OperationalError("config.db is from an older version of Lockdown, and the service "
+                                               "did not update the file")
         self._migrate()
         has_quota, has_categories = self.conn.execute(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quota_pauses'), "
@@ -403,6 +424,15 @@ class Database:
             self._unassigned_categories()
         if ui:
             self.conn.execute(f"PRAGMA busy_timeout={int(UI_BUSY_SEC * 1000)}")
+
+    def _behind(self) -> bool:
+        """Does config.db still need what _migrate, _migrate_quota or _unassigned_categories do?"""
+        if self.conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            return True
+        has_quota, has_categories = self.conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quota_pauses'), "
+            "EXISTS(SELECT 1 FROM settings WHERE key = 'categories.unassigned' AND value = '1')").fetchone()
+        return not (has_quota and has_categories)
 
     def _unassigned_categories(self):
         """Move legacy Neutral choices once; later deliberate Neutral choices stay put.
@@ -428,6 +458,8 @@ class Database:
         while True:
             try:
                 if str(self.conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "wal":
+                    if self.read_only:        # (the service sets WAL mode, and this connection is read-only)
+                        return
                     self.conn.execute("PRAGMA journal_mode=WAL")
                 return
             except sqlite3.OperationalError as e:
@@ -926,7 +958,8 @@ class Database:
             for owner, bucket in targets:
                 self.conn.execute(
                     "INSERT INTO usage (owner, bucket, seconds, day) VALUES (?, ?, ?, ?) "
-                    "ON CONFLICT(owner, bucket) DO UPDATE SET seconds = seconds + excluded.seconds",
+                    "ON CONFLICT(owner, bucket) DO UPDATE SET seconds = seconds + excluded.seconds, "
+                    "day = max(day, excluded.day)",
                     (owner, bucket, seconds, day.isoformat()))
 
     @_write
@@ -939,9 +972,10 @@ class Database:
             self._insert_tracked(usage, activity, switches, settings)
 
     def _insert_tracked(self, usage, activity, switches, settings):
+        # usage_lookup loads recent rows by the latest date each row was written on.
         self.conn.executemany(
             "INSERT INTO usage (owner, bucket, seconds, day) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT(owner, bucket) DO UPDATE SET seconds = seconds + excluded.seconds",
+            "ON CONFLICT(owner, bucket) DO UPDATE SET seconds = seconds + excluded.seconds, day = max(day, excluded.day)",
             [(owner, bucket, seconds, day.isoformat() if isinstance(day, date) else day)
              for owner, bucket, day, seconds in usage])
         self.conn.executemany(
@@ -1284,7 +1318,9 @@ class Database:
         dropped by a newer one."""
         conn, logged = None, False
         try:
-            conn = sqlite3.connect(self.path, timeout=BUSY_SEC, isolation_level=None)
+            import config_seal       # (a setting written later is sealed like any other: config_seal.py)
+            conn = sqlite3.connect(self.path, timeout=BUSY_SEC, isolation_level=None,
+                                   factory=config_seal.SealedConnection)
             while True:
                 with self._pending_lock:
                     batch = dict(self._pending)

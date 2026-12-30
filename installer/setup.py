@@ -300,6 +300,8 @@ def data_folder(log):
     run("icacls", str(DATA_DIR), "/grant", "*S-1-5-32-545:(OI)(CI)M", check=True)
     for problem in data_acl.lock_service_files(DATA_DIR, run=lambda *args: run("icacls", *args)):
         log(f"Data folder permissions: {problem}")
+    for problem in data_acl.lock_database(DATA_DIR, run=lambda *args: run("icacls", *args)):
+        log(f"Data folder permissions: {problem}")
 
 
 def register_service(log):
@@ -627,8 +629,9 @@ UNINSTALL_WEIGHTS = (35, 25, 25, 10, 5)
 
 
 def uninstall(log, at=None):
-    """Undo what the install did to Windows. DATA_DIR (config.db, logs) is never touched: a new install reads it as it
-    is (keep_data)."""
+    """Undo the Windows changes of the install. The files in DATA_DIR (config.db, logs) are not deleted, and a new
+    install reads them as they are (keep_data). config.db and the WAL files get the data folder's permissions back for
+    any Lockdown version installed later."""
     at = at or (lambda step, fraction=0.0, name=None: None)
     service_exe = str(INSTALL_DIR / "LockdownService.exe")
     at(0)
@@ -638,6 +641,8 @@ def uninstall(log, at=None):
     run(service_exe, "restore-dns")
     run(service_exe, "remove-policies")
     at(2)
+    for problem in data_acl.unlock_database(DATA_DIR, run=lambda *args: run("icacls", *args)):
+        log(f"Data folder permissions: {problem}")
     log("Removing the service and tasks...")
     run(service_exe, "remove")
     run("sc", "delete", SERVICE)

@@ -213,6 +213,7 @@ GENERAL = {"changes": ["Allow YouTube"], "operation": {}, "expires_at": "9999-12
 
 @pytest.mark.parametrize("minutes", [30, 120, 11 * 60, 3 * 24 * 60])
 def test_a_request_for_today_expires_on_both_desktops_when_its_time_ends(desktops, minutes):
+    from approval_worker import EXPIRED         # (imported after supervisor_requests: approval_worker.py imports webapi)
     _, requester, supervisor, _ = desktops
     end = NOW + timedelta(minutes=minutes)
     requester.request = lambda operation=None: {**GENERAL, "expires_at": end.isoformat(), "expiry_reason": LIMIT_RESET}
@@ -229,7 +230,7 @@ def test_a_request_for_today_expires_on_both_desktops_when_its_time_ends(desktop
     supervisor.inbox.tick()
     assert supervisor.inbox.waiting() == []
     shown, asked = supervisor.inbox.get()["incoming"][0], requester.inbox.get()["outgoing"][0]
-    assert (shown["status"], shown["reason"]) == ("expired", supervisor_requests.EXPIRED)
+    assert (shown["status"], shown["reason"]) == ("expired", EXPIRED)
     assert (asked["status"], asked["reason"]) == ("expired", LIMIT_RESET)
 
 

@@ -261,10 +261,12 @@ def build_api(ctx: Context, reg: Registry = None):
     """The object pywebview gets as js_api: one method per registered name and NOTHING else - `dir()` lists only
     those, and any other attribute (db, window, _private, __class__ ...) raises AttributeError, because pywebview
     resolves the function name sent by the page with getattr on this object."""
+    from . import service_methods
     reg = reg or registry
     methods = {}
     for name, (fn, _kind) in reg._methods.items():
-        methods[name] = _exposed_function(name, (lambda fn: lambda *args: dispatch(ctx, fn, args))(fn))
+        call = (lambda name, fn: lambda *args: service_methods.route(ctx, name, fn, args))(name, fn)
+        methods[name] = _exposed_function(name, call)
     names = frozenset(methods)
 
     def __getattribute__(self, attr):

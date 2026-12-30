@@ -75,8 +75,18 @@ def load(path: str) -> dict:
     """Read and check a backup file. Raises ValueError if it isn't one."""
     try:
         with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+            text = f.read()
     except (OSError, ValueError) as e:
+        raise ValueError(f"Couldn't read that file ({e}).") from None
+    return loads(text)
+
+
+def loads(text: str) -> dict:
+    """Check the text of a backup, read from a file by load() or sent by the tray app. Raises ValueError for any other
+    text."""
+    try:
+        data = json.loads(text)
+    except ValueError as e:
         raise ValueError(f"Couldn't read that file ({e}).") from None
     if (not isinstance(data, dict) or data.get("lockdown") not in range(OLDEST, FORMAT + 1)
             or not isinstance(data.get("items"), list)):

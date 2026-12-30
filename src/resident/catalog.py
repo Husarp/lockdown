@@ -197,11 +197,11 @@ class AppCatalog:
         self.on_ready()
 
     def _seed(self, exes: list):
+        import service_writes
         from db import Database
-        from importer import distracting
         db = Database(self.db_path) if self.db_path else Database()
         try:
-            distracting.seed_games(db, exes)
+            service_writes.write(db, "games_seed", list(exes))      # (importer.distracting.seed_games)
         finally:
             db.close()
 

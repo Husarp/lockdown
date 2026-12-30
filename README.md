@@ -68,6 +68,7 @@ An emergency unlock is there for when you really need it.
 - **Other DNS servers** are blocked while Lockdown checks site lookups. DNS servers from a connected VPN are allowed.
 - **Limits** count only what is in front of you. Time on sites is counted in Chrome, Edge, Brave and Firefox.
 - **Loosening a rule** asks for the challenge you chose, such as typing a long text or waiting for certain hours.
+- **Rules and settings** are saved by the service. Programs without administrator rights have read access only, and the service undoes changes made outside Lockdown.
 
 </details>
 

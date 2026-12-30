@@ -15,7 +15,7 @@ import pause
 import ui_theme
 from resident import snapshot
 
-from . import core
+from . import core, service_methods
 from .core import ApiError
 
 HEARTBEAT_KEY = "service_heartbeat"     # service.HEARTBEAT_KEY (not imported: service.py pulls in the whole enforcer)
@@ -214,17 +214,24 @@ def _poke(ctx):
         worker.poke()
 
 
+def _done(reply):
+    """A service operation's answer: its error as an ApiError."""
+    if not reply.get("ok"):
+        raise ApiError(reply.get("error") or "Not allowed.")
+
+
 @core.tighten
 def antibypass_switch_on(ctx):
-    """Turn Lockdown back on after it was switched off. Never needs the challenge (it only adds protection)."""
-    antibypass.switch_on(ctx.db)
+    """Turn Lockdown back on after it was switched off. Never needs the challenge (it only adds protection). The
+    service writes it (lockdown_on)."""
+    _done(service_methods.service_call(ctx, "lockdown_on", []))
     _poke(ctx)
     return _status(ctx)
 
 
 @core.tighten
 def pause_resume(ctx):
-    """End "Pause my blocks" early: blocking is back on at once. Always free."""
-    pause.resume(ctx.db)
+    """End "Pause my blocks" early: blocking is back on at once. Always free. The service writes it (pause_end)."""
+    _done(service_methods.service_call(ctx, "pause_end", []))
     _poke(ctx)
     return _status(ctx)

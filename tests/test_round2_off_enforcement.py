@@ -33,7 +33,7 @@ def test_global_off_removes_safe_browser_policies_and_on_restores_them(tmp_path,
 @pytest.mark.parametrize("blocked_by", ["words", "site"])
 def test_global_off_stops_word_guard_and_on_restores_it(tmp_path, monkeypatch, blocked_by):
     # Change only the default database path; the worker opens its real Database.
-    monkeypatch.setattr(Database.__init__, "__defaults__", (tmp_path / "config.db", False))
+    monkeypatch.setattr(Database.__init__, "__defaults__", (tmp_path / "config.db",) + Database.__init__.__defaults__[1:])
     db = Database()
     if blocked_by == "site":
         keywords.save(db, {**keywords.settings(db), "enabled": False})
@@ -74,7 +74,7 @@ def test_global_off_stops_word_guard_and_on_restores_it(tmp_path, monkeypatch, b
 
 
 def test_global_off_disables_dns_safe_targets_and_restores_them(tmp_path, monkeypatch):
-    monkeypatch.setattr(Database.__init__, "__defaults__", (tmp_path / "config.db", False))
+    monkeypatch.setattr(Database.__init__, "__defaults__", (tmp_path / "config.db",) + Database.__init__.__defaults__[1:])
     db = Database()
     enforcer = service.Enforcer(db)
     snapshots = []

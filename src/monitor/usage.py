@@ -23,6 +23,7 @@ import modes
 import pause
 import site_categories
 import json
+import service_writes
 
 from blocker.apps import (PROTECTED, app_folder, exe_name, in_folder, interpreter, is_hosted, kills, list_processes,
                           names_of)
@@ -573,12 +574,14 @@ class UsageTracker(threading.Thread):
         opening_target = self.openings[0][:2] if self.openings else None
         start = datetime.fromtimestamp(self.mark_ts) if self.mark_ts is not None else None
         end = datetime.fromtimestamp(mark) if mark is not None else None
+        from webapi.usage_service import batch_of
         if end is None:
             if activity or self.switches:
-                db.add_tracked(activity=activity, switches=self.switches)
+                service_writes.write(db, "usage_flush", batch_of(None, [], [], activity, self.switches))
         elif self.pending or self.openings or activity or self.switches or mark != self.mark_ts:
             spans = [(target, lo, hi) for target, (_, pieces) in self.pending.items() for lo, hi in pieces]
-            db.commit_quota(COUNTED_KEY, end, spans, self.openings, activity, self.switches)
+            service_writes.write(db, "usage_flush", batch_of(mark, spans, self.openings, activity, self.switches),
+                                 now=end)                        # (db.commit_quota, in the service)
         self.pending, self.openings, self.activity, self.switches = {}, [], {}, []
         self.unflushed, self.urgent = 0.0, False
         if mark is not None:

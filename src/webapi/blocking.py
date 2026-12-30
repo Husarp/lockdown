@@ -556,10 +556,8 @@ def blocking_block_now(ctx, owner_id, choice="hour", until=None, group=False):
         except ValueError as e:
             raise ApiError(str(e)) from e
         owner = (d.saved_groups if group else d.saved_items)[owner_id]
-        name = owner["name"] if group else owner["display_name"]
         note = _block_now_notes(ctx, owner, group, now)
         text = f"Block saved until {_short_when(datetime.strptime(saved_end, TIME_FMT))}."
-        applog.record("change", f"{name}: {text}", ctx.db)
     return {"until": saved_end.replace(" ", "T"), "text": " ".join([text, note]).strip()}
 
 

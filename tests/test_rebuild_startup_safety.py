@@ -683,10 +683,13 @@ def challenge_env(tmp_path, monkeypatch):
     import antibypass as ab
     from resident import challenge_cli
     from webapi.guard import GuardService
+    from webapi import service_methods
     ctx = webapi.make_context(tmp_path / "t.db")
     ctx.guard = GuardService(lambda: ctx.db, rng=random.Random(3))
     ab.save(ctx.db, {**ab.settings(ctx.db), "phrase": True, "length": 30})        # (a challenge is needed)
     monkeypatch.setattr(webapi, "make_context", lambda: ctx)
+    service_context = service_methods.make_service_context            # (the service runs the challenge: on t.db too)
+    monkeypatch.setattr(service_methods, "make_service_context", lambda db_path=None, clock=None: service_context(ctx.db.path, clock))
     monkeypatch.setattr(windows, "storage_dir", lambda: tmp_path)
     monkeypatch.setattr(challenge_cli, "READY_SEC", 0.3)
     retries, boxes, order = [], [], []

@@ -96,9 +96,13 @@ class Draft:
 
     @autosave.setter
     def autosave(self, on: bool):
-        self.db.set_setting(AUTOSAVE_KEY, "1" if on else "0")
+        self._write_autosave(on)
         if on and self.dirty:
             self.save()
+
+    def _write_autosave(self, on: bool):
+        """(The agent's WebDraft has the service write it.)"""
+        self.db.set_setting(AUTOSAVE_KEY, "1" if on else "0")
 
     @property
     def dirty(self) -> bool:
@@ -265,7 +269,7 @@ class Draft:
         pending = self.groups if group else self.items
         if owner_id not in saved or owner_id not in pending:
             raise ValueError("Save this item or group before using Block now.")
-        end = self.db.block_now(owner_id, until.strftime(TIME_FMT), group)
+        end = self._write_block_now(owner_id, until.strftime(TIME_FMT), group)
         rule = {"rule_type": "temporary", "temp_until": end}
         saved[owner_id]["rules"] = [r for r in saved[owner_id]["rules"] if r["rule_type"] != "temporary"] + [rule]
         # Preserve a longer pending temporary block, including a duration whose clock hasn't started yet.
@@ -277,6 +281,10 @@ class Draft:
                                      + [copy.deepcopy(chosen)])
         self._notify("saved")
         return end
+
+    def _write_block_now(self, owner_id: int, until: str, group: bool) -> str:
+        """(The agent's WebDraft has the service write it.)"""
+        return self.db.block_now(owner_id, until, group)
 
     def loosening(self) -> list[str]:
         """The unsaved edits that loosen a block (removed items, higher limits, ...)."""

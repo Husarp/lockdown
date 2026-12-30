@@ -396,7 +396,7 @@ def test_word_guard_thread_reader_and_effective_site_flags(tmp_path, monkeypatch
 
     monkeypatch.setattr(monitor, "tab_reader", SimpleNamespace(TabReader=Reader), raising=False)
     monkeypatch.setattr(uiautomation, "UIAutomationInitializerInThread", nullcontext, raising=False)
-    monkeypatch.setattr(Database.__init__, "__defaults__", (path, False))
+    monkeypatch.setattr(Database.__init__, "__defaults__", (path,) + Database.__init__.__defaults__[1:])
     monkeypatch.setattr(word_guard.keywords, "settings_shared", lambda db: OFF)
     monkeypatch.setattr(win, "foreground", lambda: (5, "chrome.exe"))
     monkeypatch.setattr(win, "press", lambda *args: events.append("back") or True)

@@ -41,6 +41,7 @@ from resident import selftest
 from resident.assets import AssetServer
 from webapi import about, categories, core, guard
 from webapi import draft as drafts
+from webapi import backup_service
 from webapi import settings as settings_api
 from webapi.guard import GuardService
 
@@ -233,6 +234,7 @@ class Env:
             monkeypatch.setattr(about, "_browser", lambda url: None)
             monkeypatch.setattr(categories, "_open_explorer", lambda path: None)
             monkeypatch.setattr(protection, "preview", lambda url, limit=0: (1, ["x.com"]))
+            monkeypatch.setattr(supervisor_relay.CloudflareRelay, "enroll", lambda self, *pair: None)     # (no online relay)
 
     def call(self, name, *args):
         return getattr(self.api, name)(*args)
@@ -1121,7 +1123,7 @@ def test_bad_word_and_list_requests_are_refusals_not_crashes(tmp_path, monkeypat
 def test_a_damaged_backup_is_refused_whole_and_restore_is_all_or_nothing(tmp_path, monkeypatch):
     env = Env(tmp_path, "free", monkeypatch)
     good = backup.export(env.db)
-    settings_api._check_shape(good)                                       # a real export passes
+    backup_service.check_shape(good)                                       # a real export passes
     bad_files = [
         {**good, "items": good["items"] + [{**good["items"][0], "rules": ["not a rule"]}]},
         {**good, "items": [{**good["items"][0], "notify": ["x"]}]},
@@ -1133,7 +1135,7 @@ def test_a_damaged_backup_is_refused_whole_and_restore_is_all_or_nothing(tmp_pat
     ]
     for bad in bad_files:
         with pytest.raises(core.ApiError):
-            settings_api._check_shape(bad)
+            backup_service.check_shape(bad)
     before = env.fingerprint()
     broken = {**good, "items": good["items"] + [{**good["items"][0], "rules": [{"rule_type": "x", "schedule": [1]}]}]}
     with pytest.raises(Exception):

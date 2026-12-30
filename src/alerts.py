@@ -35,6 +35,7 @@ WARN_MINUTE_OPTIONS = [1, 2, 5, 10, 15, 20, 30, 60]
 # the way Lockdown's pop-up window did (it made full-screen games stutter). While something is full-screen even
 # "Lockdown pop-ups" / "Both" use them (App._show).
 FULLSCREEN_WARNINGS = "notify.warn.fullscreen"
+LAST_ALERT_KEY = "notify.last_alert"   # "last notified" times of the alert worker (resident/workers.py)
 DEFAULTS = {FULLSCREEN_WARNINGS: "1","notify.cooldown_min": "30", "notify.format": "toast",
             "notify.warn.enabled": "1", "notify.warn.minutes": "5",
             "notify.warn.repeat_sec": "0",   # "remind me again every", in seconds (0 = don't); see get

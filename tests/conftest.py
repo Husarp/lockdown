@@ -223,6 +223,44 @@ class _ReadOnlyUser32:
         return getattr(self._real, name)
 
 
+# --------------------------------------------------------------------------- the agent's write pipe client in tests
+# A write pipe client with the real pipe name is the service's Handler in this process, on the test's data folder.
+# Tests never reach the installed service. A client with a test-only prefix (tests/test_write_pipe.py) is the real
+# one.
+class _ServiceHere:
+    def __init__(self):
+        from webapi import service_methods
+        self._handler = service_methods.Handler(service_methods.make_service_context())
+
+    def call(self, name, args):
+        import json
+        import applog
+        import service_writes
+        held = service_writes._client[0], applog._service[0]
+        service_writes._client[0] = applog._service[0] = None        # (it runs as the service: its writes are its own)
+        try:
+            reply, events = self._handler(name, json.loads(json.dumps(args)))
+        finally:
+            service_writes._client[0], applog._service[0] = held
+        return json.loads(json.dumps(reply)), [tuple(e) for e in json.loads(json.dumps(events))]
+
+
+@pytest.fixture(autouse=True)
+def _writes_stay_in_the_test(monkeypatch):
+    try:
+        import applog
+        import service_writes
+        from blocker import write_pipe
+    except Exception:
+        return
+    monkeypatch.setattr(service_writes, "_client", [None])
+    monkeypatch.setattr(applog, "_service", [None])
+    monkeypatch.setattr(applog, "_unsent", [])
+    real = write_pipe.Client
+    monkeypatch.setattr(write_pipe, "Client",
+                        lambda *args, **kwargs: real(*args, **kwargs) if args or "prefix" in kwargs else _ServiceHere())
+
+
 @pytest.fixture(autouse=True)
 def _cover_glue_reads_only(monkeypatch):
     try:
@@ -242,6 +280,19 @@ def _wfp_in_memory(request, monkeypatch):
         return
     from wfp_fake import FakeWfp
     yield FakeWfp(monkeypatch)
+
+
+# --------------------------------------------------------------------------- the service's folders, off Windows too
+@pytest.fixture
+def windows_folders(monkeypatch):
+    """blocker/data_acl.py's folder checks run as on Windows: its platform name, and file attributes for os.lstat."""
+    from blocker import data_acl
+
+    def lstat(path):
+        info = os.lstat(path)
+        return types.SimpleNamespace(st_mode=info.st_mode, st_file_attributes=getattr(info, "st_file_attributes", 0))
+    monkeypatch.setattr(data_acl, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(data_acl, "os", types.SimpleNamespace(**{**vars(os), "lstat": lstat}))
 
 
 # --------------------------------------------------------------------------- the window notes, on Windows too

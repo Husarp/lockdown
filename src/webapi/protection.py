@@ -51,6 +51,7 @@ MAX_WORDS, MAX_WORD = 5000, 80
 MAX_ONLINE_LIST_EDIT_BYTES = 64 * 1024
 PREVIEW_TTL_SEC = 600         # a good preview can be connected for this long
 MAX_PREVIEWS = 2              # downloads running at once
+MAX_CONNECT_COUNT = 50_000_000  # sites a connected list may report (a preview stops at 150 MB of list)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _KEY = re.compile(r"[a-z0-9]{1,30}")              # (fullmatch: "$" would let a trailing line break in)
 OWN_LISTS = {"words": ("Your words", "a word or a few words"),
@@ -570,8 +571,8 @@ def protection_preview(ctx, url):
 
 @core.tighten
 def protection_connect(ctx, name, url, preview_token):
-    """Connect the list that was just previewed. Only the address Python previewed is accepted (`preview_token`); a new
-    list only blocks more, so there is no challenge."""
+    """Connect the previewed list. Only the address previewed by this process is accepted (`preview_token`), and the
+    service adds it (connect_apply). A new list only adds blocking and needs no challenge."""
     url = _url(url)
     name = _name(name)
     with _lock:
@@ -579,19 +580,37 @@ def protection_connect(ctx, name, url, preview_token):
         shown = _previews.get(preview_token) if isinstance(preview_token, str) else None
         if shown is None or shown["url"] != url:
             raise ApiError("Preview the list first.")
-
-        def edit(cfg):
-            if len(cfg["custom"]) >= MAX_CUSTOM:
-                raise ApiError(f"You can connect at most {MAX_CUSTOM} lists.")
-            label = name or urlsplit(url).hostname
-            key = protection.new_custom_key(cfg)
-            cfg["custom"].append({"key": key, "name": label[:MAX_NAME], "url": url})
-            cfg["enabled"].append(key)
-            return {"key": key, "name": label[:MAX_NAME], "count": shown["count"],
-                    "text": f"Connected {label[:MAX_NAME]} ({shown['count']:,} sites). The download takes a few seconds."}
-        result = _apply(ctx, edit, "Connect a list")
+        count = shown["count"]
+    from . import service_methods
+    reply = service_methods.service_call(ctx, "protection_connect_apply", [name, url, count])
+    if not reply.get("ok"):
+        raise ApiError(reply.get("error") or "Not allowed.")
+    with _lock:
         _previews.pop(preview_token, None)
-    return result
+    return reply.get("data")
+
+
+@core.internal
+def connect_apply(ctx, name, url, count):
+    """The service's part of Connect (service_ops "protection_connect_apply"): adds the list to your URL lists,
+    switched on. The tray app checked the preview. The address and the name are checked again here, and the site count
+    is only for the answer's text."""
+    url = _url(url)
+    name = _name(name)
+    if type(count) is not int or not 1 <= count <= MAX_CONNECT_COUNT:
+        raise ApiError("Bad request: a site count expected.")
+
+    def edit(cfg):
+        if len(cfg["custom"]) >= MAX_CUSTOM:
+            raise ApiError(f"You can connect at most {MAX_CUSTOM} lists.")
+        label = name or urlsplit(url).hostname
+        key = protection.new_custom_key(cfg)
+        cfg["custom"].append({"key": key, "name": label[:MAX_NAME], "url": url})
+        cfg["enabled"].append(key)
+        return {"key": key, "name": label[:MAX_NAME], "count": count,
+                "text": f"Connected {label[:MAX_NAME]} ({count:,} sites). The download takes a few seconds."}
+    with _lock:
+        return _apply(ctx, edit, "Connect a list")
 
 
 @core.loosen

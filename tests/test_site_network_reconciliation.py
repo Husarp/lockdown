@@ -184,7 +184,7 @@ def test_dns_bind_retry_restores_before_pointing_at_listening_filter(enforcer, t
     e, tick = enforcer
     e.dns_blocks = {"googlevideo.com": {}}
     events = []
-    monkeypatch.setattr(Database.__init__, "__defaults__", (tmp_path / "rules.db", False))
+    monkeypatch.setattr(Database.__init__, "__defaults__", (tmp_path / "rules.db",) + Database.__init__.__defaults__[1:])
     monkeypatch.setattr(e.protection, "refresh", lambda cfg: False)
 
     class Filter:
