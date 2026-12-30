@@ -95,7 +95,7 @@ def test_off_state_and_tray_text(ctx, api):
     ab.switch_off(ctx.db, NOW)
     st = data(api.get_status())
     assert st["off"] == "2026-09-20 19:00:00"                  # (the snapshot's word, as the page gets it in a push)
-    assert st["tray_text"] == "OFF - nothing is enforced"
+    assert st["tray_text"] == "OFF (nothing is enforced)"
 
 
 def test_active_mode_is_reported(ctx, api):

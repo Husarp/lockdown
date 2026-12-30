@@ -1,6 +1,6 @@
 // The step-list editor: an ordered list of challenge steps (kind + level + times) that the Anti-Bypass page (and the
 // bedtime lists on the Reminders page) edit. Python decides everything that matters (it validates and compares);
-// this file only draws the rows and hands back the list. Its "How long" line is display only.
+// this file only draws the rows and hands back the list. Its "Duration" line is display only.
 //
 //   import { stepListEditor } from "../steplist.js";
 //   const ed = stepListEditor({ steps, options, onChange, phrase, label });
@@ -16,7 +16,7 @@
 //   label     aria-label of the list (default "Challenge steps")
 //   -> { el, get(), set(steps), setSaved(steps), setPhrase(p), hasPhrase(), setDisabled(bool), setReady(kinds) }
 //      el            the element to put on the page (.sl); rows [data-step], "+ Add a step" [data-act="sl-add"], the
-//                    "How long: about ..." line [data-k="sl-time"] and the soft note [data-k="sl-note"]
+//                    "Duration: about ..." line [data-k="sl-time"] and the soft note [data-k="sl-note"]
 //      get()         a fresh copy of the list as shown
 //      set(steps)    show another list (a load, an undo) without calling onChange
 //      setSaved(s)   the list that is stored: rows that differ from it (by id) get a mark on the left (.chg)
@@ -95,7 +95,7 @@ export function stepListEditor({ steps, options, onChange = () => {}, phrase = {
   el.innerHTML = `${STYLE}<div class="sl-list" data-k="sl-list" role="group" aria-label="${esc(label)}"></div>
     <div class="sl-foot"><button class="btn btn-sm" type="button" data-act="sl-add">${ic("plus")}Add a step</button>
       <span class="small muted" data-k="sl-addnote"></span></div>
-    <div class="sl-time"><b>How long</b> <span data-k="sl-time"></span> <span class="small muted">The whole list, roughly.</span></div>
+    <div class="sl-time"><b>Duration</b> <span data-k="sl-time"></span> <span class="small muted">The whole list, roughly.</span></div>
     <p class="sl-soft small" data-k="sl-note" hidden></p>`;
   const list = el.querySelector('[data-k="sl-list"]');
   const q = (k) => el.querySelector(`[data-k="${k}"]`);
@@ -113,7 +113,7 @@ export function stepListEditor({ steps, options, onChange = () => {}, phrase = {
       ? `<span class="sl-len"><input class="input" data-f="len" value="${r.level}" inputmode="numeric" maxlength="4" aria-label="Phrase length in characters, ${PHRASE_MIN} to ${PHRASE_MAX}"></span>` : "";
     const unset = k.secret && ready && !ready.includes(r.kind);
     const middle = k.secret
-      ? `<span class="sl-level sl-fixed small${unset ? " sl-unset" : " muted"}" data-k="sl-fixed">${unset ? "Not set up yet - set it up below" : "Asked once"}</span>`
+      ? `<span class="sl-level sl-fixed small${unset ? " sl-unset" : " muted"}" data-k="sl-fixed">${unset ? "Not set up yet. The setup is below." : "Asked once"}</span>`
       : `<select class="select select-sm sl-level" data-f="level" aria-label="Level">${lvOpts}</select>${box}
       ${stepper(r.times, "", { sm: true, min: options.min_times, max: options.max_times, label: `Times, step ${i + 1}` })}`;
     return `<div class="sl-row" data-step="${esc(r.id)}" role="group" aria-label="Step ${i + 1}"><span class="sl-n">${i + 1}</span>
@@ -262,7 +262,10 @@ export function stepListEditor({ steps, options, onChange = () => {}, phrase = {
 const STYLE = `<style>
 .sl .sl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-1); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); }
 .sl .sl-row:first-child { border-top: 0; }
-.sl .sl-row.chg { background: linear-gradient(90deg, var(--brand-soft) 0 3px, transparent 3px); }
+/* a changed row that is not saved yet: a small dot in its left padding */
+.sl .sl-row.chg { position: relative; }
+.sl .sl-row.chg::before { content: ""; position: absolute; left: calc(3px * var(--s)); top: 50%; width: calc(6px * var(--s)); height: calc(6px * var(--s));
+  margin-top: calc(-3px * var(--s)); border-radius: 50%; background: var(--k-limit); }
 .sl .sl-n { width: calc(16px * var(--s)); color: var(--text-3); font-weight: var(--fw-semibold); }
 /* the two choices share what is left of the row (up to their full width), so the move / remove buttons stay on it */
 .sl .sl-kind { flex: 1 1 0; min-width: calc(72px * var(--s)); max-width: calc(128px * var(--s)); }
@@ -273,7 +276,7 @@ const STYLE = `<style>
 .sl .sl-btns .icon-btn:disabled { opacity: .35; cursor: not-allowed; }
 .sl .sl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
 .sl .sl-time { padding: var(--sp-2) var(--sp-4) var(--sp-3); }
-.sl .sl-soft { margin: 0; padding: 0 var(--sp-4) var(--sp-3); color: var(--k-limit, var(--text-2)); font-weight: var(--fw-semibold); }
+.sl .sl-soft { margin: 0; padding: 0 var(--sp-4) var(--sp-3); color: var(--text-2); font-weight: var(--fw-semibold); }
 .sl .sl-soft[hidden] { display: none; }
 /* a narrow list: kind and level fill the first line, the times and the move / remove buttons share the second */
 .sl { container-type: inline-size; }
@@ -284,6 +287,6 @@ const STYLE = `<style>
 .sl.sl-own .sl-level, .sl.sl-own .sl-len { opacity: .55; }
 .sl .sl-fixed { align-self: center; flex: 2 1 auto; max-width: none; }
 .sl.sl-own .sl-fixed { opacity: 1; }
-.sl .sl-unset { color: var(--k-limit, var(--text-2)); font-weight: var(--fw-semibold); }
+.sl .sl-unset { color: var(--text-2); font-weight: var(--fw-semibold); }
 .sl.sl-off .sl-list { opacity: .55; }
 </style>`;

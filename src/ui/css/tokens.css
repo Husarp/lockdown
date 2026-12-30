@@ -1,4 +1,4 @@
-/* Lockdown - design tokens. Every colour, size and radius lives here.
+/* Lockdown design tokens: all colors, sizes and radii are defined here.
    Theme:  <html data-theme="light|dark|amoled">  (System is resolved by js/theme.js from prefers-color-scheme)
    Size:   --s on <html> (1 = Auto / 100 %, .9, .8, .7), accent: --brand and friends - js/theme.js sets all of them
    live, no reload. The brand values below are the defaults for the default accent (Orange #DB5126). */
@@ -59,6 +59,21 @@
   --shadow-pop: 0 8px 28px rgba(0, 0, 0, .22);
   --dur: 120ms;
   --ease: cubic-bezier(.2, 0, 0, 1);
+
+  /* ---- tints: --tint of a kind's own color on the surface, for bands, banners, notices and boxes, always under
+     neutral words and icons (an element with a .k-* or .hue-* class gets its own --k-soft in css/status.css) ---- */
+  --tint: 14%;
+  --k-soft: var(--surface-3);  /* (no kind: neutral) */
+  --k-block-soft: color-mix(in oklab, var(--k-block) var(--tint), var(--surface));
+  --k-limit-soft: color-mix(in oklab, var(--k-limit) var(--tint), var(--surface));
+  --k-sched-soft: color-mix(in oklab, var(--k-sched) var(--tint), var(--surface));
+  --k-temp-soft: color-mix(in oklab, var(--k-temp) var(--tint), var(--surface));
+  --k-mode-soft: color-mix(in oklab, var(--k-mode) var(--tint), var(--surface));
+  --k-protect-soft: color-mix(in oklab, var(--k-protect) var(--tint), var(--surface));
+  --k-grey-soft: color-mix(in oklab, var(--k-grey) var(--tint), var(--surface));
+  --k-emerg-soft: color-mix(in oklab, var(--k-emerg) var(--tint), var(--surface));
+  --ok-soft: color-mix(in oklab, var(--ok) var(--tint), var(--surface));
+  --on-k: #FFFFFF;             /* text and icons on a kind or group color */
 }
 
 /* ================= LIGHT ================= */
@@ -79,31 +94,45 @@
   --brand-hover: #BC4621;
   --on-brand: #FFFFFF;
   --brand-soft: #FAE7E1;
+  --brand-wash: #DB512624;
   --on-brand-soft: #AF411E;
 
-  /* meaning colours — same as the phone app */
-  --k-block: #AD2F41;    --k-block-soft: #FBE8EA;     /* blocked / always blocked */
-  --k-limit: #8A5A00;    --k-limit-soft: #FAF0DC;     /* time limit / opening limit */
-  --k-sched: #4359A9;    --k-sched-soft: #E9EDFA;     /* scheduled hours */
-  --k-temp: #6E4DA1;     --k-temp-soft: #F1EBF9;      /* temporary block */
-  --k-mode: #006496;     --k-mode-soft: #E1F0F8;      /* mode */
-  --k-protect: #246867;  --k-protect-soft: #E1F1F0;   /* protection lists, words, site filter */
-  --k-grey: #575F67;     --k-grey-soft: #ECEEF0;      /* grey-screen way */
-  --k-emerg: #983D71;    --k-emerg-soft: #F8E9F1;     /* emergency unlock */
-  --ok: #306A43;         --ok-soft: #E4F1E7;          /* allowed */
-  --on-k: #FFFFFF;                                    /* text on filled meaning chips */
+  /* levels 1 to 3 of the heat map and the month calendar (js/charts.js, screentime/calendar.js): a growing share of the
+     accent on the track color, with a text color for each level. Level 4 is the accent */
+  --heat-1: color-mix(in srgb, var(--brand) 25%, var(--surface-3));
+  --heat-2: color-mix(in srgb, var(--brand) 50%, var(--surface-3));
+  --heat-3: color-mix(in srgb, var(--brand) 75%, var(--surface-3));
+  --on-heat-1: var(--text);  --on-heat-2: var(--text);  --on-heat-3: var(--on-brand);
 
-  /* group colours: the phone's ten hues (ui/theme/Color.kt) - accent = the glyph, soft = the tile behind it */
-  --hue-red: #AD2F41; --hue-red-soft: #FFDADA;  --hue-orange: #A93D17; --hue-orange-soft: #FFDBCF;
-  --hue-amber: #8A5A00; --hue-amber-soft: #FFDFA6;  --hue-green: #306A43; --hue-green-soft: #C8EED3;
-  --hue-teal: #246867; --hue-teal-soft: #ADEEEC;  --hue-blue: #006496; --hue-blue-soft: #CCE5FF;
-  --hue-indigo: #4359A9; --hue-indigo-soft: #DCE1FF;  --hue-violet: #6E4DA1; --hue-violet-soft: #ECDCFF;
-  --hue-pink: #983D71; --hue-pink-soft: #FFD8E8;  --hue-slate: #575F67; --hue-slate-soft: #DBE4ED;
+  /* rule kinds: clear mid-tones under white icons, and dark text on a limit's amber badge (--on-k-limit) */
+  --k-block: #D31E73;    /* blocked / always blocked */
+  --k-limit: #C9893E;    /* time limit / opening limit */
+  --k-sched: #4F46E5;    /* scheduled hours */
+  --k-temp: #7C3AED;     /* temporary block */
+  --k-mode: #0284C7;     /* mode */
+  --k-protect: #0D9488;  /* protection lists, words, site filter */
+  --k-grey: #64748B;     /* gray-screen way */
+  --k-emerg: #D22445;    /* emergency unlock */
+  --ok: #2B9D3E;         /* allowed */
+  --on-k-limit: #1C1B1A; /* text on the amber of a limit */
 
-  /* categories */
-  --cat-prod: #306A43;
-  --cat-neutral: #8A9199;
-  --cat-dist: #AD2F41;
+  /* alert: the red of the blocked state's dots and marks (never a red band or a red delete) */
+  --alert: #D31E73;
+  --on-alert: #FFFFFF;
+
+  /* group colors: the same tones, plus orange */
+  --hue-red: #D31E73;  --hue-orange: #EA990C;  --hue-amber: #C9893E;  --hue-green: #16A34A;  --hue-teal: #0D9488;
+  --hue-blue: #0284C7;  --hue-indigo: #4F46E5;  --hue-violet: #7C3AED;  --hue-pink: #D22445;  --hue-slate: #64748B;
+
+  /* screen time categories (same values in webapi/categories.py BUILTIN), with 6 hues that are distinct for color-blind
+     users */
+  --cat-prod: #0D8124;
+  --cat-neutral: #2D86C8;
+  --cat-games: #DFAE39;
+  --cat-video: #6D28D9;
+  --cat-social: #E248EE;
+  --cat-dist: #DA4149;
+  --cat-unassigned: #8A9199;
   --cat-idle: #D9D5D1;
 }
 
@@ -124,29 +153,33 @@
   --brand: #DB5126;
   --brand-hover: #E06944;
   --on-brand: #FFFFFF;
-  --brand-soft: #4F2D22;
+  --brand-soft: #353331;   /* (a warm accent's tint on the dark themes is neutral: js/theme.js) */
+  --brand-wash: #FFFFFF12;
   --on-brand-soft: #E68567;
+  --tint: 24%;           /* a dark surface takes a larger share of the color for the same strength of tint */
+  /* heat levels: pale tints of the accent, mixed with white, under dark text. A dark mix of a warm accent reads brown. */
+  --heat-1: color-mix(in srgb, var(--brand) 38%, white);
+  --heat-2: color-mix(in srgb, var(--brand) 55%, white);
+  --heat-3: color-mix(in srgb, var(--brand) 75%, white);
+  --on-heat-1: #1C1B1A;  --on-heat-2: #1C1B1A;  --on-heat-3: #1C1B1A;
 
-  --k-block: #FFB3B7;    --k-block-soft: #48242A;
-  --k-limit: #F0BF5E;    --k-limit-soft: #3B2F1C;
-  --k-sched: #B9C4FF;    --k-sched-soft: #272D46;
-  --k-temp: #D6BCFF;     --k-temp-soft: #352C46;
-  --k-mode: #8ECDFF;     --k-mode-soft: #1B3241;
-  --k-protect: #82D4D1;  --k-protect-soft: #1B3534;
-  --k-grey: #C0C8D0;     --k-grey-soft: #2D3237;
-  --k-emerg: #FFAFD7;    --k-emerg-soft: #43273A;
-  --ok: #95D4A3;         --ok-soft: #203428;
-  --on-k: #1A1918;
+  /* the same tones on the dark themes, with indigo, violet and green a step lighter */
+  --k-block: #D31E73;    --k-limit: #C9893E;    --k-sched: #6366F1;    --k-temp: #8B5CF6;    --k-mode: #0284C7;
+  --k-protect: #0D9488;  --k-grey: #64748B;     --k-emerg: #D22445;    --ok: #16A34A;
 
-  --hue-red: #FFB3B6; --hue-red-soft: #8C142C;  --hue-orange: #FFB59C; --hue-orange-soft: #7E2B0C;
-  --hue-amber: #F5C04E; --hue-amber-soft: #5E4200;  --hue-green: #8BD9A0; --hue-green-soft: #0E5128;
-  --hue-teal: #91D2D0; --hue-teal-soft: #00504F;  --hue-blue: #91CDFF; --hue-blue-soft: #004B72;
-  --hue-indigo: #B7C4FF; --hue-indigo-soft: #294190;  --hue-violet: #D6BAFF; --hue-violet-soft: #563587;
-  --hue-pink: #FFAFD6; --hue-pink-soft: #7B2559;  --hue-slate: #BFC8D0; --hue-slate-soft: #3F484F;
+  --alert: #D31E73;
+  --on-alert: #FFFFFF;
 
-  --cat-prod: #95D4A3;
-  --cat-neutral: #8E959C;
-  --cat-dist: #FFB3B7;
+  --hue-red: #D31E73;  --hue-orange: #EA990C;  --hue-amber: #C9893E;  --hue-green: #16A34A;  --hue-teal: #0D9488;
+  --hue-blue: #0284C7;  --hue-indigo: #6366F1;  --hue-violet: #8B5CF6;  --hue-pink: #D22445;  --hue-slate: #64748B;
+
+  --cat-prod: #47B777;
+  --cat-neutral: #2D86C8;
+  --cat-games: #C69612;
+  --cat-video: #7453FE;
+  --cat-social: #E833AD;
+  --cat-dist: #C6484C;
+  --cat-unassigned: #8E959C;
   --cat-idle: #3D3A38;
 
   --shadow-card: none;
@@ -163,18 +196,18 @@
   --line-strong: #46423F;
   --scrim: rgba(0, 0, 0, .75);
   --cat-idle: #2E2B29;
-  --brand-soft: #3F1D13;
-  --on-brand-soft: #E06B47;
+  --brand-soft: #232120;
+  --on-brand-soft: #DF623C;
 }
 
-/* group colours (js/groupicons.js): .hue-<name> sets the pair a tile uses, like the meaning colours' .k-* */
-.hue-red { --k: var(--hue-red); --k-soft: var(--hue-red-soft); }
-.hue-orange { --k: var(--hue-orange); --k-soft: var(--hue-orange-soft); }
-.hue-amber { --k: var(--hue-amber); --k-soft: var(--hue-amber-soft); }
-.hue-green { --k: var(--hue-green); --k-soft: var(--hue-green-soft); }
-.hue-teal { --k: var(--hue-teal); --k-soft: var(--hue-teal-soft); }
-.hue-blue { --k: var(--hue-blue); --k-soft: var(--hue-blue-soft); }
-.hue-indigo { --k: var(--hue-indigo); --k-soft: var(--hue-indigo-soft); }
-.hue-violet { --k: var(--hue-violet); --k-soft: var(--hue-violet-soft); }
-.hue-pink { --k: var(--hue-pink); --k-soft: var(--hue-pink-soft); }
-.hue-slate { --k: var(--hue-slate); --k-soft: var(--hue-slate-soft); }
+/* group colors (js/groupicons.js): .hue-<name> sets --k for the tile, the dot and the bar (css/status.css) */
+.hue-red { --k: var(--hue-red); }
+.hue-orange { --k: var(--hue-orange); }
+.hue-amber { --k: var(--hue-amber); }
+.hue-green { --k: var(--hue-green); }
+.hue-teal { --k: var(--hue-teal); }
+.hue-blue { --k: var(--hue-blue); }
+.hue-indigo { --k: var(--hue-indigo); }
+.hue-violet { --k: var(--hue-violet); }
+.hue-pink { --k: var(--hue-pink); }
+.hue-slate { --k: var(--hue-slate); }

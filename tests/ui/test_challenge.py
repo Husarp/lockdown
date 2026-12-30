@@ -92,7 +92,8 @@ def test_header_lines_and_more(shell, page, harness):
     wait_ready(page)
     assert page.inner_text("#dlg h2") == TITLE
     lines = page.eval_on_selector_all("#dlg .ch-chg", "els => els.map(e => e.textContent)")
-    assert lines == [f"→Change {i}" for i in range(1, 6)]
+    assert lines == [f"Change {i}" for i in range(1, 6)]
+    assert page.eval_on_selector_all("#dlg .ch-chg use", "els => els.map(e => e.getAttribute('href'))") == ["#i-chev-r"] * 5
     assert page.inner_text("#dlg .ch-more") == "and 3 more"
     assert page.locator("#dlg .dlg-f .btn-primary").count() == 0
     page.keyboard.press("Escape")
@@ -132,16 +133,16 @@ def test_a_wrong_character_shows_the_mistake_and_the_count(shell, page, harness)
     page.focus("#dlg textarea.typed")
     page.keyboard.type(P[:4])
     assert page.inner_text("#dlg .ch-count") == "4 / 35"
-    assert page.inner_text("#dlg .ch-msg") == "Paste is off. Mistakes show in red."
+    assert page.inner_text("#dlg .ch-msg") == "Paste is off. Mistakes are marked."
     wrong = "#" if P[4] != "#" else "%"
     page.keyboard.type(wrong)
-    assert page.inner_text("#dlg .ch-msg") == "Mistake at character 5 - fix it to go on"
+    assert page.inner_text("#dlg .ch-msg") == "Fix character 5 to go on."
     assert "err" in page.get_attribute("#dlg .ch-msg", "class")
     assert page.inner_text("#dlg .phrase .bad") == P[4]                     # the expected character is marked
     assert page.inner_text("#dlg .phrase .done") == P[:4]
     assert page.locator("#dlg .dlg-f .btn-primary").count() == 0
     page.keyboard.press("Backspace")
-    assert page.inner_text("#dlg .ch-msg") == "Paste is off. Mistakes show in red."
+    assert page.inner_text("#dlg .ch-msg") == "Paste is off. Mistakes are marked."
     page.keyboard.press("Escape")
     assert result(page) == "CANCELLED"
 
@@ -170,8 +171,8 @@ def test_typing_it_instantly_is_refused_and_nothing_changes(shell, page, harness
     wait_ready(page)
     P = phrase_text(page)
     page.fill("#dlg textarea.typed", P)                      # all at once (a macro)
-    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.startsWith('Too fast')")
-    assert page.inner_text("#dlg .ch-msg") == "Too fast - type it yourself."
+    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.startsWith('That was too fast')")
+    assert page.inner_text("#dlg .ch-msg") == "That was too fast. Type the text by hand."
     assert not applied(harness) and req.ran == 0
     assert page.input_value("#dlg textarea.typed") == ""     # a refused try starts again from nothing
     assert page.evaluate("window.__res") is None             # (still open)
@@ -304,7 +305,7 @@ def test_the_grid_walks_through_every_word(shell, page, harness, capsys):
             wrong = "#"
             page.keyboard.type(wrong)
             assert "bad" in box.get_attribute("class")
-            assert page.inner_text("#dlg .ch-status") == "Typo - fix it to go on."
+            assert page.inner_text("#dlg .ch-status") == "Fix the typo to go on."
             page.keyboard.press("Backspace")
             assert "bad" not in box.get_attribute("class")
         page.keyboard.type(word[:-1], delay=40)
@@ -318,16 +319,16 @@ def test_the_grid_walks_through_every_word(shell, page, harness, capsys):
     say(capsys, f"grid: {n_words} words, boxes used {seen_lit}")
 
 
-def test_the_lit_box_breathes_in_css_and_pauses_when_hidden(shell, page, harness):
+def test_the_lit_box_has_a_steady_accent_border(shell, page, harness):
     configure(harness, grid=True)
     shell()
     _, data = ask(harness)
     open_in_page(page, data)
     page.wait_for_selector("#dlg .ch-box.lit")
-    assert page.evaluate("getComputedStyle(document.querySelector('#dlg .ch-box.lit')).animationName") == "ch-breathe"
-    page.evaluate("document.documentElement.setAttribute('data-hidden', '')")
-    assert page.evaluate("getComputedStyle(document.querySelector('#dlg .ch-box.lit')).animationPlayState") == "paused"
-    page.evaluate("document.documentElement.removeAttribute('data-hidden')")
+    look = page.evaluate("""() => { const b = document.querySelector('#dlg .ch-box.lit'), p = document.createElement('i');
+        p.style.color = 'var(--brand)'; document.body.append(p); const brand = getComputedStyle(p).color; p.remove();
+        const s = getComputedStyle(b); return { anim: s.animationName, border: s.borderTopColor, brand }; }""")
+    assert look["anim"] == "none" and look["border"] == look["brand"], look          # (the box being typed in has the accent ring)
     # paste into a box is blocked too
     out = page.evaluate("""() => { const b = document.querySelector('#dlg .ch-box.lit'); const dt = new DataTransfer(); dt.setData('text/plain', 'abc');
         const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); b.dispatchEvent(ev); return ev.defaultPrevented; }""")
@@ -349,7 +350,7 @@ def test_a_grid_macro_is_refused_and_starts_over(shell, page, harness):
         lit = page.locator("#dlg .ch-box.lit")
         lit.fill(word)                                        # instantly
         words.append(word)
-    page.wait_for_function("document.querySelector('#dlg .ch-status').textContent.startsWith('Too fast')")
+    page.wait_for_function("document.querySelector('#dlg .ch-status').textContent.startsWith('That was too fast')")
     assert not applied(harness) and req.ran == 0
     assert page.inner_text("#dlg .ch-wi").startswith("Word 1 of")        # back to the first word
     page.keyboard.press("Escape")
@@ -367,11 +368,11 @@ def test_a_wait_after_passing_shows_the_countdown_and_changes_nothing(shell, pag
     P = phrase_text(page)
     type_it(page, P, per_char_ms=75)                          # slow typing: the countdown must start from Python's time, not ours
     page.wait_for_selector("#dlg .ch-cd")
-    assert page.inner_text("#dlg h2") == "Passed - now the wait"
+    assert page.inner_text("#dlg h2") == "The wait has started"
     first = page.inner_text("#dlg .ch-cd")
     assert first in ("10:00", "9:59")
     text = page.inner_text("#dlg .ch-wait-line")
-    assert text.startswith("Passed - unlocks in ") and text.endswith("(at 15:52)") or "(at 15:5" in text   # 15:42 + 10 min
+    assert text.startswith("Unlocks in ") and text.endswith("(at 15:52)") or "(at 15:5" in text   # 15:42 + 10 min
     assert not applied(harness) and req.ran == 0 and req.cancelled == 1      # nothing happened; the page's cancel ran
     page.wait_for_function("(t) => document.querySelector('#dlg .ch-cd').textContent !== t", arg=first, timeout=4000)
     assert float(page.evaluate("parseFloat(document.querySelector('#dlg .ch-fill').style.width)")) > 0
@@ -396,7 +397,7 @@ def test_closed_hours_show_when_the_next_chance_is(shell, page, harness):
     page.wait_for_selector("#dlg .ch-note.closed")
     assert page.inner_text("#dlg h2") == "Closed right now"
     note = page.inner_text("#dlg .ch-note")
-    assert "only possible Monday 09:00-10:00" in note and "Next chance: Mon 12 Oct 09:00." in note
+    assert "only possible Monday 09:00 to 10:00" in note and "Next chance: Mon 12 Oct 09:00." in note
     assert page.query_selector("#dlg textarea") is None
     page.click("#dlg .dlg-f .btn-primary")                    # OK
     assert result(page) == "CANCELLED"
@@ -411,7 +412,7 @@ def test_a_challenge_open_push_opens_it_in_the_main_window(shell, page, harness,
     req, data = ask(harness, ["Quit Lockdown"])
     push("challenge_open", data)                              # what the tray's Exit sends
     wait_ready(page)
-    assert page.text_content("#dlg .ch-chg") == "→Quit Lockdown"
+    assert page.text_content("#dlg .ch-chg") == "Quit Lockdown"
     push("challenge_open", data)                              # the same ticket again: still one dialog
     page.wait_for_timeout(100)
     assert harness.rpc_count("challenge_begin") == 1
@@ -476,7 +477,7 @@ def test_a_cancelled_ticket_says_so(shell, page, harness):
     wait_ready(page)
     harness.ctx.guard.cancel(data["ticket"])
     page.fill("#dlg textarea.typed", phrase_text(page))
-    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('cancelled')")
+    page.wait_for_function("document.querySelector('#dlg .ch-msg').textContent.includes('canceled')")
     assert "expired" not in page.inner_text("#dlg .ch-msg")
     assert page.inner_text("#dlg .dlg-f .btn") == "OK"
     page.click("#dlg .dlg-f .btn")
@@ -624,7 +625,7 @@ def test_the_standalone_page_runs_the_same_component(page, harness):
     page.goto(harness.url(f"/challenge.html?ticket={data['ticket']}"), wait_until="load")
     page.wait_for_selector("#dlg textarea.typed")
     assert page.inner_text("#dlg h2") == TITLE
-    assert page.text_content("#dlg .ch-chg") == "→Uninstall Lockdown"
+    assert page.text_content("#dlg .ch-chg") == "Uninstall Lockdown"
     assert page.evaluate("document.documentElement.dataset.standalone !== undefined")
     type_it(page, phrase_text(page))
     page.wait_for_function("!document.getElementById('dlg').open")

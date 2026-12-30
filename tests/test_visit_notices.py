@@ -155,7 +155,7 @@ def test_a_background_hit_on_a_protection_list_says_nothing_one_you_open_does(wo
     w.tray.front("https://evil-scam.example/login")     # you follow a link to it
     visit(w, "evil-scam.example")
     w.tray.poll()
-    assert w.tray.shown == ["evil-scam.example is blocked - it's on the scam list."]
+    assert w.tray.shown == ["evil-scam.example is blocked. Reason: on the scam list."]
 
 
 # ---------------------------------------------------------------- you opening it: a notice, with the cooldown

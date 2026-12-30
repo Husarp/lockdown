@@ -7,6 +7,7 @@ Saving edits that loosen a block goes through Anti-Bypass first (`guard`, set by
 """
 import copy
 import json
+from contextlib import contextmanager
 from datetime import timedelta
 
 import alerts
@@ -69,6 +70,7 @@ class Draft:
         self.listeners = []       # fn(kind) after every change; kind: "changed" / "saved" / "discarded"
         # guard(changes, proceed, cancel): Anti-Bypass check for loosening edits (None: save freely)
         self.guard = None
+        self._held = 0            # > 0 inside batch(): autosave waits for the last edit of the batch
         self._next_new_id = -1
         self.reload()
 
@@ -140,10 +142,23 @@ class Draft:
         return self._next_new_id + 1
 
     def _changed(self):
+        if self._held:
+            return
         if self.autosave:
             self.save()
         else:
             self._notify("changed")
+
+    @contextmanager
+    def batch(self):
+        """Several edits as 1 change: autosave (and the guard's challenge) runs once, after the last edit."""
+        self._held += 1
+        try:
+            yield self
+        finally:
+            self._held -= 1
+        if not self._held:
+            self._changed()
 
     def _notify(self, kind: str):
         for fn in self.listeners:

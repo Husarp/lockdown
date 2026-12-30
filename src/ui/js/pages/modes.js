@@ -8,7 +8,8 @@
 // Page contract: mount() builds the structure once, load() = ONE Api call (modes_get) that fills it. The mode cards are
 // keyed by id and reused. The countdowns tick on the page's own clock from end timestamps (page.every, only while visible);
 // the status push carries the mode that is on, so a mode started from the tray shows here without an Api call. The editor is
-// its own module (modes/editor.js), loaded the first time you press New mode or Edit.
+// its own module (modes/editor.js), loaded the first time you press New mode or Edit. show({start: id}) opens that mode's
+// Start panel (the Ctrl+K search, js/command_search.js).
 import { ld } from "../bridge.js";
 import { CANCELLED, clockOf, countdownText, guarded, parseNaive } from "../challenge.js";
 import { el, esc, ic, kic, seg, setText, toast, tp } from "../ui.js";
@@ -44,13 +45,13 @@ export function nowView(a, nowMs) {
   const left = (iso) => countdownText((parseNaive(iso) - nowMs) / 1000);
   let text, due = NaN;
   if (a.phase) {
-    text = `${phaseTitle(a.phase.name)} - ${left(a.phase.ends_at)} left (round ${a.phase.round} of ${a.phase.rounds})`;
+    text = `${phaseTitle(a.phase.name)}: ${left(a.phase.ends_at)} left (round ${a.phase.round} of ${a.phase.rounds})`;
     due = parseNaive(a.phase.ends_at);
   } else if (a.by_schedule) {
     text = "On by its schedule" + (a.ends_at ? ` until ${clockOf(a.ends_at)}` : "");
     due = a.ends_at ? parseNaive(a.ends_at) : NaN;
   } else if (a.ends_at) {
-    text = `Until ${clockOf(a.ends_at)} - ${left(a.ends_at)} left`;
+    text = `Until ${clockOf(a.ends_at)} (${left(a.ends_at)} left)`;
     due = parseNaive(a.ends_at);
   } else {
     text = "Until you stop it";
@@ -84,7 +85,7 @@ const STYLE = `<style>
 .md .md-nowt { flex: 1 1 calc(220px * var(--s)); min-width: 0; display: grid; gap: 2px; }
 .md .md-name { font: var(--fw-semibold) var(--fs-num)/1.1 var(--font-display); }
 .md .md-text { color: var(--text-2); font-variant-numeric: tabular-nums; }
-.md .md-err { margin: 0; color: var(--k-block); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.md .md-err { margin: 0; color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .md .md-err:empty { display: none; }
 .md .md-now .md-err { flex: 1 1 100%; }
 .md .md-row { align-items: flex-start; cursor: default; }
@@ -96,9 +97,8 @@ const STYLE = `<style>
 .md .md-hint { margin: 0; padding: var(--sp-4); border: 1px dashed var(--line-strong); border-radius: var(--r-lg); color: var(--text-2); }
 .md .md-form > .md-held { margin: 0 var(--sp-5) var(--sp-2); }
 .md .md-form > .md-err { padding: 0 var(--sp-5) var(--sp-3); }
-.md .md-cat { --cat: var(--brand); }
-.md .md-cat input { border-color: var(--cat); }
-.md .md-cat input:checked { background: var(--cat); }
+.md .md-cat > span::before { content: ""; display: inline-block; vertical-align: middle; width: 8px; height: 8px; border-radius: 50%;
+  margin-inline-end: var(--sp-2); background: var(--cat, var(--text-3)); }
 .md .md-held { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-3); font-size: var(--fs-sm); color: var(--text-2); }
 .md .md-pick { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
 .md .pill .aic { margin-left: calc(var(--sp-1) * -1); }
@@ -113,6 +113,8 @@ let editor = null;                     // the editor module's object, once loade
 let editorLoading = null;
 let firedFor = "", firedAt = 0;
 let lastText = "";
+let wantStart = null;                  // a mode id from show({start}) before the modes are loaded
+let pendingNew = false;                // New mode from the top bar's mode menu before the page is loaded
 
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
 const nowMs = () => clock.base + (performance.now() - clock.at);
@@ -164,12 +166,31 @@ function apply(next) {
   paintNow(true);
   paintRows();
   if (starting && !d.modes.some((m) => m.id === starting)) closeStart();
+  if (wantStart != null) {
+    const mode = d.modes.find((m) => m.id === wantStart);
+    wantStart = null;
+    if (mode) openStart(mode);
+  }
+  if (pendingNew) { pendingNew = false; openEditor(null); }
 }
 
 /** Leaving the page puts it back to its default view, as the old window did: no Start panel, no open editor. */
 export function hide() {
   if (starting) closeStart();
   if (editor && editor.isOpen()) editor.close();
+}
+
+/** `opts.start`: open that mode's Start panel (the Ctrl+K search). `opts.editor === "new"`: the editor for a new mode
+ *  (the top bar's mode menu). Both wait for the modes when the page has no data yet. */
+export function show(opts) {
+  if (!opts) return;
+  if (opts.editor === "new") {
+    if (d) openEditor(null); else pendingNew = true;
+    return;
+  }
+  if (opts.start == null) return;
+  const mode = d && d.modes.find((m) => m.id === opts.start);
+  if (mode) openStart(mode); else if (!d) wantStart = opts.start;
 }
 
 export function patch({ event, payload }) {

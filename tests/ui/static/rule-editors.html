@@ -2,13 +2,14 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8"><title>rule editors</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/components.css"><link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/components.css"><link rel="stylesheet" href="/css/status.css"><link rel="stylesheet" href="/css/app.css">
 </head>
 <body style="overflow:auto;height:auto">
 <!-- Test page for js/rules/*.js (tests/ui/test_rule_editors.py): ?kind=stack, ?shared=1, ?compact=1, ?theme=light|amoled -->
 <div id="host" style="max-width:1100px;padding:16px;display:grid;gap:12px">
   <label class="hstack">Name <input class="input" id="name" value="YouTube"></label>
 </div>
+<div class="menu" id="menu" role="menu" hidden></div>
 <script type="module">
 import "/js/bridge.js";
 import { installControls } from "/js/ui.js";

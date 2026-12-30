@@ -19,7 +19,7 @@ OLDEST = 1
 RUNTIME_KEYS = {"service_heartbeat", "clock_offset", "clock_last_trusted", "clock_zone", "dns_filter.saved",
                 "firewall_rules", "agent.exited", "protection.progress", "modes.active", "digest.last",
                 "retention.last_day",   # (retention.LAST_KEY: when it last ran - machine state, not a choice)
-                "usage.counted_until", "firewall_quic", "firewall_video", "apps.members",
+                "usage.counted_until", "firewall_quic", "firewall_video", "firewall_wfp_migrated", "apps.members",
                 "pause.blocks", "pause.blocks.revision",  # an import neither carries a pause in nor ends one
                 "app.off", "app.off.revision", "site_minimize.interval_sec.revision", "limits.reset.revision",
                 "antibypass.supervised",  # other people's authenticator keys stay on this PC too
@@ -129,8 +129,8 @@ def diff(db, data: dict) -> list[str]:
     cur_s = {k: v for k, v in db.all_settings().items() if k not in RUNTIME_KEYS}
     new_s = data.get("settings", {})
     labels = {"antibypass": "Anti-Bypass challenge", "protection": "Protection lists / your blocklists",
-              "keywords": "Safe search & blocked words", "limits.reset": "When limits reset",
-              "stats.categories": "Categories", "ui.theme": "Theme", "ui.accent": "Accent colour",
+              "keywords": "Safe search & blocked words", "limits.reset": "Limit reset time",
+              "stats.categories": "Categories", "ui.theme": "Theme", "ui.accent": "Accent color",
               "emergency.tiers": "Emergency unlock kinds"}
     changed = {k for k in set(cur_s) | set(new_s) if _norm(k, cur_s.get(k)) != _norm(k, new_s.get(k))}
     if cur_modes == new_modes:
@@ -144,7 +144,7 @@ def diff(db, data: dict) -> list[str]:
     if changed:
         lines.append(f"{len(changed)} other setting{'s' * (len(changed) != 1)} will change")
     lines.extend(mode_target_warnings(data))
-    return lines or ["No differences - it matches your current setup."]
+    return lines or ["No differences to your current setup."]
 
 
 def _mapped_modes(value: str, item_ids: dict, group_ids: dict, drop_missing: bool = False,

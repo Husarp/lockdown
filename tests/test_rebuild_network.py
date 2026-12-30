@@ -70,7 +70,7 @@ def test_rows_are_connections_and_blocked_visits_newest_first(env):
     assert [r["site"] for r in d["rows"]] == ["busy.com", "new.com", "reddit.com", "old.com"]       # a minute: busiest first, then blocked
     visit = d["rows"][2]
     assert (visit["app"], visit["b"], visit["rule"], visit["exe"], visit["port"]) == ("Blocked visit", 1, "Permanently blocked", "", "")
-    assert d["rows"][0]["rule"] == "\u2013" and d["rows"][0]["t"] == "15:42" and d["rows"][0]["app"] == "Chrome"
+    assert d["rows"][0]["rule"] == "" and d["rows"][0]["t"] == "15:42" and d["rows"][0]["app"] == "Chrome"
     assert d["total"] == 4 and d["older"] == 0 and d["empty"] is False
 
 

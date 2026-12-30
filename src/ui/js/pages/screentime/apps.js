@@ -1,6 +1,6 @@
 // Screen Time > Apps and Websites: the top 40 with at least a minute of use, as a virtual list (vlist) with the real icons.
 // One factory, two tabs: create("app") / create("site"). A row: rank, icon, name (+ the .exe for apps), the category chip
-// "{Name} ▾" (opens the category list of the shared menu), switches / visits, a share bar in the category's colour, the time.
+// (the name and a down chevron, opens the category list of the shared menu), switches / visits, a share bar, the time.
 // Right-click anywhere on a row opens the shared app menu (category, Block it..., Add to group, Show in Explorer);
 // "Browse all apps..." (apps only) opens the App browser in browse mode. What changing a category needs (the challenge while
 // Anti-Bypass is locked) is decided in Python by those components; this file only asks.
@@ -26,12 +26,15 @@ const STYLE = `<style>
 .st-list .st-row .num { font-variant-numeric: tabular-nums; }
 .st-list .st-row .st-time { text-align: right; font-weight: var(--fw-semibold); }
 .st-list .st-row .name b { max-width: 100%; }
-.st-chip { height: calc(24px * var(--s)); padding: 0 var(--sp-2); border-radius: var(--r-pill); border: 1px solid var(--c, var(--line-strong));
-  background: transparent; color: var(--c, var(--text-2)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 100%; cursor: pointer; }
-.st-chip:hover { background: color-mix(in srgb, var(--c, var(--text-2)) 14%, transparent); }
+.st-list .st-row .meter { --k: var(--c); }   /* (the bar in the app's category color) */
+.st-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: calc(24px * var(--s)); padding: 0 var(--sp-2); border-radius: var(--r-pill);
+  border: 0; background: var(--surface-3); color: var(--text); font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold); white-space: nowrap; max-width: 100%; cursor: pointer; }
+.st-chip::before { content: ""; flex: none; width: calc(8px * var(--s)); height: calc(8px * var(--s)); border-radius: 50%; background: var(--c, var(--text-3)); }
+.st-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.st-chip .ic { flex: none; width: calc(12px * var(--s)); height: calc(12px * var(--s)); color: var(--text-2); }
+.st-chip:hover { background: color-mix(in srgb, var(--surface-3), var(--text) 8%); }
 .st-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-.st-row .meter { --k: var(--c); }
 .st-foot { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
 .st-foot .grow { color: var(--text-2); font-size: var(--fs-sm); }
 .st-none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-2); pointer-events: none; }
@@ -48,7 +51,7 @@ const LABELS = {
 /** What the shared menu is told about a row. */
 export const targetOf = (kind, r) => ({ kind, name: r.key, display: r.name, path: r.path || null });
 /** The chip's words. */
-export const chipText = (r) => `${r.cat_name} ▾`;
+export const chipText = (r) => r.cat_name;
 
 /** The tab module for one kind. */
 export function create(kind) {
@@ -59,13 +62,14 @@ export function create(kind) {
     const row = el(`<div class="row st-row" role="listitem" tabindex="0"><span class="rank"></span>` +
       `<span class="aic"><img data-icon="" alt="" decoding="async" draggable="false"></span>` +
       `<div class="name"><b></b><span></span></div>` +
-      `<span class="cell"><button type="button" class="st-chip" aria-haspopup="menu"></button></span>` +
+      `<span class="cell"><button type="button" class="st-chip" aria-haspopup="menu"><span></span>${ic("chev-d")}</button></span>` +
       `<span class="small muted num sw"></span><span class="meter"><i></i></span><span class="num st-time"></span></div>`);
     row._rank = row.querySelector(".rank");
     row._img = row.querySelector("img");
     row._b = row.querySelector(".name b");
     row._sub = row.querySelector(".name span");
     row._chip = row.querySelector(".st-chip");
+    row._chipText = row.querySelector(".st-chip span");
     row._sw = row.querySelector(".sw");
     row._bar = row.querySelector(".meter i");
     row._time = row.querySelector(".st-time");
@@ -82,7 +86,7 @@ export function create(kind) {
     }
     setText(row._b, r.name);
     setText(row._sub, r.sub);
-    setText(row._chip, chipText(r));
+    setText(row._chipText, chipText(r));
     setVar(row, "--c", r.color);
     setText(row._sw, String(r.count));
     const width = `${Math.max(2, Math.round(r.share * 100))}%`;

@@ -56,7 +56,7 @@ const STYLE = `<style>
 .nt .nt-digest { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); }
 .nt .nt-repeat { width: calc(84px * var(--s)); text-align: center; }
 .nt .nt-steps { width: calc(110px * var(--s)); text-align: center; }
-.nt .nt-err { color: var(--k-block); font-size: var(--fs-sm); padding: 0 var(--sp-4) var(--sp-2); }
+.nt .nt-err { color: var(--text); font-size: var(--fs-sm); padding: 0 var(--sp-4) var(--sp-2); }
 .nt .nt-err:empty { display: none; }
 .nt .nt-settings { display: grid; gap: var(--sp-4); }
 .nt .nt-history-state { padding: var(--sp-4); }
@@ -70,7 +70,7 @@ const STYLE = `<style>
 
 const help = helpBtn;
 const HELP = {
-  fmt: "While a full-screen app is in front, regular notices use Windows notifications. Windows may hold them in the notification centre during a game.",
+  fmt: "While a full-screen app is in front, regular notices use Windows notifications. Windows may hold these notifications in the notification center during a game.",
   fullscreen: "Advance warnings use a corner card and an optional sound. The card stays on the active monitor without taking focus. In exclusive full-screen mode the card may be hidden.",
   front: "Pick up to three additional warning times for the app or site you're using. Enter whole minutes from 1 to 30, like 5, 1. These steps follow the full-screen warnings setting in true full screen too.",
   digest: "Screen time compared with the week before, blocked visits, your top app and site, the days within your goal and your streaks.",
@@ -85,7 +85,7 @@ function alertsCard() {
       ${csec(k, "bell", "Alert me when I open a site or app that is", `
         <div class="field col"><div class="nt-cells" data-k="cells"></div></div>
         ${csecNote("Per-site override: the Alerts column in Blocking &gt; Overview.")}`)}
-      ${csec(k, "settings", "How", `
+      ${csec(k, "settings", "Display", `
         ${field("Show as", "", `${seg("nfmt", [], "")}${help("fmt", "Show as")}`)}
         ${helpRow("fmt")}
         ${field("Don't repeat for the same site within", "", `<select class="select select-sm" data-k="cooldown" aria-label="Cooldown"></select>`)}`)}
@@ -116,7 +116,7 @@ function frontCard() {
   return `<section class="card" data-card="front">
     <header class="card-h">${kic("k-limit", "bell")}<h3>The app in front</h3></header>
     <div class="card-b" style="padding:0">
-      ${field("Warn before the app in front gets blocked - even in games and muting modes when full-screen warnings are on", "", `${sw(true, 'data-k="front-on" aria-label="Warn before the app in front gets blocked"')}${help("front", "the warning for the app in front")}`)}
+      ${field("Warn before the app in front gets blocked, even in games and muting modes when full-screen warnings are on", "", `${sw(true, 'data-k="front-on" aria-label="Warn before the app in front gets blocked"')}${help("front", "the warning for the app in front")}`)}
       ${helpRow("front")}
       ${field("Minutes before", "one or more, like 5, 1", `<input class="input nt-steps" data-k="front-steps" autocomplete="off" spellcheck="false" aria-label="Minutes before">`)}
       <p class="nt-err" data-k="front-steps-err" role="alert"></p>
@@ -389,7 +389,7 @@ async function onClick(e) {
       b.disabled = true;
       try {
         const r = await ld.call("notify_test");
-        toast(r.sent ? "Test notice sent - look in the corner or in Windows' notifications." : "Held back: a mode that mutes notifications is on, or your blocks are paused with silence.");
+        toast(r.sent ? "Test notice sent. Look in the corner or in Windows' notifications." : "Held back: a mode that mutes notifications is on, or your blocks are paused with silence.");
         if (r.sent) refreshHistory();
       } catch (err) {
         toast((err && err.message) || "That didn't work.");

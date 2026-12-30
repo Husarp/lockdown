@@ -120,7 +120,7 @@ def test_the_period_limits_and_names():
 
 
 def test_the_starting_values_of_a_new_editor():
-    """A new "hours" editor: allow only, all days 09:00-17:00, allowance 0; the others' starting values likewise."""
+    """A new "hours" editor: allow only, all days 09:00 to 17:00, allowance 0; the others' starting values likewise."""
     assert rf.default_form("scheduled") == {"rule_type": "scheduled", "mode": "allow", "allowance": "0",
                                             "windows": [{"days": list(range(7)), "start": "09:00", "end": "17:00"}]}
     assert rf.default_form("time_limit")["day"] == rf.format_duration(30)
@@ -266,8 +266,8 @@ def test_rules_validate_returns_rules_summaries_and_the_sentence(api):
     assert [r["rule_type"] for r in data["rules"]] == ["scheduled", "time_limit"]       # shown / saved in this order
     assert data["rules"][1] == {"rule_type": "time_limit", "daily_limit_days": None, "daily_limit_min": 90,
                                 "weekly_limit_min": None, "monthly_limit_min": None}
-    assert data["summaries"] == {"scheduled": "Allowed only 09:00-17:00 Every day", "time_limit": "1h30 per day"}
-    assert data["sentence"] == ("YouTube will be blocked: by time (Allowed only 09:00-17:00 Every day); "
+    assert data["summaries"] == {"scheduled": "Allowed only 09:00 to 17:00 Every day", "time_limit": "1h30 per day"}
+    assert data["sentence"] == ("YouTube will be blocked: by time (Allowed only 09:00 to 17:00 Every day); "
                                 "time limit (1h30 per day).")
 
 
@@ -278,7 +278,7 @@ def test_rules_validate_reports_every_bad_blocker(api):
     data = api.rules_validate(forms)["data"]
     assert data["valid"] is False
     assert data["errors"] == [
-        {"rule_type": "time_limit", "field": "day", "message": "Can't read 'abc' - write e.g. 45m, 2h or 1h30."},
+        {"rule_type": "time_limit", "field": "day", "message": "Can't read 'abc'. Write e.g. 45m, 2h or 1h30."},
         {"rule_type": "temporary", "field": "amount", "message": "Custom duration must be between 1 minute and 30 days."}]
     assert [r["rule_type"] for r in data["rules"]] == ["switch_limit"] and data["sentence"] == ""
 

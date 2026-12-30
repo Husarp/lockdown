@@ -140,7 +140,7 @@ def overlay_emergency(ctx, kind):
         raise ApiError("Emergency unlock is turned off (Settings).")
     found = next(((k, left) for k, left, _a, _r in emergency.left_by_tier(db, now) if k["id"] == kind), None)
     if found is None:
-        raise ApiError("That kind is gone - pick another.")
+        raise ApiError("That kind was deleted. Pick another one.")
     chosen, left = found
     if left <= 0:
         raise ApiError(f"No {chosen['minutes']}-min emergency unlocks left {emergency.PERIODS[chosen['per']]}.")

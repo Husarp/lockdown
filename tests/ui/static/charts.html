@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8"><title>charts</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/components.css"><link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/components.css"><link rel="stylesheet" href="/css/status.css"><link rel="stylesheet" href="/css/app.css">
 </head>
 <body style="padding:24px;background:var(--bg);color:var(--text)">
 <div id="bars" style="width:640px;margin-bottom:16px"></div>
@@ -15,7 +15,7 @@ import { barChart, trendChart, timelineChart, heatmapChart, donutChart, hourBarC
 const days = (n) => Array.from({ length: n }, (_, i) => ({ label: "D" + (i + 1), value: 3600 * (1 + (i % 6)) + (i * 97) % 900, tip: "day " + (i + 1), today: i === n - 1, unlocks: i % 9 === 0 ? 1 : 0 }));
 const tdays = (n) => Array.from({ length: n }, (_, i) => { const d = new Date(Date.UTC(2026, 9, 11 - (n - 1 - i)));
   return { label: String(d.getUTCDate()), date: d.toISOString().slice(0, 10), weekday: (d.getUTCDay() + 6) % 7, value: 60 + (i * 37) % 200,
-    tip: `Day ${i + 1}\nScreen time ${60 + (i * 37) % 200} m\nWeek average 2 h 00 m` + (i % 9 === 0 ? "\nEmergency unlock 14:05–14:25" : ""), unlocks: i % 9 === 0 ? 1 : 0, avg: i < 6 ? null : 180 }; });
+    tip: `Day ${i + 1}\nScreen time ${60 + (i * 37) % 200} m\nWeek average 2 h 00 m` + (i % 9 === 0 ? "\nEmergency unlock 14:05 to 14:25" : ""), unlocks: i % 9 === 0 ? 1 : 0, avg: i < 6 ? null : 180 }; });
 const charts = {
   bars: barChart(document.getElementById("bars")), trend: trendChart(document.getElementById("trend")),
   timeline: timelineChart(document.getElementById("timeline")), heat: heatmapChart(document.getElementById("heat")),

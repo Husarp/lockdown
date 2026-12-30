@@ -36,9 +36,11 @@ READ_ARGS: dict = {
     "blocking_overview_get": ["Next block"],   # Blocking > Overview, in the order that works out the most
     "item_get": [None, "reddit.com"],          # Blocking > Add / Edit: is this site on the list already (null when not)
     "suggest": ["redd"],                       # Blocking > Add: sites and apps for what is typed
+    "suggest_counted": ["redd"],               # Blocking > Add: the same for the dropdown, with how many its cap left out
     "screentime_get": ["overview", "30 days"],     # Screen Time: the heaviest answer (30 days of days to sum up)
     "screentime_month": [2026, 10],            # Screen Time > Calendar: a month of per-day totals
     "screentime_day": lambda ctx: [ctx.now().date().isoformat()],     # Calendar: a day's top apps (today)
+    "usage_details": lambda ctx: [{"day": ctx.now().date().isoformat()}],     # a chart mark's apps and sites (today)
     "group_get": lambda ctx: [(next(iter(ctx.db.list_groups()), None) or {}).get("id")],    # Blocking > Groups: the first group (or a new one)
     "group_member_search": ["you"],            # Blocking > Groups: typing in the Members box
     "calendar_get": [None, 7, "all"],           # Blocking > Calendar: the week, the busiest view
@@ -46,7 +48,7 @@ READ_ARGS: dict = {
     "manual_get": ["mine1"],                   # Blocking > Site protection: one of your own lists (null when it isn't there)
     "wordlist_get": ["adult_en"],              # Blocking > Site protection: a word-list dialog
     "host_normalize": ["https://www.Example.com/x"],     # Blocking > Site protection: the site address of a new entry
-    "reset_change_preview": lambda ctx: ["04:30" if f"{ctx.db.limit_clock().time:%H:%M}" != "04:30" else "05:30"],    # Settings > When limits reset: a time other than the saved one
+    "reset_change_preview": lambda ctx: ["04:30" if f"{ctx.db.limit_clock().time:%H:%M}" != "04:30" else "05:30"],    # Settings > Limit reset time: a time other than the saved one
     "mode_extra_check": [{"kind": "site", "text": "reddit.com", "name": "", "ways": ["dns"]}],   # Modes: "+ Other site or app"
     "network_get": [{}, 100],                  # Network Log: the table (the first 100 of the last hour)
     "network_graph": [{}],                     # Network Log: the Graph tab

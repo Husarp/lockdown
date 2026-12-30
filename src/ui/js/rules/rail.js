@@ -106,9 +106,9 @@ function make(layout, o) {
     if (layout !== "rail") return;
     setText($("[data-count]"), `${ticked.size} of ${types.length} on`);
     const next = types.find((t) => !ticked.has(t));
-    setText($("[data-hint]"), openType == null ? "Blockers combine - it's blocked whenever any ticked one applies."
+    setText($("[data-hint]"), openType == null ? "The block is on while any chosen blocker applies."
       : next ? `Next: tick ${names[next]} in the rail to combine it with this one.`
-      : "Every blocker is ticked - blocked when any of them applies.");
+      : "All blockers are chosen. The block is on while any blocker applies.");
     paintSentence();
   }
   function show(t) {      // rail: the panel shows this blocker's editor (or the "tick one" blank)

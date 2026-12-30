@@ -168,7 +168,7 @@ def test_the_page_data_has_everything(api, ctx):
 def test_banner_off(api):
     b = data(api.antibypass_get())["banner"]
     assert b["kind"] == "off" and b["ends_at"] is None
-    assert b["summary"] == "Off - loosening a block needs nothing."
+    assert b["summary"] == "Off. Loosening a block needs nothing."
 
 
 def test_banner_locked(api, ctx):
@@ -204,7 +204,7 @@ def test_banner_closed_has_the_next_chance(api, ctx, clock):
     assert d["status"] == "closed"
     assert d["banner"]["kind"] == "closed" and d["banner"]["next_open"] == "2026-10-11T18:00:00"
     assert d["banner"]["ends_at"] == "2026-10-11T18:00:00"
-    assert d["banner"]["hours"] == "Sunday 18:00-20:00"
+    assert d["banner"]["hours"] == "Sunday 18:00 to 20:00"
 
 
 def test_banner_free_inside_the_allowed_hours(api, ctx, clock):
@@ -380,7 +380,7 @@ def test_the_same_hours_written_another_way_are_not_a_change(api, ctx):
 
 def test_turning_the_hours_on_is_only_a_yes_and_says_the_hours(api, ctx):
     out = data(api.antibypass_save({"hours": True}))
-    assert out == {"needs_confirm": True, "line": "Loosening a block needs: only Sunday 18:00-20:00"}
+    assert out == {"needs_confirm": True, "line": "Loosening a block needs: only Sunday 18:00 to 20:00"}
     assert data(api.antibypass_save({"hours": True}, True))["status"] == "closed"
 
 
@@ -465,7 +465,7 @@ def test_try_the_challenge_shows_it_even_with_nothing_turned_on_and_changes_no_s
     before = stored(ctx)
     ticket = needs_ticket(api.antibypass_try())
     begin = data(api.challenge_begin(ticket))
-    assert begin["mode"] == "phrase" and begin["changes"] == ["Try the challenge - nothing is changed"]
+    assert begin["mode"] == "phrase" and begin["changes"] == ["Try the challenge (nothing is changed)"]
     out = pass_challenge(ctx, api, ticket)
     assert out["passed"] and out["dry"]
     assert stored(ctx) == before                         # a dry run (R28): no unlock opened, no wait started either
@@ -583,18 +583,18 @@ def test_the_off_card_reports_since_when(api, ctx):
 
 def test_describe_is_the_old_windows_line():
     base = {**ab.DEFAULTS}
-    assert page.describe(base) == "Off - loosening a block needs nothing."
+    assert page.describe(base) == "Off. Loosening a block needs nothing."
     assert page.describe({**base, "phrase": True, "grid": True, "complex": True, "length": 120}) == \
         "Loosening a block needs: typing a 120-character phrase (with numbers & capitals) in a 3×3 grid"
     assert page.describe({**base, "phrase": True, "custom_phrase": "x", "hours": True}) == \
-        "Loosening a block needs: typing your own phrase · only Sunday 18:00-20:00"
+        "Loosening a block needs: typing your own phrase · only Sunday 18:00 to 20:00"
 
 
 def test_describe_more_settings():
     base = {**ab.DEFAULTS}
     assert page.describe({**base, "phrase": True, "custom_phrase": "my own"}) == \
         "Loosening a block needs: typing your own phrase"
-    assert page.describe({**base, "hours": True}) == "Loosening a block needs: only Sunday 18:00-20:00"
+    assert page.describe({**base, "hours": True}) == "Loosening a block needs: only Sunday 18:00 to 20:00"
     assert page.describe({**base, "phrase": True, "hours": True,
                           "windows": [{"days": [0, 1, 2], "start": "09:00", "end": "17:00"}]}) == \
-        "Loosening a block needs: typing a 60-character phrase · only Monday–Wednesday 09:00-17:00"
+        "Loosening a block needs: typing a 60-character phrase · only Monday to Wednesday 09:00 to 17:00"

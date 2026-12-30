@@ -46,15 +46,10 @@ def is_loopback(ip: str) -> bool:
 
 
 def dns_servers() -> list[str]:
-    """The network's own DNS servers, skipping Lockdown's filter and anything else on loopback."""
-    from blocker import dnsfilter
-    out = []
-    for info in dnsfilter.adapters().values():
-        for text in (info.get("v4", ""), info.get("dhcp", ""), info.get("v6", "")):
-            for server in dnsfilter._servers(text):
-                if not is_loopback(server) and server not in out:
-                    out.append(server)
-    return out
+    """The DNS servers the filter forwards to, chosen by the routing table (the VPN's servers while a VPN is
+    connected), without Lockdown's filter and other loopback addresses."""
+    from blocker import dns_adapters
+    return [server for server in dns_adapters.network_upstreams() if not is_loopback(server)]
 
 
 def _ask(server: str, name: str, deadline: float | None = None) -> set[str]:

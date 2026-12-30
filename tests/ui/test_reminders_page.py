@@ -168,7 +168,7 @@ def test_turning_an_important_sleep_off_while_locked_asks_for_the_challenge(shel
 
 def test_grey_screen_during_bedtime_is_a_switch_on_the_sleep_card(shell, page, harness):
     open_page(shell, page)
-    assert page.locator(".rem :text('Grey screen during bedtime')").count() >= 1
+    assert page.locator(".rem :text('Gray screen during bedtime')").count() >= 1
     assert not page.is_checked('[data-k="s-grey"]') and sleep_saved(harness)["grey"] is False
     assert "Color filters" not in page.inner_text('[data-card="sleep"]')            # the long text waits behind (i)
     page.click('[data-act="help"][data-help="grey"]')
@@ -199,7 +199,7 @@ def test_turning_the_bedtime_grey_off_while_important_and_locked_asks_for_the_ch
     assert page.is_checked('[data-k="s-grey"]')
     page.click('[data-k="s-grey"]')
     page.wait_for_selector("#dlg[open] .ch-phrase", timeout=5000)
-    assert "grey screen at bedtime" in page.inner_text("#dlg").lower()
+    assert "gray screen at bedtime" in page.inner_text("#dlg").lower()
     assert sleep_saved(harness)["grey"] is True
     page.keyboard.press("Escape")
     page.wait_for_function("!document.querySelector('#dlg').open")
@@ -268,7 +268,7 @@ def test_challenge_before_dismiss_is_off_by_default_and_the_switch_shows_the_gen
     assert rows.first.locator(".stepper input").input_value() == "2"                       # Math, Easy, x2: the start
     assert page.locator('[data-k="c-px"]').is_hidden()                                       # no phrase step: no phrase extras
     assert page.locator('[data-tier-item] [data-k="t-listbox"]').first.is_visible()
-    assert "How long" in page.inner_text(BODY)
+    assert "Duration" in page.inner_text(BODY)
     chal_seg(page, False)
     saved_wait(page, harness, lambda s: s["challenge"] is False)
     assert page.locator(BODY).is_hidden()
@@ -447,7 +447,7 @@ def test_bringing_a_default_back_asks_for_the_challenge_when_locked(shell, page,
 def test_bringing_a_default_back_is_immediate_without_a_challenge(shell, page, harness):
     reminders.save(harness.db, reminders.BREAK_KEY, {**reminders.DEFAULT_BREAK, "allow": []})
     open_page(shell, page)
-    assert allow_rows(page) == [] and "Nothing" in page.inner_text('[data-k="allow"]')
+    assert allow_rows(page) == [] and "No apps yet" in page.inner_text('[data-k="allow"]')
     page.click('[data-act="allow-restore"]')
     wait_for(page, "document.querySelectorAll('[data-k=\"allow\"] [data-exe]').length === 2")
     assert reminders.allowed_apps(break_saved(harness)) == ["lockdown.exe", "systemsettings.exe"]
@@ -529,7 +529,7 @@ def test_editor_errors_stay_in_the_dialog(shell, page, harness):
     page.fill('.rem-ed [data-k="text"]', "x")
     page.fill('.rem-ed [data-k="every"]', "3s")
     save_editor(page)
-    page.wait_for_function("document.querySelector('.rem-ed [data-k=error]').textContent.startsWith('How often')")
+    page.wait_for_function("document.querySelector('.rem-ed [data-k=error]').textContent.startsWith('Interval')")
     assert customs(harness) == []
     page.click("#dlg .dlg-f button:first-child")
     page.wait_for_function("!document.querySelector('#dlg').open")
