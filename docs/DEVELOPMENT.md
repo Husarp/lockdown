@@ -143,8 +143,9 @@ The page for users is the [README](../README.md).
   doesn't unlock anything; clock changes are logged.
 - Site icons are downloaded once from Google's favicon service and cached in `%LOCALAPPDATA%\Lockdown\icons`
   (a letter icon is shown when offline).
-- The service also listens on `127.0.0.1:80/443`: when a browser tries to open a blocked site, it records which
-  site and why; the tray agent turns that into a notification (configurable on the Notifications page) - only when
+- The service also listens on `127.0.0.1:80/443` and `[::1]:80/443`. When a browser opens a blocked site, the
+  service records the site and the reason. The tray agent shows a notification (configurable on the Notifications
+  page) only when
   a browser window in front (focused, or in front on another monitor) shows that site around then, i.e. you tried
   to open it (0.84.10). Hits from embedded videos, thumbnails, other programs or the DNS filter are recorded
   (network log, Blocked visits) but stay silent.
@@ -152,9 +153,10 @@ The page for users is the [README](../README.md).
   While a full-screen app (a game) is in front Lockdown never draws a window of its own: everything, held
   reminders too, goes out as a normal Windows notification, which Windows may hold in the notification centre.
 - **DNS filter** (protection lists - millions of sites, far too many for the hosts file, which makes Windows' DNS hang):
-  the service runs a small DNS server on `127.0.0.1` / `::1` port 53. Connected network adapters are set to DNS
-  "127.0.0.1, <their own DNS servers>" (+ `::1` for IPv6): listed sites get 127.0.0.1, everything else is passed to
-  the network's DNS. If the service stops, Windows falls back to the network's DNS (internet keeps working, lists
+  the service runs a small DNS server on `127.0.0.1` / `::1` port 53. Connected network adapters, except tunnel
+  and VPN adapters, are set to DNS "127.0.0.1, <their own DNS servers>" (+ `::1` for IPv6): listed sites and their
+  subdomains get 127.0.0.1 (`::1` for IPv6), everything else is passed to the DNS servers of the adapter that carries
+  internet traffic. While the service is stopped, Windows uses the network's DNS (the internet is still available, lists
   not enforced). Original settings are saved and restored on uninstall or with `service.py restore-dns`.
 - Service log: `C:\ProgramData\Lockdown\lockdown.log`.
 - **Data kept:** per-minute screen time, the switch log, blocked visits and reminder answers for 32 days; older days
@@ -264,7 +266,9 @@ are in `assets/fonts`.
 
 ## Known limitations
 
-- The hosts file has no wildcards: blocking `reddit.com` also blocks `www.reddit.com`, but not other subdomains
-  unless they are listed (the quick-list, and typing a known site's domain, include the common ones).
+- The hosts file has no wildcards and blocks only `reddit.com` and `www.reddit.com`. The DNS filter blocks all other
+  subdomains of your sites and of the domains on the protection lists, for lookups that use the filter.
+- Lockdown does not change the DNS settings of tunnel and VPN adapters. Lookups that Windows sends to the DNS servers
+  of a connected VPN skip the DNS filter. The hosts file still blocks the exact names on your list.
 - Closing open connections works for IPv4 TCP only, and uses the site's IPs as resolved at block time
   (big sites on CDNs may use other IPs too).
