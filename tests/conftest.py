@@ -2,8 +2,9 @@
 
 Lockdown is a Windows app: several modules touch the Windows API the moment they are imported
 (`ctypes.WinDLL("kernel32")`, `import winreg`, pywin32, COM/UI Automation, pystray's win32 backend,
-pywebview). On Windows this file does NOTHING - the real modules are used and production behaviour
-is untouched. Everywhere else it installs inert fakes *before* any test imports `src/`, so the logic
+pywebview). On Windows the real modules are used, production behavior is unchanged, and only the cover window glue is
+blocked from real windows (end of file). Everywhere else this file installs inert fakes *before* any test imports
+`src/`, and the logic
 tests (rules, anti-bypass, DB, reminders, ...) collect and run. Any fake Windows call just returns 0 /
 raises OSError ("not found"), the same as a Windows box where the thing is missing.
 
@@ -16,6 +17,8 @@ import os
 import sys
 import tempfile
 import types
+
+import pytest
 
 # Tests never touch the real data folder (paths.DATA_DIR - C:\ProgramData\Lockdown by default, which on Linux became a
 # folder of that name in the current directory): a temporary one, unless the run sets its own.
@@ -197,3 +200,34 @@ if not IS_WINDOWS:
     _install_windows_fakes()
     if not HAS_TKINTER:
         _install_tk_fakes()
+
+
+# --------------------------------------------------------------------------- the cover window glue, on Windows too
+# resident/overlay.py moves and shows its cover window through user32, and with Lockdown installed and running that
+# window is on this desktop too. Through this glue a test reaches only user32's read calls.
+_COVER_CHANGES = frozenset({
+    "SetWindowPos", "ShowWindow", "ShowWindowAsync", "SetForegroundWindow", "BringWindowToTop", "SetWindowLongW",
+    "SetWindowLongPtrW", "MoveWindow", "AttachThreadInput", "SetActiveWindow", "SetFocus", "PostMessageW",
+    "SendMessageW", "DestroyWindow", "SetWindowRgn", "SetLayeredWindowAttributes", "SetWindowPlacement"})
+
+
+class _ReadOnlyUser32:
+    def __init__(self, real):
+        self._real = real
+
+    def __getattr__(self, name):
+        if name in _COVER_CHANGES:
+            def refuse(*args, **kwargs):
+                raise AssertionError(f"a test reached the real user32.{name} through resident/overlay.py")
+            return refuse
+        return getattr(self._real, name)
+
+
+@pytest.fixture(autouse=True)
+def _cover_glue_reads_only(monkeypatch):
+    try:
+        from resident import overlay
+    except Exception:
+        return
+    real = overlay._user32
+    monkeypatch.setattr(overlay, "_user32", lambda: _ReadOnlyUser32(real()))
