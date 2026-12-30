@@ -10,16 +10,16 @@ import { setVar, syncRows } from "./kit.js";
 const HELP = "Many switches with very short visits usually means checking out of habit.";
 
 const STYLE = `<style>
-.st-sw .stat .d.t-bad { color: var(--k-limit); } .st-sw .stat .d.t-ok { color: var(--ok); }
 .st-sw .stat .d:empty { display: none; }
 .st-sw .card-h .sub-note { color: var(--text-2); font-size: var(--fs-sm); }
 .st-sw .st-peak { color: var(--text-2); font-size: var(--fs-sm); min-height: 1.4em; margin: 0 0 var(--sp-2); }
 .st-sw .st-targets { display: grid; gap: var(--sp-2); }
-.st-sw .st-target { display: flex; align-items: center; gap: var(--sp-3); background: var(--surface-2); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; overflow: hidden; }
-.st-sw .st-target .stripe { align-self: stretch; width: 3px; background: var(--c, var(--text-3)); flex: none; }
+.st-sw .st-target { display: flex; align-items: center; gap: var(--sp-3); background: var(--surface-2); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); overflow: hidden; }
 .st-sw .st-target .grow { display: grid; min-width: 0; line-height: 1.3; }
 .st-sw .st-target .grow b { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-sw .st-target .grow span { font-size: var(--fs-sm); color: var(--c, var(--text-2)); }
+.st-sw .st-target .grow span { font-size: var(--fs-sm); color: var(--text-2); }
+.st-sw .st-target .grow span::before { content: ""; display: inline-block; vertical-align: middle; width: 8px; height: 8px; border-radius: 50%;
+  margin-inline-end: var(--sp-2); background: var(--c, var(--text-3)); }
 .st-sw .st-target .nums { display: grid; justify-items: end; line-height: 1.2; }
 .st-sw .st-target .nums b { font: var(--fw-semibold) var(--fs-lg)/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
 .st-sw .st-target .nums span { font-size: var(--fs-cap); color: var(--text-2); }
@@ -33,7 +33,7 @@ const TONE = { warn: "var(--k-limit)", ok: "var(--ok)", muted: "var(--text-3)" }
 
 /** The chart's data: the 24 counts (07-22 at least are drawn), and the words for no switch at all. */
 export const hoursData = (h) => ({ counts: h.counts, emptyText: "No switches yet" });
-/** The colour of a "most switched to" row's stripe and style text. */
+/** The color of a "most switched to" row's style text. */
 export const toneColor = (tone) => TONE[tone] || TONE.muted;
 
 // ---------------------------------------------------------------- the tab
@@ -60,7 +60,7 @@ export function mount(content) {
 }
 
 function createTarget() {
-  const node = el(`<div class="st-target"><span class="stripe"></span><span class="aic"><img data-icon="" alt="" decoding="async" draggable="false"></span>` +
+  const node = el(`<div class="st-target"><span class="aic"><img data-icon="" alt="" decoding="async" draggable="false"></span>` +
     `<div class="grow"><b></b><span></span></div><div class="nums"><b></b><span></span></div></div>`);
   node._img = node.querySelector("img");
   node._name = node.querySelector(".grow b");

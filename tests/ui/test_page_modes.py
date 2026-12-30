@@ -292,8 +292,13 @@ def test_the_editor_for_a_new_mode_has_every_option(shell, page, harness):
     assert page.is_hidden('.md-editor [data-k="del"]')
     assert page.locator(".md-editor [data-cat]").count() == len(categories.BUILTIN)
     assert page.is_checked('.md-editor [data-cat="distracting"]') and not page.is_checked('.md-editor [data-cat="neutral"]')
-    # the category checkboxes carry their colours
+    # each category has its color as the dot before its name, and the checkbox itself is the neutral one
     assert re.fullmatch(r"#[0-9A-Fa-f]{6}", page.evaluate("getComputedStyle(document.querySelector('.md-cat')).getPropertyValue('--cat').trim()"))
+    look = page.evaluate("""() => { const box = document.querySelector('.md-editor [data-cat="neutral"]'), p = document.createElement('i');
+        p.style.color = 'var(--text-2)'; document.body.append(p); const neutral = getComputedStyle(p).color; p.remove();
+        const dot = getComputedStyle(box.nextElementSibling, '::before');
+        return { border: getComputedStyle(box).borderTopColor, neutral, w: dot.width }; }""")
+    assert look["border"] == look["neutral"] and look["w"] == "8px", look
     for label in ("Block these categories", "Also block", "Nothing else.", "+ Other site or app", "Pomodoro", "Mute notifications",
                   "Turn on automatically", "Done", "Cancel"):
         assert page.locator(f".md-editor :text('{label}')").count() >= 1, label

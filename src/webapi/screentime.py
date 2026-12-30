@@ -286,7 +286,8 @@ def _goal(db) -> float | None:
 
 def _css_color(cat: dict) -> str:
     """A built-in category keeps the theme's own colour until the owner picks one; their own colours are as chosen."""
-    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)"}
+    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)", "games": "var(--cat-games)",
+           "unassigned": "var(--cat-unassigned)"}
     defaults = {c[0]: c[2] for c in categories.BUILTIN}
     if cat["key"] in own and cat["color"] in defaults[cat["key"]] and cat["color_light"] in defaults[cat["key"]]:
         return own[cat["key"]]

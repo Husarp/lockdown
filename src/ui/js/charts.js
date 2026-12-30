@@ -25,14 +25,15 @@ const CSS = `
 .ch .ch-day{stroke:var(--line);stroke-width:1;stroke-opacity:.6}
 .ch .ch-week{stroke:var(--line-strong);stroke-width:1.5}
 .ch .ch-ylab{fill:var(--text-3)}
-.ch .ch-bar{fill:var(--cat-neutral)}
+.ch .ch-bar{fill:var(--k-grey)}
 .ch .ch-bar.over{fill:var(--k-limit)}
 .ch .ch-bar.now{fill:var(--brand)}
 .ch .ch-bar.block{fill:var(--k-block)}
-.ch .ch-goal{stroke:var(--text-3);stroke-width:1.5;stroke-dasharray:4 3}
+.ch .ch-bar.peak{fill:var(--brand)}
+.ch .ch-goal{stroke:var(--text-3);stroke-width:1;stroke-dasharray:4 3}
 .ch .ch-mark{fill:var(--k-mode)}
 .ch .ch-ring{fill:var(--surface);stroke:var(--k-mode);stroke-width:1.5}
-.ch .ch-area{fill:color-mix(in srgb,var(--brand) 14%,transparent)}
+.ch .ch-area{fill:var(--brand-wash)}
 .ch .ch-line{fill:none;stroke:var(--brand);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .ch .ch-avg{fill:none;stroke:var(--text-3);stroke-width:1.4;stroke-dasharray:4 3}
 .ch .ch-dot{fill:var(--brand);stroke:var(--surface);stroke-width:2}
@@ -40,9 +41,9 @@ const CSS = `
 .ch .ch-gl{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
 .ch .ch-trk{fill:var(--cat-idle)}
 .ch .ch-h0{fill:var(--surface-3)}
-.ch .ch-h1{fill:color-mix(in srgb,var(--brand) 25%,var(--surface-3))}
-.ch .ch-h2{fill:color-mix(in srgb,var(--brand) 50%,var(--surface-3))}
-.ch .ch-h3{fill:color-mix(in srgb,var(--brand) 75%,var(--surface-3))}
+.ch .ch-h1{fill:var(--heat-1)}
+.ch .ch-h2{fill:var(--heat-2)}
+.ch .ch-h3{fill:var(--heat-3)}
 .ch .ch-h4{fill:var(--brand)}
 .ch .ch-ringtrack{fill:none;stroke:var(--surface-3)}
 .ch .ch-big{font-size:var(--fs-lg);font-weight:var(--fw-semibold);fill:var(--text)}
@@ -451,7 +452,7 @@ export function layoutHourBars(data, W, H, s) {
   hours.forEach((h, i) => {
     const v = get(h);
     const x = slot * i + (slot - bw) / 2;
-    const tone = h === ranked[0] ? "now" : ranked.slice(1, 3).includes(h) ? "over" : "";
+    const tone = h === ranked[0] ? "peak" : ranked.slice(1, 3).includes(h) ? "over" : "";
     prims.push(P("path", { d: barPath(x, bottom - ((bottom - top) * v) / peak, bw, bottom, 3 * s), class: "ch-bar" + (tone ? " " + tone : "") }));
     labels.push(P("text", { x: n2(x + bw / 2), y: n2(bottom + 14 * s), "text-anchor": "middle" }, { text: hours.length <= 18 || h % 2 === 0 ? hh(h) : "" }));
     hits.push(P("rect", { x: n2(slot * i), y: 0, width: n2(slot), height: n2(H), class: "ch-hit",

@@ -172,18 +172,56 @@ test("the page's icon keys, hues and word table are the ones Python checks (src/
   assert.deepEqual(gi.HUES.map(([c]) => c), hues);
 });
 
-test("a group's chip names its icon symbol and hue; a repaint changes only those", () => {
+test("a group's chip names its icon symbol and its dot the hue; a repaint changes only those", () => {
   const html = gi.chipHtml({ icon: "car", color: "blue" }, "gp-ic");
-  assert.match(html, /class="kic hue-blue gp-ic"/);
+  assert.match(html, /class="kic gp-ic"/);
   assert.match(html, /href="#i-car"/);
-  assert.match(gi.chipHtml({ icon: "bolt", color: "nope" }), /hue-orange/);        // (an unusable colour is the first automatic one)
+  assert.doesNotMatch(html, /hue-/);                                               // (the chip is neutral: the color is the dot's)
+  assert.match(gi.dotHtml({ color: "blue" }), /class="dot hue-blue"/);
+  assert.match(gi.dotHtml({ color: "nope" }), /hue-orange/);                       // (an invalid color gives the first automatic one)
   assert.match(gi.chipHtml({ icon: "bolt", color: "red" }), /href="#i-zap"/);
-  const classes = new Set(["kic", "hue-blue"]);
+  const classes = new Set(["dot", "hue-blue"]);
   const use = { href: "#i-car", getAttribute: () => use.href, setAttribute: (_n, v) => { use.href = v; } };
   const node = { classList: { contains: (c) => classes.has(c), add: (c) => classes.add(c), remove: (c) => classes.delete(c), [Symbol.iterator]: () => classes[Symbol.iterator]() }, querySelector: () => use };
   gi.paint(node, { icon: "moon", color: "pink" });
-  assert.deepEqual([...classes].sort(), ["hue-pink", "kic"]);
+  assert.deepEqual([...classes].sort(), ["dot", "hue-blue"]);                      // (paint changes the icon only)
   assert.equal(use.href, "#i-moon");
+  gi.setHue(node, "pink");
+  assert.deepEqual([...classes].sort(), ["dot", "hue-pink"]);
   gi.setHue(node, null);
-  assert.deepEqual([...classes], ["kic"]);
+  assert.deepEqual([...classes], ["dot"]);
+});
+
+const card = await import("../../../src/ui/js/pages/blocking/group_card.js");
+
+test("a group card's state line: its dot by state, and the end while its own rules block", () => {
+  assert.equal(g.stateDot("blocked"), "k-block");
+  assert.equal(g.stateDot("pending"), "k-block");
+  assert.equal(g.stateDot("allowed"), "k-ok");
+  assert.equal(g.stateDot("unsaved"), "k-limit");
+  assert.equal(g.stateDot("disabled"), "");
+  assert.equal(g.stateText({ text: "5 of 5 blocked now", until_text: "until Mon 00:00" }), "5 of 5 blocked now · until Mon 00:00");
+  assert.equal(g.stateText({ text: "Allowed now" }), "Allowed now");
+});
+
+test("a card's rule lines start with their kind's tile: the strip with its hours, meters, or one line", () => {
+  const now = new Date(Date.UTC(2026, 9, 11, 15, 42));          // a page time: Sunday 15:42 in its UTC fields
+  const sched = card.ruleHtml({ kind: "sched", title: "Blocked: Mon to Fri · all day", week: [[[0, 1440]], [], [], [], [], [], [[840, 1439]]],
+    notes: ["+10 min during blocked hours"] }, now);
+  assert.match(sched, /class="kic k-sched"/);
+  assert.match(sched, /class="ws"/);
+  assert.match(sched, /class="ws-ax"/);                                     // the hour scale under the tracks
+  assert.match(sched, /class="ws-d now">S</);                              // Sunday is today
+  assert.match(sched, /class="ws-now" style="left:65.42%"/);               // 15:42 of the day
+  assert.match(sched, /<span class="gp-note">\+10 min during blocked hours<\/span>/);
+  const limit = card.ruleHtml({ kind: "limit", title: "Limit", meters: [{ text: "12 min of 30 min today", frac: 0.4, tone: "ok" },
+    { text: "5 min of 5 min this week", frac: 1, tone: "bad" }] });
+  assert.match(limit, /class="kic k-limit"/);
+  assert.match(limit, /<span class="gp-mt">12 min of 30 min today<\/span><span class="meter k-ok"><i style="width:40%"><\/i><\/span>/);
+  assert.match(limit, /<span class="meter k-block"><i style="width:100%">/);
+  assert.match(card.ruleHtml({ kind: "block", text: "Permanent", title: "x" }), /class="kic k-block".*<span class="gp-rt">Permanent<\/span>/);
+  assert.match(card.ruleHtml({ kind: "nonsense", text: "<b>" }), /class="kic k-block".*&lt;b&gt;/);    // an unknown kind: the block tile, the text escaped
+  const ways = card.waysHtml([{ kind: "app", text: "Apps: closed, internet cut" }, { kind: "site", text: "Sites: can't load" }]);
+  assert.equal(ways.match(/class="gp-way"/g).length, 2);
+  assert.match(ways, /#i-app".*Apps: closed, internet cut.*#i-globe".*Sites: can&#39;t load|#i-app".*Apps: closed, internet cut.*#i-globe".*Sites: can't load/);
 });

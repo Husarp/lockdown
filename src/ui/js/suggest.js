@@ -50,7 +50,7 @@ export function createSuggest({ input, onPick, kind = "all" }) {
 
   function node(i) {
     if (!nodes[i]) {
-      const n = el(`<button type="button" class="sg-row" role="option"><span class="aic"><img alt="" decoding="async" draggable="false">${ic("layers", "sg-tile")}</span>` +
+      const n = el(`<button type="button" class="sg-row" role="option"><span class="aic k-brand"><img alt="" decoding="async" draggable="false">${ic("layers", "sg-tile")}</span>` +
         `<span class="sg-name"><b class="ellip"></b><span class="ellip small muted"></span></span><span class="chip chip-soft"></span></button>`);
       n._aic = n.querySelector(".aic");
       n._img = n.querySelector("img");

@@ -33,8 +33,8 @@ def test_enter_adds_the_top_match_then_the_typed_address_and_clears_the_box_each
     wait_for(page, "document.querySelector('[data-k=\"g-mcount\"]').textContent === '5 members'")
     assert box_is_empty_and_focused(page)
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
-    assert notice(page) == "✓ Group Fun saved"
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
+    assert notice(page) == "Group Fun saved"
     items = {i["target"]: i for i in harness.db.list_items()}
     assert items["zzapp.exe"]["item_type"] == "app" and items["zzapp.exe"]["app_path"] == ZZAPP["path"]
     assert items["example.org"]["item_type"] == "site"

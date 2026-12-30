@@ -44,7 +44,7 @@ function bodyHtml(r, packs) {
     <div class="stack-sm"><b>Quotes</b><span class="muted small">A random one is shown with the reminder.</span>
       <div class="hstack wrap">${packs.map((p) => check(esc(p), r.packs.includes(p), `data-pack="${esc(p)}"`)).join("")}</div>
       <textarea class="textarea" data-k="quotes" rows="3" maxlength="3000" placeholder="Your own quotes, one per line" aria-label="Your own quotes">${esc(r.quotes)}</textarea></div>
-    <p class="small" data-k="error" role="alert" style="color:var(--k-block);min-height:1.2em"></p>
+    <p class="small" data-k="error" role="alert" style="color:var(--text);min-height:1.2em"></p>
   </div>`;
 }
 

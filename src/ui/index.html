@@ -31,7 +31,9 @@ html[data-theme=amoled],html[data-theme=amoled] body{background:#000}
 </style>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/status.css">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/dashboard.css">
 <link rel="modulepreload" href="js/shell.js">
 <link rel="modulepreload" href="js/bridge.js">
 <link rel="modulepreload" href="js/request_bar.js">
@@ -64,7 +66,7 @@ html[data-theme=amoled],html[data-theme=amoled] body{background:#000}
       <button data-nav="about" title="About"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>About</span></button>
     </nav>
     <div class="side-foot" id="side-foot" title="Checking the service">
-      <span class="dot" id="svc-dot" style="--k:var(--text-3)"></span><span id="svc-text">Service</span>
+      <span class="dot" id="svc-dot"></span><span id="svc-text">Service</span>
     </div>
   </aside>
   <div class="main">
@@ -74,9 +76,9 @@ html[data-theme=amoled],html[data-theme=amoled] body{background:#000}
       <span class="chip chip-block" id="tb-prot-off" hidden><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg>Protection off</span>
       <button class="btn btn-sm" id="tb-prot-on" type="button" hidden>Turn on</button>
       <span class="div"></span>
-      <span class="seg-item k-mode" id="tb-mode"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg><b class="n">No mode</b><span class="muted opt u"></span></span>
+      <button class="seg-item tb-mode k-mode" id="tb-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="Modes"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg><b class="n">No mode</b><span class="muted opt u"></span><svg class="ic tb-chev" aria-hidden="true"><use href="#i-chev-d"/></svg></button>
       <span class="div" id="tb-div2"></span>
-      <span class="seg-item muted" id="tb-active"><span class="opt">Blocks active</span></span>
+      <span class="seg-item muted opt" id="tb-active">Blocks active</span>
       <span class="chip chip-paused" id="tb-paused" hidden><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span id="tb-paused-t"></span></span>
       <button class="btn btn-sm btn-ghost" id="tb-pause" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg><span class="opt">Pause blocks</span></button>
       <button class="btn btn-sm btn-primary" id="tb-resume" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Resume</button>

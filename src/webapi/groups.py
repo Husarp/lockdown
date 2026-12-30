@@ -30,7 +30,7 @@ from blocker.apps import exe_name, is_hosted, make_block_type
 from gui.draft import RULE_FIELDS
 from rules import TIME_FMT, block_end, blocked_text, item_block
 
-from . import blocking, blocking_edit, categories, core, shared
+from . import blocking, blocking_edit, card_rows, categories, core, shared
 from . import sites as site_list
 from . import draft as drafts
 from .core import ApiError
@@ -41,6 +41,7 @@ MAX_DISPLAY = 80
 MAX_MEMBERS = 500
 MAX_PENDING = 100
 MAX_NAMES = 8                                   # member names on a list card, then "and N more" (the page adds it)
+MAX_ICONS = 6                                   # member icons on a list card, before the "+N" count
 NEW_WAYS = {"app": "close", "site": "dns"}      # a new group starts as an item does (close the app / can't load the site)
 APP_WORDS = (("close", "closed"), ("background", "background processes"), ("minimize", "minimized"),
              ("grey", "grayed"), ("internet", "internet cut"))
@@ -63,6 +64,14 @@ def _ways_text(group: dict) -> str:
              f"sites {site_block.text(site)}" if site else "sites as each is set"]
     text = " · ".join(parts)
     return text[:1].upper() + text[1:]
+
+
+def _ways_rows(group: dict) -> list[dict]:
+    """The card's block method lines, by kind of member: "Apps: closed, internet cut" and "Sites: can't load"."""
+    app, site = group.get("app_block"), group.get("site_block")
+    apps = ", ".join(w for f, w in APP_WORDS if f in block_method.flags("app", app)) if app else "set per app"
+    sites = site_block.text(site).replace(" + ", ", ") if site else "set per site"
+    return [{"kind": "app", "text": f"Apps: {apps}"}, {"kind": "site", "text": f"Sites: {sites}"}]
 
 
 def _clean_rule(rule: dict) -> dict:
@@ -109,8 +118,9 @@ def _member(group: dict, item: dict, now) -> dict:
 # ---------------------------------------------------------------- the list
 
 def _status(b, group: dict) -> dict:
-    """{k, text, until?}: Not applied / Disabled / k of n blocked now / Allowed now. A group whose own rules are
-    blocking now also says until when (the card shows it as "Blocked (until ...)" in the tooltip, once)."""
+    """{k, text, until?, title?, until_text?}: Not applied / Disabled / k of n blocked now / Allowed now. A group with
+    a blocking rule of its own also has the end time: until_text ("until Mon 00:00") for the card's state line and
+    title ("Blocked (until Mon 00:00)") for the tooltip."""
     d = b.d
     if d.is_group_unsaved(group["id"]):
         return {"k": "unsaved", "text": "Not applied (unsaved)"}
@@ -122,23 +132,26 @@ def _status(b, group: dict) -> dict:
         if item_block(own, b.now, b.usage):
             end = block_end(own, b.now, b.usage)
             status = {**status, "until": blocking._iso(end), "title": blocked_text(end, b.now)}
+            if end != datetime.max:                                   # (a permanent block has no end to name)
+                status["until_text"] = card_rows.until_text(end, b.now)
     return status
 
 
 def _card(b, group: dict) -> dict:
     d = b.d
-    names = sorted((d.items[i]["display_name"] for i in group["members"] if i in d.items), key=str.lower)
+    members = sorted((d.items[i] for i in group["members"] if i in d.items), key=lambda i: i["display_name"].lower())
     own = [blocking._group_rule(group, r) for r in group["rules"]]
-    return {"id": group["id"], "name": group["name"], "disabled": bool(group.get("disabled")), "count": len(names),
-            "names": names[:MAX_NAMES], "chips": blocking._chips(own, b.now, b.usage, own),
-            "ways": _ways_text(group), "status": _status(b, group), **group_look.look(group)}
+    return {"id": group["id"], "name": group["name"], "disabled": bool(group.get("disabled")), "count": len(members),
+            "names": [m["display_name"] for m in members[:MAX_NAMES]], "icons": [blocking._icon(m) for m in members[:MAX_ICONS]],
+            "chips": blocking._chips(own, b.now, b.usage, own), "rows": card_rows.rows(own, b.now, b.usage),
+            "ways": _ways_text(group), "ways_rows": _ways_rows(group), "status": _status(b, group), **group_look.look(group)}
 
 
 @core.read
 def groups_list(ctx):
-    """The Groups tab: {now, groups: [{id, name, disabled, count, names, chips, ways, status, icon, color, icon_picked,
+    """The Groups tab: {now, groups: [{id, name, disabled, count, names, chips, rows, ways, status, icon, color, icon_picked,
     color_picked}]}, by name. `names`: the first members (the card says "N members · a, b, c"); chips: [{t, k, r}] as
-    in the Overview; status: {k, text, until?, title?} with k unsaved / disabled / empty / allowed / pending / blocked;
+    in the Overview; rows: the card's rule lines (webapi/card_rows.py); ways_rows: its block method lines; status: {k, text, until?, title?} with k unsaved / disabled / empty / allowed / pending / blocked;
     icon / color: the picked icon key and hue, or else the automatic ones (the *_picked flags say which). The unsaved
     draft is shown, with "Not applied (unsaved)" on what is still waiting for Save."""
     db, now = ctx.db, ctx.now()

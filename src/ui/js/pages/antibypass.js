@@ -94,13 +94,11 @@ const sigOfPage = (d) => statusSig({ antibypass: { status: d.status, unlocked_un
 // ---------------------------------------------------------------- the page
 
 const STYLE = `<style>
-.ab .ab-banner { align-items: center; flex-wrap: wrap; border: 1px solid var(--k); }
+.ab .ab-banner { align-items: center; flex-wrap: wrap; }
 .ab .ab-bt { flex: 1 1 calc(240px * var(--s)); min-width: 0; display: grid; gap: 2px; }
 .ab .ab-banner > .ic { margin-top: 0; }
 .ab .ab-bar { flex: 1 1 100%; }
-.ab .btn-red { border-color: var(--k-block); color: var(--k-block); }
-.ab .btn-red:hover { background: var(--k-block-soft); }
-.ab .ab-err { margin: 0; padding: var(--sp-2) var(--sp-5) var(--sp-3); color: var(--k-block); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ab .ab-err { margin: 0; padding: var(--sp-2) var(--sp-5) var(--sp-3); color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .ab .ab-err:empty { display: none; }
 .ab .ab-dim .field-c { opacity: .55; }
 .ab .ab-wins { display: grid; gap: var(--sp-2); align-items: start; }
@@ -108,13 +106,13 @@ const STYLE = `<style>
 .ab .ab-steps { margin: var(--sp-1) var(--sp-5) 0; border: 1px solid var(--line); border-radius: var(--r-md); }
 .ab .ab-savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-5) var(--sp-1); }
 .ab .ab-why { flex: 1 1 calc(180px * var(--s)); min-width: 0; margin: 0; color: var(--text-3); font-size: var(--fs-sm); }
-.ab .ab-why.loose { color: var(--on-brand-soft); }
+.ab .ab-why.loose { color: var(--text); }
 .ab [data-k="px"][hidden] { display: none; }
 .ab .ab-ownrow .field-c { flex: 1 1 calc(300px * var(--s)); flex-wrap: nowrap; }
 .ab .ab-own { flex: 1 1 auto; min-width: 0; width: calc(120px * var(--s)); }
 .ab .ab-box { width: calc(88px * var(--s)); text-align: center; }
 .ab .ab-note { margin: 0; font-weight: var(--fw-semibold); }
-.ab .ab-note.ok { color: var(--ok); }
+.ab .ab-note.ok { color: var(--text); }
 .ab .ab-pause { display: grid; gap: var(--sp-3); }
 .ab .ab-line { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-3); font-weight: var(--fw-semibold); }
 .ab .ab-flash { animation: ab-flash 1.4s var(--ease); }
@@ -154,7 +152,7 @@ export function mount(el_, pg) {
     <section class="notice ab-banner k-grey" data-k="banner" role="status">${ic("shield")}
       <div class="ab-bt"><b data-k="b-title"></b><span class="muted small" data-k="b-text"></span></div>
       <button class="btn btn-sm" type="button" data-act="lock" hidden>${ic("lock")}Lock now</button>
-      <button class="btn btn-sm btn-red" type="button" data-act="unlock" hidden>${ic("unlock")}Unlock to edit</button>
+      <button class="btn btn-sm btn-primary" type="button" data-act="unlock" hidden>${ic("unlock")}Unlock to edit</button>
       <div class="meter ab-bar" data-k="b-meter" hidden><i data-k="b-bar" style="width:0%"></i></div></section>
     <div class="grid-2"><div class="stack">${challengeCard()}${alwaysCard()}</div>
       <div class="stack">${supervisedSection()}${pauseCard()}${offCard()}${protectsCard()}${keepingCard()}</div></div></div>`;
@@ -381,7 +379,7 @@ function paintPauseLeft() {
 function paintOff() {
   const off = d.lockdown.off;
   setSwitch(q("lockdown"), !off);
-  q("o-title").style.color = off ? "var(--k-block)" : "var(--ok)";
+  q("o-title").classList.toggle("t-bad", off); q("o-title").classList.toggle("t-ok", !off);
   setText(q("o-title"), off ? `Lockdown is OFF. Nothing has been enforced since ${d.lockdown.since}.` : "Lockdown is on and enforcing your rules.");
 }
 

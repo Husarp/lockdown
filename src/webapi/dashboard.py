@@ -44,7 +44,7 @@ ST_TABS = ("Overview", "Apps", "Websites", "Switches")     # (the Calendar tab i
 ST_RANGES = tuple(stats.RANGES)
 COMING_MAX, VISITS_MAX, ACTIVE_MAX, APPS_MAX = 4, 4, 6, 5
 LOW_LIMIT_SEC = 30 * 60                # "about N minutes of use left" shows from this little left
-GOOD, WARN, BAD = "ok", "warn", "bad"  # the tone of a number: green, amber, red (muted = no tone)
+GOOD, WARN, BAD = "ok", "warn", "bad"  # the tone of a number: ok, warn, bad (the page adds a red dot), muted: none
 
 
 # ---------------------------------------------------------------- Display settings (which cards, in what order)
@@ -362,9 +362,9 @@ def _blocked_stat(d: _Day) -> dict:
     starts = [e for e in d.coming if e["kind"] == "start"]
     nxt = f"Next: {starts[0]['title']} at {when_text(starts[0]['when'], d.now)}" if starts else "Nothing else coming up today"
     if snap.off:    # rules still say "blocked", but nothing acts on them
-        return {"value": f"0 of {total}", "note": "Lockdown is off and nothing is enforced", "tone": BAD, "next": nxt}
+        return {"value": f"0 of {total}", "note": "Lockdown is off", "tone": BAD, "next": nxt}
     if not snap.running:
-        return {"value": f"0 of {total}", "note": "The service is stopped and nothing is enforced", "tone": BAD, "next": nxt}
+        return {"value": f"0 of {total}", "note": "The service is stopped", "tone": BAD, "next": nxt}
     return {"value": f"{snap.blocks['count']} of {total}", "note": nxt, "tone": "muted", "next": nxt}
 
 
@@ -402,7 +402,8 @@ def _card_stats(d: _Day) -> dict:
 
 def _css_color(cat: dict) -> str:
     """A built-in category keeps the theme's own colour until the owner picks one; their own colours are as chosen."""
-    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)"}
+    own = {"productive": "var(--cat-prod)", "neutral": "var(--cat-neutral)", "distracting": "var(--cat-dist)", "games": "var(--cat-games)",
+           "unassigned": "var(--cat-unassigned)"}
     defaults = {c[0]: c[2] for c in categories.BUILTIN}
     if cat["key"] in own and cat["color"] in defaults[cat["key"]] and cat["color_light"] in defaults[cat["key"]]:
         return own[cat["key"]]

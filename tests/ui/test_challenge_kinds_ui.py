@@ -169,7 +169,8 @@ def test_a_three_step_run_goes_to_the_end(shell, page, harness):
 
     wait_kind(page, ".ch-cell")
     assert prog(page) == "Step 2 of 3 · Memory grid, Easy"
-    assert strip(page)[0] == ["done", "✓ Math ×1"] and strip(page)[1][0] == "cur"
+    assert strip(page)[0] == ["done", "Math ×1"] and strip(page)[1][0] == "cur"
+    assert page.get_attribute("#dlg .ch-stp.done use", "href") == "#i-check"
     assert page.locator("#dlg .ch-cell.lit").count() == 4 and page.locator("#dlg .ch-cell").count() == 16
     assert page.inner_text("#dlg .dlg-f .btn-primary") == "Ready"
     do_ready_and_tap(page, clock, harness)

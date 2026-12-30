@@ -59,23 +59,41 @@ test("filters: blocked now, running low, apps, websites, groups", () => {
   assert.equal(ov.matchesFilter(warnBox, "low"), true);
 });
 
-test("flatten: a box is its header and its members, in order; search finds members; Disabled comes last", () => {
+test("flatten: a group is one row until it is opened; a search opens it on the members that match; Disabled closes by hand", () => {
   const entries = [item(1, "Reddit"), group(2, "Fun", [member(3, "Twitch"), member(4, "YouTube")]), item(5, "Steam", { type: "app", sub: "app · steam.exe" })];
   const disabled = [{ t: "item", id: 9, name: "Old", type: "site", icon: { k: "site", n: "old.com" } }, { t: "group", id: 10, name: "Gone" }];
-  let rows = ov.flatten(entries, disabled);
+  assert.deepEqual(ov.flatten(entries, disabled).map((r) => r.key), ["i:1", "g:2", "i:5", "dh", "d:item:9", "d:group:10"]);
+  let rows = ov.flatten(entries, disabled, { disabledOpen: false });
+  assert.deepEqual(rows.map((r) => r.key), ["i:1", "g:2", "i:5", "dh"]);
+  assert.deepEqual(rows.map((r) => r.k), ["item", "ghead", "item", "dhead"]);
+  assert.equal(rows[1].open, false);
+  assert.equal(rows[3].n, 2);
+  rows = ov.flatten(entries, disabled, { open: new Set([2]), disabledOpen: true });
   assert.deepEqual(rows.map((r) => r.key), ["i:1", "g:2", "m:2:3", "m:2:4", "i:5", "dh", "d:item:9", "d:group:10"]);
-  assert.deepEqual(rows.map((r) => r.k), ["item", "ghead", "member", "member", "item", "dhead", "drow", "drow"]);
-  assert.equal(rows[5].n, 2);
+  assert.equal(rows[1].open, true);
   rows = ov.flatten(entries, disabled, { q: "  TWITCH " });
-  assert.deepEqual(rows.map((r) => r.key), ["g:2", "m:2:3", "m:2:4"]);       // a member matches: the whole box shows
+  assert.deepEqual(rows.map((r) => r.key), ["g:2", "m:2:3"]);                  // the group opens on the member that matches
+  rows = ov.flatten(entries, disabled, { q: "  TWITCH ", shut: new Set([2]) });
+  assert.deepEqual(rows.map((r) => r.key), ["g:2"]);                           // closed by hand: still closed
   rows = ov.flatten(entries, disabled, { q: "steam.exe" });
   assert.deepEqual(rows.map((r) => r.key), ["i:5"]);                           // what it covers is searched too
   rows = ov.flatten(entries, disabled, { q: "old" });
-  assert.deepEqual(rows.map((r) => r.key), ["dh", "d:item:9"]);
+  assert.deepEqual(rows.map((r) => r.key), ["dh", "d:item:9"]);                // (a search opens the Disabled heading)
   rows = ov.flatten(entries, disabled, { filter: "groups" });
-  assert.deepEqual(rows.map((r) => r.key), ["g:2", "m:2:3", "m:2:4"]);         // (no Disabled section under a filter)
+  assert.deepEqual(rows.map((r) => r.key), ["g:2"]);                           // (no Disabled section under a filter)
   assert.deepEqual(ov.flatten(entries, disabled, { q: "nothing at all" }), []);
   assert.deepEqual(ov.flatten([], []), []);
+});
+
+test("a member with the status most of its group shares shows none of its own", () => {
+  const blocked = { k: "blocked", text: "Blocked (until 18:00)" };
+  const box = group(2, "Fun", [member(3, "A", { status: blocked }), member(4, "B", { status: blocked }), member(5, "C")]);
+  const rows = ov.flatten([box], [], { open: new Set([2]) });
+  assert.deepEqual(rows.filter((r) => r.k === "member").map((r) => r.same), [true, true, false]);
+  assert.equal(ov.commonStatus(box.members), "Blocked (until 18:00)");
+  assert.deepEqual(ov.statusParts("Blocked (until 18:00)"), ["Blocked", "until 18:00"]);
+  assert.deepEqual(ov.statusParts("Unlocked · 12m left"), ["Unlocked", "12m left"]);
+  assert.deepEqual(ov.statusParts("Allowed now"), ["Allowed now", ""]);
 });
 
 test("flatten keeps keys stable across a reload (a row keeps its node)", () => {
@@ -97,6 +115,13 @@ test("standalone chips are escaped and coloured by state", () => {
   assert.equal(ov.chipsHtml([]), "");
 });
 
+test("only the rule that blocks right now has the alert dot", () => {
+  const html = ov.chipsHtml([{ t: "Limit: 1h", k: "danger", r: "time_limit", state: "blocked" },
+    { t: "Blocked: Mon 08:00 to 15:00", k: "danger", r: "scheduled", state: "allowed" }]);
+  const [, limit, hours] = html.split('<span class="bchip"');
+  assert.ok(limit.includes('<i class="dot k-block"></i>') && !hours.includes('<i class="dot'));
+});
+
 test("an allowance and a temporary grant are shown on their matching rule line", () => {
   const html = ov.chipsHtml([
     { t: "Blocked: Mon 08:00 to 15:00", k: "danger", r: "scheduled" },
@@ -105,7 +130,24 @@ test("an allowance and a temporary grant are shown on their matching rule line",
   ]);
   assert.match(html, /Blocked: Mon 08:00 to 15:00 \(\+5 min during blocked hours\)/);
   assert.match(html, /Limit: 15m \/ 1h 00m today \(\+5m\)/);
-  assert.equal((html.match(/class="bchip /g) || []).length, 2);
+  assert.equal((html.match(/class="bchip"/g) || []).length, 2);
+});
+
+test("a rule line is its kind's tile and short words: day names cut, the tile's own label left out, the allowance in gray", () => {
+  const html = ov.chipsHtml([{ t: "Blocked: Monday to Friday all day \u00b7 Saturday 10:00 to 12:00", k: "danger", r: "scheduled" },
+    { t: "+ 5 min allowed during blocked hours", k: "allowance", r: "allowance" }]);
+  assert.match(html, /<span class="kic k-sched">/);
+  assert.match(html, /<span class="bo-w">Mon to Fri all day \u00b7 Sat 10:00 to 12:00 <span class="bo-x">\(\+5 min during blocked hours\)<\/span><\/span>/);
+  assert.match(html, /title="Blocked: Monday to Friday all day \u00b7 Saturday 10:00 to 12:00 \(\+5 min during blocked hours\)"/);
+  assert.match(ov.chipsHtml([{ t: "Temporary: 1d 18h left", k: "danger", r: "temporary" }]), /<span class="bo-w">1d 18h left<\/span>/);
+  assert.match(ov.chipsHtml([{ t: "Allowed only: Saturday 18:00 to 22:00", k: "danger", r: "scheduled" }]),
+    /<span class="bo-w"><b>Allowed only<\/b> Sat 18:00 to 22:00<\/span>/);
+  // a group's own row has no "(group)", and a member's own rule has "(own)"
+  assert.match(ov.chipsHtml([{ t: "Limit (group): 30m today", k: "warn", r: "time_limit" }], { groupRow: true }), /<b>Limit<\/b> 30m today/);
+  assert.match(ov.chipsHtml([{ t: "Limit (group): 30m today", k: "warn", r: "time_limit" }]), /<b>Limit \(group\)<\/b> 30m today/);
+  assert.match(ov.chipsHtml([{ t: "Limit (own): 40m / 1h 00m today", k: "warn", r: "time_limit" }]), /<b>Limit \(own\)<\/b> 40m \/ 1h 00m today/);
+  // a disabled group's note has no arrow (the group tile is enough)
+  assert.match(ov.chipsHtml([{ t: "\u2192 Fun \u00b7 disabled", k: "neutral", r: "group" }]), /<span class="kic k-grey">[\s\S]*<span class="bo-w">Fun \u00b7 disabled<\/span>/);
 });
 
 // ---------------------------------------------------------------- the page shell

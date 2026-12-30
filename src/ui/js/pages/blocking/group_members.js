@@ -26,7 +26,7 @@ let query = "", found = null, searchTimer = 0, seq = 0;
 function createMemberRow() {
   const node = el(`<div class="row row-sm member-row ge-mrow" role="listitem">
     <label class="check"><input type="checkbox" data-act="tick"></label>
-    <span class="aic ge-ic"><img alt="" decoding="async" draggable="false">${ic("folder", "ge-tile")}</span>
+    <span class="aic ge-ic k-brand"><img alt="" decoding="async" draggable="false">${ic("folder", "ge-tile")}</span>
     <span class="name"><b class="ellip"></b><span class="ellip"></span></span>
     <span class="ge-end"><span class="hstack ge-acts"><button class="btn btn-sm" type="button" data-act="way" aria-haspopup="menu"></button><button class="btn btn-sm" type="button" data-act="extras"></button></span><span class="small faint ellip ge-sub"></span></span></div>`);
   node._r = { box: node.querySelector("input"), ic: node.querySelector(".ge-ic"), img: node.querySelector("img"), b: node.querySelector(".name b"),

@@ -73,7 +73,6 @@ export const STYLE = `<style>
 .al-row .t { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .al-row .x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-row .s { color: var(--text-3); margin-right: var(--sp-2); }
-.al-row.bad .x { color: var(--k-block); }
 .al-row.guard .x { color: var(--k-protect); }
 .al-day { display: flex; align-items: flex-end; padding: 0 var(--sp-4) var(--sp-1); font-weight: 600; font-size: var(--fs-sm); color: var(--text-2); background: var(--surface-2); border-bottom: 1px solid var(--line); }
 .al-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-sm); color: var(--text-2); }

@@ -62,7 +62,7 @@ const STYLE = `<style>
 .sx-warn[hidden] { display: none; }
 .sx-forgot { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-3); font-weight: var(--fw-semibold); }
 .sx-l { display: grid; gap: var(--sp-1); margin-top: var(--sp-3); font-weight: var(--fw-semibold); }
-.sx-err { min-height: 1.2em; margin: var(--sp-2) 0 0; color: var(--k-block); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.sx-err { min-height: 1.2em; margin: var(--sp-2) 0 0; color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .sx-qr { display: flex; justify-content: center; margin: var(--sp-3) 0; }
 .sx-qr svg { width: calc(200px * var(--s)); height: auto; border-radius: var(--r-md); background: #fff; }
 .sx-key { font-family: ui-monospace, Consolas, monospace; letter-spacing: .06em; word-break: break-all; }

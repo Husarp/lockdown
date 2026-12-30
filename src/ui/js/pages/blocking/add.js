@@ -18,7 +18,7 @@ import { draftCall, FAILED } from "../../draft.js";
 import { iconImg } from "../../appicon.js";
 import { createPicker, fileName, isHosted, keyOf, labelOf, normalizeHost } from "../../targetpicker.js";
 import { createWays, defaultWays, groupOf, GROUPS, waysProblem } from "../../ways.js";
-import { esc, ic, setText, skCard, toast } from "../../ui.js";
+import { esc, ic, kic, setText, skCard, toast } from "../../ui.js";
 import { createEditHead, groupsLine, title as editTitle } from "./edit.js";
 import { blockNow, mergeBlockNow } from "./block_now.js";
 import { createGroupField } from "./add_group.js";
@@ -80,7 +80,6 @@ const STYLE = `<style>
 .ad { flex: none; display: grid; gap: var(--sp-4); align-content: start; }
 .ad-head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); }
 .ad-head h2 { flex: 1 1 auto; min-width: 0; }
-.ad-bar { width: 3px; height: calc(24px * var(--s)); border-radius: 2px; background: var(--brand); flex: none; }
 .ad-editacts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ad-info { margin: 0; }
 .ad-top { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(calc(300px * var(--s)), 1fr); gap: var(--sp-4); align-items: start; }
@@ -98,7 +97,7 @@ const STYLE = `<style>
 </style>`;
 
 const pillOf = (t) => {
-  const icon = t.kind === "category" ? `<span class="aic aic-sm" style="--c:var(--brand);--fg:var(--on-brand)">${ic("layers")}</span>`
+  const icon = t.kind === "category" ? `<span class="aic aic-sm k-brand">${ic("layers")}</span>`
     : `<span class="aic aic-sm">${iconImg(t.kind, t.target)}</span>`;
   return `<span class="pill" title="${esc(t.target)}">${icon}<span class="ellip">${esc(labelOf(t))}</span>` +
     `<button class="icon-btn icon-btn-sm x" type="button" data-remove="${esc(t.key)}" aria-label="Remove ${esc(labelOf(t))}">${ic("x")}</button></span>`;
@@ -209,7 +208,7 @@ function fillEdit(data, note = "") {
   const g = groupOf(t);
   for (const x of GROUPS) touched[x] = true;
   ways.set(g, data.ways);
-  els.pills.innerHTML = `<span class="pill"><span class="aic aic-sm">${data.kind === "category" ? ic("layers") : iconImg(data.kind, data.target)}</span><span class="ellip">${esc(data.kind === "category" ? `category · ${data.name}` : data.targets.join(", "))}</span></span>`;
+  els.pills.innerHTML = `<span class="pill"><span class="aic aic-sm${data.kind === "category" ? " k-brand" : ""}">${data.kind === "category" ? ic("layers") : iconImg(data.kind, data.target)}</span><span class="ellip">${esc(data.kind === "category" ? `category · ${data.name}` : data.targets.join(", "))}</span></span>`;
   pillSig = "";
   setText(els.seltitle, "Editing");
   els.hint.hidden = true;
@@ -343,7 +342,7 @@ export function mount(host, t) {
   tab = t;
   root = host;
   host.innerHTML = `${STYLE}<div class="ad">
-    <div class="card ad-head"><span class="ad-bar"></span><h2 data-k="ad-title">${ADD_TITLE}</h2></div>
+    <div class="card ad-head">${kic("k-brand", "plus")}<h2 data-k="ad-title">${ADD_TITLE}</h2></div>
     <p class="small muted ad-info" data-k="ad-info" hidden></p>
     <div class="ad-top" data-k="ad-top">
       <div data-k="ad-pickhost"></div>

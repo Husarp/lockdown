@@ -70,7 +70,7 @@ async function showWhatsNew() {
   if (!version || state.found || !ld.isVisible()) return;
   host.banners.show("whats-new", {
     tone: "k-brand", icon: "sparkle", order: 3,
-    actions: [{ label: `What's new in ${version} ›`, onClick: () => { hideWhatsNew(); host.go("whatsnew"); } }],
+    actions: [{ label: `Release notes for ${version}`, icon: "chev-r", onClick: () => { hideWhatsNew(); host.go("whatsnew"); } }],
     onClose: hideWhatsNew,
   });
   whatsNewTimer = setTimeout(hideWhatsNew, WHATS_NEW_NOTICE_MS);
@@ -90,7 +90,8 @@ function paintDialog() {
   if (!dialog) return;
   const dl = state.dl, v = downloadView(dl);
   setText(dialog.s, v.text || "Starting…");
-  dialog.s.style.color = v.tone === "bad" ? "var(--k-block)" : v.tone === "ok" ? "var(--ok)" : "";
+  dialog.s.classList.toggle("t-bad", v.tone === "bad");       // (the state's dot before neutral words: css/status.css)
+  dialog.s.classList.toggle("t-ok", v.tone === "ok");
   setText(dialog.n, v.nums);
   const w = `${v.pct}%`;
   if (dialog.bar.style.width !== w) dialog.bar.style.width = w;
@@ -143,7 +144,7 @@ export async function openUpdateDialog() {
   if (!f || !f.installable) return;
   const body = document.createElement("div");
   body.className = "stack";
-  body.innerHTML = `<div class="hstack"><span class="logo-tile" style="width:40px;height:40px;border-radius:8px">${ic("logo")}</span>` +
+  body.innerHTML = `<div class="hstack"><span class="logo-tile k-brand" style="width:40px;height:40px;border-radius:8px">${ic("logo")}</span>` +
     `<div class="grow"><b></b><p class="small muted" data-up="sub"></p></div></div>` +
     `<div class="stack-sm"><div class="hstack small"><span class="grow" data-up="s"></span><span class="num muted" data-up="n"></span></div>` +
     `<div class="meter k-brand"><i data-up="bar" style="width:0%"></i></div></div>` +

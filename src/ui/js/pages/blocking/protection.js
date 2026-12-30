@@ -15,6 +15,7 @@ import { ld } from "../../bridge.js";
 import { CANCELLED, guarded, parseNaive } from "../../challenge.js";
 import { openDialog } from "../../dialog.js";
 import { confirmButton, el, esc, field, ic, kic, seg, setText, sw, toast } from "../../ui.js";
+import { STYLE } from "./protection_style.js";
 
 export const freshMs = 5000;
 
@@ -39,8 +40,8 @@ export function listStatus(row, nowMs) {
     case "updated": return { count: countFormat(row.count), text: `updated ${agoText(row.updated, nowMs)}` };
     case "partial": return { count: countFormat(row.count), text: `${missingText(row.missing)}${row.retry ? " · retrying in 1 h" : ""}` };
     case "update_failed": return { count: countFormat(row.count), text: "update failed · retrying in 1 h" };
-    case "failed": return { count: "–", text: "download failed · retrying in 1 h" };
-    case "waiting": return { count: "–", text: "waiting for the service" };
+    case "failed": return { count: "", text: "download failed · retrying in 1 h" };
+    case "waiting": return { count: "", text: "waiting for the service" };
     default: return { count: "", text: "off" };
   }
 }
@@ -108,51 +109,6 @@ const HELP = {
   allowed: ["Allowed anyway", "Sites on a list by mistake, with all subdomains. Allowed sites open again within a minute. \"Blocked words don't apply here\" also skips the Blocked words check, for example on a dictionary. Turning this on needs the Anti-Bypass challenge. Turning this off is free."],
 };
 const helpBtn = (id) => `<button class="icon-btn icon-btn-sm" type="button" data-help="${id}" aria-label="Help: ${esc(HELP[id][0])}" title="Help">${ic("info")}</button>`;
-
-const STYLE = `<style>
-.pl { gap: var(--sp-3); }
-.pl-intro { max-width: 90ch; }
-.pl-cols { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: var(--sp-4); align-items: start; }
-@media (max-width: 900px) { .pl-cols { grid-template-columns: minmax(0, 1fr); } }
-.pl-h { flex-wrap: wrap; row-gap: var(--sp-2); }
-.pl-h h3 { flex: 1 1 auto; }
-.pl-tools { display: inline-flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-left: auto; }
-.pl-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto; align-items: center; gap: var(--sp-1) var(--sp-3);
-  padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
-.pl-row:first-child { border-top: 0; }
-.pl-main { display: grid; min-width: 0; line-height: 1.3; }
-.pl-main b { font-weight: var(--fw-semibold); }
-.pl-main span { color: var(--text-2); font-size: var(--fs-sm); text-wrap: pretty; }
-.pl-stat { display: grid; justify-items: end; text-align: right; line-height: 1.25; min-width: calc(110px * var(--s)); }
-.pl-stat b { font: var(--fw-semibold) var(--fs-lg)/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
-.pl-stat span { color: var(--text-2); font-size: var(--fs-cap); }
-.pl-meter { grid-column: 2 / -1; }
-.pl-meter i { transition: width .3s linear; }
-.pl-sub { padding: var(--sp-3) var(--sp-4) var(--sp-4); border-top: 1px solid var(--line); display: grid; gap: var(--sp-2); }
-.pl-sub > .hstack { gap: var(--sp-1); }
-.pl-line { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
-.pl-line .input { flex: 1 1 calc(150px * var(--s)); }
-.pl-line .input.narrow { flex: 0 1 calc(150px * var(--s)); }
-.pl-msg { font-size: var(--fs-sm); margin: 0; overflow-wrap: anywhere; }
-.pl-msg[hidden] { display: none; }
-.pl-bad { color: var(--k-block); }
-.pl-good { color: var(--ok); }
-.pl-empty { padding: var(--sp-3) var(--sp-4); }
-.pl-mine { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); min-height: calc(44px * var(--s)); border-top: 1px solid var(--line); }
-.pl-mine:first-child { border-top: 0; }
-.pl-mine .count { color: var(--text-2); font-size: var(--fs-sm); }
-.pl-wrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; min-height: calc(40px * var(--s)); }
-.pl-wrow .info { color: var(--text-2); font-size: var(--fs-sm); }
-.pl-card-b { padding: 0 0 var(--sp-3); }
-.pl-pad { padding: var(--sp-3) var(--sp-4); display: grid; gap: var(--sp-2); }
-.pl-chips { display: grid; gap: var(--sp-1); }
-.pl-chip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; }
-.pl-chip .aic { background: transparent; }
-.pl-chip .ellip { font-weight: var(--fw-semibold); }
-.pl-chip .x { color: var(--text-2); }
-.pl-chip .pl-wordsopt, .pl-newopt { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-2); }
-.pl-cap { padding: var(--sp-2) var(--sp-4) 0; }
-</style>`;
 
 // ---------------------------------------------------------------- state
 
@@ -251,6 +207,7 @@ function paintStatus(node, row) {
   const s = listStatus(shownRow, trustedNow());
   setText(r.count, s.count);
   setText(r.text, s.text);
+  attr(r.text, "title", s.text);
   const pct = shownRow.state === "downloading" ? (live && live.key === row.key ? live.pct : row.pct) : null;
   if (r.meter.hidden !== (pct == null)) r.meter.hidden = pct == null;
   if (pct != null && r.bar.style.width !== `${pct}%`) r.bar.style.width = `${pct}%`;
@@ -268,6 +225,7 @@ function updateListRow(node, row) {
   attr(r.box, "aria-label", row.name);
   setText(r.name, row.name);
   setText(r.desc, row.desc);
+  attr(r.desc, "title", row.desc);
   node._row = row;
   if (row.custom && !r.custom) {                      // your own URL list: a two-click Remove
     r.custom = true;

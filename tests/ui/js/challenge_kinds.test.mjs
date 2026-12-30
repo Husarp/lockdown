@@ -33,7 +33,7 @@ test("the strip marks done, current and still to come", () => {
   ]);
   assert.equal(SHORT.sort, "Sorting");
   const html = runHeaderHtml(run(three, 1, 1));
-  assert.match(html, /ch-stp done">✓ Math ×5/);
+  assert.match(html, /ch-stp done"><svg[^>]*><use href="#i-check"\/><\/svg>Math ×5/);
   assert.match(html, /ch-stp cur">Memory ×2 <small>1\/2/);
   assert.match(html, /<b>Step 2 of 3<\/b>/);
 });

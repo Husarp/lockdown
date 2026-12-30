@@ -69,7 +69,7 @@ const flag = (k, save, label) => sw(false, `data-k="${k}" data-save="${save}" ar
 
 const STYLE = `<style>
 .rem .field .field-c.wide { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
-.rem .err { margin: 0; color: var(--k-block); font-size: var(--fs-sm); padding: 0 var(--sp-5) var(--sp-3); min-height: 0; }
+.rem .err { margin: 0; color: var(--text); font-size: var(--fs-sm); padding: 0 var(--sp-5) var(--sp-3); min-height: 0; }
 .rem .field .err { padding: 0; }
 .rem .err:empty { display: none; }
 .rem .step input.in-step { width: calc(64px * var(--s)); text-align: center; }

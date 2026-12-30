@@ -1,6 +1,6 @@
 // The right-click menu of an app or a site, wherever you can search one up (Screen Time lists, Network Log, the App browser):
 // set its category (without having to use it first), block it, put it in one of your groups, or find its .exe on disk.
-// One menu.js instance; "Category ›" and "Add to group ›" open their list in the same menu with a "‹ Back" line.
+// 1 menu.js instance. "Category" and "Add to group" open the list in the same menu with a "Back" line.
 //
 //   openAppMenu(anchor, target, opts)
 //     anchor   a MouseEvent / {x, y} (menu at the pointer) or an element (menu under it, e.g. a category chip)
@@ -10,7 +10,7 @@
 //              restore()          called when a dialog this menu opened (New category, the editor, a challenge) is over and
 //                                 nothing is open any more - the App browser uses it to open itself again
 //              goBlocking(prefill) default: the router's Blocking > Add with the app / site filled in
-//              start: "category"  open on the category list (a category chip); "‹ Back" leads to the whole menu
+//              start: "category"  open on the category list (a category chip), with "Back" to the whole menu
 // What a change needs (the challenge while Anti-Bypass is locked) is decided in Python - this file only asks.
 import { ld } from "./bridge.js";
 import { openMenu } from "./menu.js";
@@ -78,7 +78,7 @@ export async function openAppMenu(anchor, target, opts = {}) {
     try { await ld.call("reveal_in_explorer", target.path); } catch (err) { fail(err); }
   };
 
-  const back = { label: "‹ Back", icon: "", onClick: () => show(top()) };
+  const back = { label: "Back", icon: "chev-l", onClick: () => show(top()) };
   const categoryList = () => [
     { heading: "Category" },
     ...cats.map((c) => ({ label: c.name, swatch: colorOf(c), checked: c.key === info.category, onClick: () => pickCategory(c) })),
@@ -93,12 +93,12 @@ export async function openAppMenu(anchor, target, opts = {}) {
     { sep: true }, back,
   ];
   const top = () => {
-    const items = [{ heading: display }, { label: `Category: ${current.name} ›`, swatch: colorOf(current), onClick: () => show(categoryList()) }, { sep: true }];
+    const items = [{ heading: display }, { label: `Category: ${current.name}`, swatch: colorOf(current), sub: true, onClick: () => show(categoryList()) }, { sep: true }];
     if (info.protected) items.push({ label: "Can't be blocked (part of Windows)", icon: "shield", disabled: true });
     else {
       items.push({ label: "Block it…", icon: "ban", onClick: block });
       items.push(info.groups.length
-        ? { label: "Add to group ›", icon: "layers", onClick: () => show(groupList()) }
+        ? { label: "Add to group", icon: "layers", sub: true, onClick: () => show(groupList()) }
         : { label: "Add to group (you have none yet)", icon: "layers", disabled: true });
     }
     if (kind === "app" && target.path) items.push({ sep: true }, { label: "Show in Explorer", icon: "folder", onClick: reveal });

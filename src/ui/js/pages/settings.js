@@ -52,7 +52,7 @@ export const meterBars = (left, allowed) => Array.from({ length: allowed }, (_, 
 /** "3 of 3 left this week · resets Mon 12 Oct 00:00" (what the old window said). */
 export const kindMeterText = (k) => `${k.left} of ${k.allowed} left ${k.per_text} · resets ${k.resets_text}`;
 
-/** "Used Mon 12 Oct 14:05–14:25, Tue 13 Oct 09:00–09:20" (the uses of this period, times from Python), or "". */
+/** "Used Mon 12 Oct 14:05 to 14:25, Tue 13 Oct 09:00 to 09:20" (the uses of this period, times from Python), or "". */
 export const usedText = (k) => (k.used && k.used.length ? `Used ${k.used.join(", ")}` : "");
 
 /** "7" + "5" -> "07:05"; both empty -> "" (Python then says "The time must look like 04:00."). */
@@ -78,15 +78,16 @@ export const goalLabel = (hours) => (hours ? `${hours} h` : "Off");
 const STYLE = `<style>
 .set .set-pad { padding: var(--sp-3) var(--sp-4); }
 .set .set-note { padding: 0 var(--sp-4) var(--sp-4); color: var(--text-2); font-size: var(--fs-sm); text-wrap: pretty; }
-.set .set-err { color: var(--k-block); font-size: var(--fs-sm); padding: 0 var(--sp-4) var(--sp-3); }
+.set .set-err { color: var(--text); font-size: var(--fs-sm); padding: 0 var(--sp-4) var(--sp-3); }
 .set .set-err:empty, .set .set-msg:empty { display: none; }
-.set .set-msg { padding: 0 var(--sp-4) var(--sp-4); font-size: var(--fs-sm); color: var(--ok); text-wrap: pretty; overflow-wrap: anywhere; }
-.set .set-msg.bad { color: var(--k-block); }
+.set .set-msg { padding: 0 var(--sp-4) var(--sp-4); font-size: var(--fs-sm); color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
+.set .set-msg.bad { color: var(--text); }
 .set .set-cats { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; }
 .set .set-cat { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .set .set-cat i { width: calc(12px * var(--s)); height: calc(12px * var(--s)); border-radius: 3px; background: var(--c); }
 .set .field-c:has(.swatches) { flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
-.set .set-custom { position: relative; background: conic-gradient(#e0443a, #e8b923, #4cae56, #2fb5c9, #4a63e0, #b24ac9, #e0443a) !important; }
+.set .set-custom { position: relative; background: var(--surface-3) !important; }
+.set .set-custom:not(.has)::after { content: "+"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-size: var(--fs-lg); line-height: 1; pointer-events: none; }
 .set .set-custom.has { background: var(--g) !important; }
 .set .set-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .set .set-kinds { display: grid; gap: var(--sp-2); }
@@ -190,7 +191,7 @@ const focused = (node) => node === document.activeElement;
 export function mount(host, p) {
   page = p;
   host.innerHTML = `${STYLE}<div class="page set"><div class="page-h"><h1>Settings</h1></div>
-    <div class="banner k-block set-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked:</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button" data-act="unlock">Unlock to edit</button></div>
+    <div class="banner k-block set-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked:</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button" data-act="unlock">${ic("unlock")}Unlock to edit</button></div>
     <div class="grid-2"><div class="stack">${appearanceCard()}${resetCard()}${categoriesCard()}</div>
       <div class="stack">${blockBehaviorCard()}${searchCard()}${emergencyCard()}${backupCard()}</div></div>${appLogCard()}</div>`;
   root = host;

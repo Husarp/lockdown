@@ -3,8 +3,8 @@
 `blocking_overview_get` is the page's one call: every blocked thing with its rule chips and its status, the groups as
 boxes with their members, the disabled ones, the counts. It is the Overview of the old window (gui/blocking.py) worked
 out in Python once per load - the page only sorts, filters and paints. Statuses and "blocked now" use the SAVED state
-(what is enforced); the chips show the draft. The wording is the old window's, the chip colours too: red while a rule is
-blocking, orange while it is about to, green while it isn't.
+(what is enforced); the chips show the draft. The wording is the old window's. The state of a chip is the
+rule's current state (blocking, about to block, or neither), and a red dot marks a blocking rule.
 
 Classification: removing an item or a group and disabling a group edit the draft and loosen only when SAVED, which
 Draft.save does through the guard (the challenge) - they are `loosen`. The emergency unlock is bounded by its quota

@@ -33,7 +33,7 @@ const STYLE = `<style>
 .em-kind input { position: absolute; opacity: 0; pointer-events: none; }
 .em-kind { position: relative; }
 .em-kind:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
-.em-err { color: var(--k-block); font-size: var(--fs-sm); }
+.em-err { color: var(--text); font-size: var(--fs-sm); }
 .em-err:empty { display: none; }
 </style>`;
 

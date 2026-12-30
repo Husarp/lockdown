@@ -45,8 +45,8 @@ const periodBoxes = (what, placeholder) => S.PERIODS.map((p) =>
 const QUICK = [["Weekdays", 0, 4], ["Weekend", 5, 6], ["Every day", 0, 6]];
 
 function limitEditor(root, { shared }) {
-  root.innerHTML = `<div class="rule-row"><span class="rule-lbl">${shared ? "Shared limit" : "At most"}</span>${periodBoxes(shared ? "Shared time limit" : "Time limit", "e.g. 2h")}</div>${errP("periods")}` +
-    `<div class="rule-row">${seg("limitMode", [["same", "Same every day"], ["grid", "Mon – Sun"]], "same", 'aria-label="Same limit every day or one per weekday"')}</div>` +
+  root.innerHTML = `<div class="rule-row rule-periods"><span class="rule-lbl">${shared ? "Shared limit" : "At most"}</span>${periodBoxes(shared ? "Shared time limit" : "Time limit", "e.g. 2h")}</div>${errP("periods")}` +
+    `<div class="rule-row">${seg("limitMode", [["same", "Same every day"], ["grid", "Per weekday"]], "same", 'aria-label="Same limit every day or one per weekday"')}</div>` +
     `<div class="stack-sm" data-grid hidden><div class="day-grid">${S.DAY_NAMES.map((d, i) =>
       `<label>${d.slice(0, 3)}<input class="input" data-f="weekdays.${i}" autocomplete="off" spellcheck="false" aria-label="${d} limit"></label>`).join("")}</div>` +
     `<div class="rule-row rule-fill small"><span>Fill</span><input class="input" data-fill autocomplete="off" spellcheck="false" aria-label="Amount to fill in"><span>into</span>` +
@@ -101,7 +101,7 @@ function limitEditor(root, { shared }) {
 
 // ---------------------------------------------------------------- Opening limit
 function switchEditor(root, { shared }) {
-  root.innerHTML = `<div class="rule-row"><span class="rule-lbl">Open at most</span>${periodBoxes("Openings", "none")}</div>${errP("periods")}` +
+  root.innerHTML = `<div class="rule-row rule-periods"><span class="rule-lbl">Open at most</span>${periodBoxes("Openings", "none")}</div>${errP("periods")}` +
     hint(`${shared ? "All members together. " : ""}Leave empty for no limit; the next opening after a limit is blocked.`) +
     `<div class="rule-row"><span class="rule-lbl">Openings counted</span>${seg("counts", [["visit", "Launches / new visits"], ["switch", "Every switch"]], "visit", 'aria-label="Openings counted"')}</div>` +
     `<div class="rule-row" data-visit><span>Apps: each start of the program. Sites: coming back after</span><input class="input rule-box" data-f="gap" autocomplete="off" aria-label="Minutes away"><span>minutes away</span></div>${errP("gap")}` +

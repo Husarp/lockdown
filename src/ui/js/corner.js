@@ -27,6 +27,7 @@ export function bodyBlocks(text) {
 }
 
 const GUARD_MS = 800;           // a card that came up under the mouse: a click meant for something else decides nothing
+const TONE_KIND = { ok: "k-ok", bad: "k-block" };       // a notice's tone colors the tile of its icon (css/status.css)
 
 /** Does the card on screen need rebuilding for this new version of it? */
 export const sameCard = (a, b) => a.id === b.id;
@@ -139,7 +140,7 @@ export function createCorner(env = {}) {
 
   function popupEl(card) {
     const el = h("section", "cc cc-popup");
-    const head = h("div", "cc-h");
+    const head = h("div", "cc-h k-brand");
     head.append(icon("alarm"), h("b", "", card.data.title));
     el.append(head, body(card.data));
     if (card.data.buttons.length) el.append(buttons(card));
@@ -149,8 +150,8 @@ export function createCorner(env = {}) {
   function noticeEl(card) {
     const { title, tone, since } = card.data;
     const clickDismiss = !card.data.sticky || card.data.buttons.length === 0;
-    const el = h("section", "cc cc-notice" + (clickDismiss ? " cc-click-dismiss" : "") + (tone ? ` cc-${tone}` : ""));
-    const head = h("div", "cc-h");
+    const el = h("section", "cc cc-notice" + (clickDismiss ? " cc-click-dismiss" : ""));
+    const head = h("div", "cc-h " + (TONE_KIND[tone] || "k-brand"));
     const x = h("button", "cc-close");
     x.type = "button";
     x.setAttribute("aria-label", "Close");

@@ -26,7 +26,7 @@ def open_work(shell, page, harness, extra_rules=()):
     harness.db.add_group("Work", [{"rule_type": "permanent"}])
     reload_draft(harness)
     open_groups(shell, page)
-    page.click('.gp-card[data-id]:has(h3:text-is("Work"))')
+    page.click('.gp-card[data-id]:has(.gp-name:text-is("Work"))')
     page.wait_for_selector('[data-k="g-editor"]:not([hidden]) [data-k="g-name"]')
     assert page.input_value('[data-k="g-name"]') == "Work"
 
@@ -56,7 +56,7 @@ def test_copy_rules_from_fills_the_blockers_and_ways_and_keeps_the_name_and_memb
     assert btn.get_attribute("aria-expanded") == "false"
     assert [r["rule_type"] for r in group(harness, "Work")["rules"]] == ["permanent"]           # nothing is saved before Done
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     work = group(harness, "Work")
     assert [(r["rule_type"], r["daily_limit_min"]) for r in work["rules"]] == [("time_limit", 90)]
     assert (work["app_block"], work["site_block"], work["members"]) == ("close,background", "dns", {})

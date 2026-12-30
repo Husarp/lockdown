@@ -1,5 +1,5 @@
-"""A rule's colour on the Blocking list says what it is doing right now: red while it blocks, orange while it
-is about to, green while it isn't."""
+"""A rule's state on the Blocking list is what it is doing right now: blocking (its chip shows a red dot), about
+to block, or neither."""
 import json
 from datetime import datetime, timedelta
 

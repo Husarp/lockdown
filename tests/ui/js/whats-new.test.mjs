@@ -25,7 +25,8 @@ for (const action of ["open", "dismiss", "timeout", "newer offer", "close window
     events.get("visible")({ visible });
     await new Promise(setImmediate);
     const notice = shown.get("whats-new");
-    assert.equal(notice.actions[0].label, "What's new in 1.0.0 ›");
+    assert.equal(notice.actions[0].label, "Release notes for 1.0.0");
+    assert.equal(notice.actions[0].icon, "chev-r");
     if (action === "open") {
       notice.actions[0].onClick();
       assert.deepEqual(pages, ["whatsnew"]);

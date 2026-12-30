@@ -5,7 +5,7 @@
 export const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const ic = (name, cls) => `<svg class="ic ${cls || ""}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-/** Kinds of block, each with its icon, meaning colour and name. */
+/** Kinds of block, each with its icon, kind class (css/status.css) and name. */
 export const KIND = {
   block: { i: "ban", c: "k-block", n: "Block always" },
   sched: { i: "clock", c: "k-sched", n: "Scheduled hours" },
@@ -61,7 +61,8 @@ export const days = (sel) => `<span class="days">${DAYN.map((d, i) =>
 export const meter = (pct, k) => `<div class="meter ${k || ""}"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></div>`;
 export const field = (label, desc, control, cls) =>
   `<div class="field ${cls || ""}"><div class="field-l"><b>${label}</b>${desc ? `<span>${desc}</span>` : ""}</div><div class="field-c">${control}</div></div>`;
-/** A titled section of a sectioned card (.card-x): `k` = a KIND key or a .k-* class (the icon's colour), then the rows. */
+/** A titled section of a sectioned card (.card-x): `k` = a KIND key or a .k-* class for the glyph's tile, then the
+ *  rows. */
 export const csec = (k, icon, title, body, attrs) =>
   `<div class="csec ${KIND[k] ? KIND[k].c : k}" ${attrs || ""}><div class="csec-h">${ic(icon)}<span>${title}</span></div>${body}</div>`;
 /** A small grey note for a whole section, once at its end. */
@@ -124,12 +125,13 @@ export function errorCard(message, onRetry) {
 }
 
 let toastTimer = 0;
-/** One toast at a time. `action` = [label, fn]. */
-export function toast(msg, action) {
+/** 1 toast at a time. `action` = [label, fn], `icon` = the name of a sprite icon before the text. */
+export function toast(msg, action, icon) {
   const t = document.getElementById("toast");
   t.textContent = "";
   const span = document.createElement("span");
   span.textContent = msg;
+  if (icon) span.insertAdjacentHTML("afterbegin", `${ic(icon)} `);
   t.append(span);
   if (action) {
     const b = el(`<button class="btn btn-text btn-sm" type="button"></button>`);

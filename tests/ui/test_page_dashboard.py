@@ -72,7 +72,7 @@ def test_a_groups_limit_row_wears_the_groups_icon_and_colour(shell, page, harnes
     row = '[data-card="limits"] .lim-row:has-text("Fun (group)") [data-n="icon"]'
     page.wait_for_selector(f"{row}.gl-tile", timeout=5000)
     assert page.locator(f"{row} use").get_attribute("href") == "#i-car"
-    assert "hue-blue" in page.get_attribute(row, "class")
+    assert "hue-blue" in page.get_attribute(row, "class")                        # (the tile in the group's color)
     other = '[data-card="limits"] .lim-row:not(:has-text("(group)")) [data-n="icon"]'
     assert page.locator(f"{other}.gl-tile").count() == 0 and page.locator(f"{other} img").count() >= 1
 

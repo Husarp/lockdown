@@ -12,7 +12,7 @@
 //   host.q(sel)                 querySelector inside the dialog body
 //   host.send(value, onError, wrongText)   hands the answer to Python; a right/wrong reply draws the next puzzle itself
 //   host.cancelBtn, host.onlyOk(foot), host.closed()
-import { esc } from "./ui.js";
+import { esc, ic } from "./ui.js";
 
 export const SHORT = { math: "Math", memory: "Memory", sort: "Sorting", phrase: "Phrase", captcha: "Captcha", password: "Password", totp: "Code" };
 const ONCE = new Set(["password", "totp"]);      // asked once, no level: no "×1" / "0/1" on their chip
@@ -58,7 +58,7 @@ export function runHeaderHtml(run) {
   if (!p) return "";
   const line = [p.step && `<b>${esc(p.step)}</b>`, esc(p.label), p.round && `<b>${esc(p.round)}</b>`].filter(Boolean).join(" \u00b7 ");
   const chips = stripModel(run).map((c) =>
-    `<span class="ch-stp ${c.state}">${c.state === "done" ? "\u2713 " : ""}${esc(c.text)}${c.small ? ` <small>${esc(c.small)}</small>` : ""}</span>`).join("");
+    `<span class="ch-stp ${c.state}">${c.state === "done" ? ic("check") : ""}${esc(c.text)}${c.small ? ` <small>${esc(c.small)}</small>` : ""}</span>`).join("");
   return `<div class="ch-prog" aria-live="polite">${line}</div><div class="ch-strip">${chips}</div>`;
 }
 
@@ -360,7 +360,7 @@ export const SECRET_STYLE = `<style>
 .ch-recline { margin: var(--sp-2) 0 0; text-align: left; }
 .ch-forgot { margin: var(--sp-2) 0 0; }
 .ch-newcode { margin: var(--sp-3) 0; padding: var(--sp-3); border: 1px dashed var(--line-strong, var(--line)); border-radius: var(--r-md); text-align: center; font-family: ui-monospace, Consolas, monospace; font-size: calc(24px * var(--s)); font-weight: var(--fw-semibold); letter-spacing: .08em; user-select: all; }
-.ch-rec { padding: 0; border: 0; background: none; color: var(--brand, inherit); font: inherit; font-size: var(--fs-sm); text-decoration: underline; cursor: pointer; }
+.ch-rec { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); text-decoration: underline; cursor: pointer; }
 </style>`;
 
 /** A password / authenticator step. The page never knows whether it is right: Python checks it (challenge_secrets),

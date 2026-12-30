@@ -26,8 +26,8 @@ test("listStatus is the 5-condition table", () => {
   assert.deepEqual(s({ state: "downloading", text: "12.3 of 44.8 MB (part 1 of 2)" }), { count: "…", text: "downloading 12.3 of 44.8 MB (part 1 of 2)" });
   assert.deepEqual(s({ state: "updated", count: 1234567, updated: "2026-10-11T15:00:00" }), { count: "1,234,567", text: "updated 42 min ago" });
   assert.deepEqual(s({ state: "update_failed", count: 99 }), { count: "99", text: "update failed · retrying in 1 h" });
-  assert.deepEqual(s({ state: "failed" }), { count: "–", text: "download failed · retrying in 1 h" });
-  assert.deepEqual(s({ state: "waiting" }), { count: "–", text: "waiting for the service" });
+  assert.deepEqual(s({ state: "failed" }), { count: "", text: "download failed · retrying in 1 h" });
+  assert.deepEqual(s({ state: "waiting" }), { count: "", text: "waiting for the service" });
   assert.deepEqual(s({ state: "off" }), { count: "", text: "off" });
 });
 

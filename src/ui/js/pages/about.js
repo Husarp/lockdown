@@ -65,9 +65,9 @@ export function mount(el, page) {
   el.innerHTML = `<div class="page" style="max-width:760px">
     <div class="page-h"><div class="grow"><h1>About</h1></div></div>
     <section class="card">
-      <div class="about-hero"><span class="logo-tile">${ic("logo")}</span>
+      <div class="about-hero"><span class="logo-tile k-brand">${ic("logo")}</span>
         <div class="grow"><h2>Lockdown</h2><p class="muted" data-a="ver"></p></div>
-        <button class="btn btn-sm" type="button" data-a="whats-new">What's new ›</button>
+        <button class="btn btn-sm" type="button" data-a="whats-new">Release notes${ic("chev-r")}</button>
         <button class="btn btn-primary" type="button" data-a="hero" hidden>${ic("download")}<span data-a="hero-t"></span></button></div>
       <div data-a="repo-on" hidden>
         <div class="field"><div class="field-l"><b>Updates</b><span data-a="note"></span></div>
@@ -154,7 +154,7 @@ function render() {
   const busy = dl.state === "downloading" || dl.state === "installing";
   const note = noteText();
   setText(q("note"), note.text);
-  q("note").style.color = note.tone === "bad" ? "var(--k-block)" : note.tone === "ok" ? "var(--ok)" : "";
+  q("note").classList.toggle("t-bad", note.tone === "bad"); q("note").classList.toggle("t-ok", note.tone === "ok");
   const o = offer();
   q("install").hidden = !o || busy || dl.state === "failed";
   q("retry").hidden = dl.state !== "failed";

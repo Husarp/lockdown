@@ -12,12 +12,11 @@ import { legendItem, legendUpdate, syncRows } from "./kit.js";
 
 const STYLE = `<style>
 .st-ov .card-h .sub-note { color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
-.st-ov .card-h .sub-note.t-ok { color: var(--ok); } .st-ov .card-h .sub-note.t-bad { color: var(--k-block); }
 .st-ov .card-b { display: grid; gap: var(--sp-2); }
 .st-ov .legend span { --k: var(--text-3); }
 .st-ov .legend i { flex: none; }
-.st-ov .legend i.vl { width: 0; height: 12px; border-radius: 0; background: none; border-left: 1px solid var(--k); }
-.st-ov .legend i.vl.strong { border-left-width: 2px; }
+.st-ov .legend i.vl { width: 1px; height: 12px; border-radius: 0; background: var(--k); }
+.st-ov .legend i.vl.strong { width: 2px; }
 .st-ov .legend i.ring { box-sizing: border-box; border: 1.5px solid var(--k); border-radius: 50%; background: var(--surface); }
 .st-donut { display: flex; align-items: center; gap: var(--sp-4); }
 .st-donut .legend { flex-direction: column; gap: var(--sp-1); flex: 1; min-width: 0; }

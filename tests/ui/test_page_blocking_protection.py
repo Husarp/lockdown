@@ -108,7 +108,7 @@ def test_the_tab_shows_every_card_and_the_lists(harness, shell, page):
     on = {k: switch_of(page, k).is_checked() for k in keys}
     assert on == {"scam": True, "phishing": True, "malware": True, "adult": True, "gambling": False, "anime": False,
                   "news": False}
-    assert status_of(page, "scam") == "waiting for the service" and count_of(page, "scam") == "–"
+    assert status_of(page, "scam") == "waiting for the service" and count_of(page, "scam") == ""
     assert status_of(page, "gambling") == "off" and count_of(page, "gambling") == ""
     assert "fake shops" in row(page, "scam").locator(".pl-main span").inner_text()
     assert page.is_checked('[data-k="auto"]') and page.input_value('[data-k="every"]') == "24"
@@ -130,7 +130,9 @@ def test_list_rows_follow_the_status_table(harness, shell, page):
     open_tab(shell, page)
     assert (count_of(page, "scam"), status_of(page, "scam")) == ("41,220", "updated 6 h ago")
     assert (count_of(page, "phishing"), status_of(page, "phishing")) == ("182,004", "update failed · retrying in 1 h")
-    assert (count_of(page, "malware"), status_of(page, "malware")) == ("–", "download failed · retrying in 1 h")
+    assert (count_of(page, "malware"), status_of(page, "malware")) == ("", "download failed · retrying in 1 h")
+    line = row(page, "malware").locator(".pl-stat span")                    # the state wraps in the column, with the full text as the tooltip
+    assert line.get_attribute("title") == "download failed · retrying in 1 h" and line.evaluate("e => getComputedStyle(e).whiteSpace") != "nowrap"
     assert (count_of(page, "adult"), status_of(page, "adult")) == ("7", "updated just now")           # (the list is off, but has a count)
     assert (count_of(page, "gambling"), status_of(page, "gambling")) == ("…", "downloading 12.3 of 44.8 MB (part 1 of 2)")
     assert row(page, "gambling").locator(".pl-meter").is_visible() and not row(page, "scam").locator(".pl-meter").is_visible()

@@ -245,14 +245,15 @@ test("donut: the parts add up to one full circle, starting at the top", () => {
   assert.equal(empty.filter((p) => p.a["stroke-dasharray"]).length, 0);
 });
 
-test("hour bars: the peak is the accent, the next two stand out, 07-22 are always shown", () => {
+test("hour bars: the peak is the strongest neutral, the next two stand out, 07-22 are always shown", () => {
   const { prims, geom } = layoutHourBars({ counts: { 9: 4, 10: 9, 14: 6, 15: 5, 16: 1 } }, 600, 200, 1);
   assert.deepEqual(geom.ranked.slice(0, 3), [10, 14, 15]);
   const bars = prims.filter((p) => /^ch-bar/.test(p.a.class || ""));
   assert.equal(bars.length, 16);                                          // 07..22
-  assert.equal(bars.filter((b) => b.a.class.includes("now")).length, 1);
+  assert.equal(bars.filter((b) => b.a.class.includes("peak")).length, 1);
+  assert.equal(bars.filter((b) => b.a.class.includes("now")).length, 0);
   assert.equal(bars.filter((b) => b.a.class.includes("over")).length, 2);
-  assert.equal(bars[3].a.class, "ch-bar now");                            // 10:00
+  assert.equal(bars[3].a.class, "ch-bar peak");                           // 10:00
   assert.equal(layoutHourBars({ counts: {}, emptyText: "No switches yet" }, 600, 200, 1).prims[0].text, "No switches yet");
   assert.equal(layoutHourBars({ counts: { 3: 2, 23: 1 } }, 600, 200, 1).prims.filter((p) => /^ch-bar/.test(p.a.class || "")).length, 21);
   assert.match(prims.find((p) => p.a["data-tip"]).a["data-tip"], /07:00 to 08:00 {2}0 switches/);
@@ -329,7 +330,7 @@ test("colours come from CSS variables, none are hard-coded", () => {
   const css = f.head.children[0].textContent;
   assert.ok(!/#[0-9a-fA-F]{3,6}\b/.test(css), "the chart <style> has no hex colours");
   assert.ok(!/gradient|blur\(/.test(css));
-  for (const m2 of css.matchAll(/var\((--[\w-]+)/g)) assert.ok(/^--(brand|surface|surface-2|surface-3|line|line-strong|text|text-2|text-3|cat-\w+|k-\w+|font|fs-\w+|fw-\w+|r-md|shadow-pop)$/.test(m2[1]), m2[1]);
+  for (const m2 of css.matchAll(/var\((--[\w-]+)/g)) assert.ok(/^--(brand|brand-wash|heat-\d|surface|surface-2|surface-3|line|line-strong|text|text-2|text-3|cat-\w+|k-\w+|font|fs-\w+|fw-\w+|r-md|shadow-pop)$/.test(m2[1]), m2[1]);
 });
 
 test("destroy removes the chart", () => {

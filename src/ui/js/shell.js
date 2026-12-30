@@ -8,6 +8,7 @@ import { injectSprite } from "./icons.js";
 import { router } from "./router.js";
 import { el, esc, ic, installControls, setText, toast, fmt } from "./ui.js";
 import { createRequestBar } from "./request_bar.js";
+import { wireModeMenu } from "./mode_menu.js";
 import { initUpdate } from "./update.js";   // R17: the update banner + dialog
 import "./challenge.js";   // R06: the challenge dialog (opens on a challenge_open push / needs-challenge event)
 
@@ -52,7 +53,8 @@ const bannerEls = new Map();
 
 export const banners = {
   /**
-   * show(id, {tone: "k-block" | "k-brand" | ..., icon, title, text, actions: [{label, primary, onClick}], order, onClose}).
+   * show(id, {tone: "k-block" | "k-brand" | ..., icon, title, text, actions: [{label, primary, icon, onClick}], order, onClose}).
+   * An action's `icon` is a sprite icon shown after its label.
    * Calling it again with the same id updates that banner in place.
    */
   show(id, spec) {
@@ -62,7 +64,7 @@ export const banners = {
       bannerEls.set(id, b);
       $("banners").append(b.root);
     }
-    const sig = JSON.stringify([spec.tone, spec.icon, spec.title, spec.text, (spec.actions || []).map((a) => [a.label, !!a.primary]), !!spec.onClose]);
+    const sig = JSON.stringify([spec.tone, spec.icon, spec.title, spec.text, (spec.actions || []).map((a) => [a.label, !!a.primary, a.icon || ""]), !!spec.onClose]);
     b.root.style.order = String(spec.order ?? 5);
     if (b.key !== sig) {                                   // rebuilt only when what it says changed
       b.key = sig;
@@ -71,8 +73,9 @@ export const banners = {
       b.root.querySelector("b").textContent = spec.title || "";
       b.root.querySelector(".muted").textContent = spec.text || "";
       for (const a of spec.actions || []) {
-        const btn = el(`<button class="btn btn-sm ${a.primary ? "btn-primary" : "btn-text"}" type="button"></button>`);
+        const btn = el(`<button class="btn btn-sm${a.primary ? " btn-primary" : ""}" type="button"></button>`);
         btn.textContent = a.label;
+        if (a.icon) btn.insertAdjacentHTML("beforeend", ic(a.icon));
         btn.addEventListener("click", () => a.onClick(btn));
         b.root.append(btn);
       }
@@ -144,7 +147,8 @@ function renderPauseLeft() {
 function renderFoot(st) {
   const run = !!st.running;
   const dot = $("svc-dot");
-  dot.style.setProperty("--k", run ? "var(--ok)" : "var(--k-block)");
+  dot.classList.toggle("k-block", !run);
+  dot.classList.toggle("k-ok", run);
   dot.classList.toggle("pulse", run);
   setText($("svc-text"), run ? "Service running" : "Service not running");
   $("side-foot").title = run ? "The Lockdown service is enforcing your blocks." : "The Lockdown service is not running: nothing is enforced.";
@@ -292,6 +296,7 @@ async function boot() {
   $("tb-prot-on").addEventListener("click", () => action("antibypass_switch_on"));
   $("tb-resume").addEventListener("click", () => action("pause_resume"));
   $("tb-pause").addEventListener("click", () => router.go("antibypass", { focus: "pause" }));
+  wireModeMenu($("tb-mode"), { go: (id, opts) => router.go(id, opts), refresh: refreshStatus });
   document.addEventListener("visibilitychange", syncHidden);
   ld.on("visible", syncHidden);
   ld.on("supervisor_requests_changed", refreshRequests);

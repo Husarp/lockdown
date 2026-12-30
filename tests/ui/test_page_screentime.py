@@ -404,7 +404,7 @@ def test_a_row_has_the_name_the_exe_the_share_the_time_the_count_and_the_categor
     r = d[0]
     assert row.locator(".name b").inner_text() == r["name"] and row.locator(".name span").inner_text() == r["sub"]
     assert row.locator(".st-time").inner_text() == r["time"] and row.locator(".sw").inner_text() == str(r["count"])
-    assert row.locator(".st-chip").inner_text() == f"{r['cat_name']} ▾"
+    assert row.locator(".st-chip").inner_text() == r["cat_name"] and row.locator(".st-chip use").get_attribute("href") == "#i-chev-d"
     assert row.locator(".meter i").evaluate("e => e.style.width") == "100%"
     assert row.locator("img").get_attribute("src").endswith(f"/icon/app/{r['key']}.png")
 
@@ -446,12 +446,12 @@ def test_the_category_chip_opens_the_category_menu_and_picking_one_changes_the_r
     page.wait_for_selector("#menu:not([hidden])")
     labels = page.eval_on_selector_all("#menu button", "els => els.map(e => e.textContent.trim())")
     assert labels[:4] == ["Productive", "Neutral", "Games", "Distracting"] and "Not assigned" in labels and "New category…" in labels and "Edit categories…" in labels
-    assert "‹ Back" in labels
+    assert "Back" in labels
     page.click('#menu button:has-text("Productive")')
     page.wait_for_function("(k) => document.querySelector('[data-pane=\"apps\"] .vl-row .name span').textContent === k && "
                            "document.querySelector('[data-pane=\"apps\"] .vl-row .st-chip').textContent.startsWith('Productive')", arg=key)
     assert harness.db.categories()[("app", key)] == "productive"
-    assert page.inner_text('[data-pane="apps"] .vl-row .st-chip') == "Productive ▾"
+    assert page.inner_text('[data-pane="apps"] .vl-row .st-chip') == "Productive"
 
 
 def test_right_click_anywhere_on_a_row_opens_the_app_menu(shell, page, harness):

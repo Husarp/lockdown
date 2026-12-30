@@ -150,7 +150,15 @@ def cancel_challenge(page):
 
 def edit_via_overview(page, name):
     page.click('[data-tab="overview"]')
-    page.wait_for_selector(".bo-row")
+    page.wait_for_selector("#bo-list > .vl-row:not([hidden])")        # (hidden rows for reuse are still in the page)
+    box = '.bo [data-k="search"]'
+    if page.input_value(box) != name:                            # (a group is one row: a search opens it on the member that matches)
+        page.fill(box, name)
+    # the search applies 120 ms after the last key and closes any open menu: act only on the list it shows
+    page.wait_for_function("""(name) => {
+        const rows = [...document.querySelectorAll('#bo-list > .vl-row:not([hidden])')];
+        return rows.length > 0 && rows.every((r) => ['ghead', 'dhead'].includes(r.dataset.t)
+            || r.textContent.toLowerCase().includes(name.toLowerCase())); }""", arg=name)
     row = page.locator(f'.vl-row:not([hidden]):has(.name b:text-is("{name}"))').first
     if row.get_attribute("data-t") == "member":                  # (a member of a group: its line opens it)
         row.click()
@@ -318,7 +326,8 @@ def test_pick_tick_a_time_limit_and_add_it_appears_in_overview(shell, page, env)
     assert page.inner_text(".rail-panel [data-sentence]") == "Reddit will be blocked: time limit (30m per day)."
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Reddit blocker added"
+    assert page.inner_text(NOTICE) == "Reddit blocker added"
+    assert page.get_attribute(NOTICE + " use", "href") == "#i-check"
     saved = items(env)["Reddit"]
     assert saved["source"] == "popular" and {"reddit.com", "redd.it"} <= set(saved["target"].split())
     assert saved["block_type"] == "dns" and rule(env, "Reddit", "time_limit")["daily_limit_min"] == 30
@@ -334,7 +343,7 @@ def test_enter_in_the_box_adds_the_typed_site(shell, page, env):
     type_in_search(page, "https://www.Example.org/page")
     page.keyboard.press("Enter")
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Example blocker added"
+    assert page.inner_text(NOTICE) == "Example blocker added"
     saved = items(env)["Example"]
     assert saved["target"] == "example.org" and saved["source"] == "manual" and rule(env, "Example", "permanent")
 
@@ -359,7 +368,7 @@ def test_several_picks_get_the_same_blockers_and_one_notice(shell, page, env):
     set_limit(page, "45m")
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Facebook, Instagram blockers added"
+    assert page.inner_text(NOTICE) == "Facebook, Instagram blockers added"
     assert rule(env, "Facebook", "time_limit")["daily_limit_min"] == 45 and rule(env, "Instagram", "time_limit")["daily_limit_min"] == 45
 
 
@@ -457,7 +466,7 @@ def test_adding_what_is_on_the_list_with_blockers_merges_them(shell, page, env):
     tick(page, "permanent")
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Twitch was already on the list. Blockers merged"
+    assert page.inner_text(NOTICE) == "Twitch was already on the list. Blockers merged"
     assert {r["rule_type"] for r in items(env)["Twitch"]["rules"]} == {"scheduled", "permanent"}   # (what it had stays)
     assert len([i for i in env.db.list_items() if i["display_name"] == "Twitch"]) == 1
 
@@ -737,7 +746,7 @@ def test_edit_saves_name_ways_and_blockers_then_goes_to_overview(shell, page, en
     set_limit(page, "1h")
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Chat app saved"
+    assert page.inner_text(NOTICE) == "Chat app saved"
     saved = items(env)["Chat app"]
     assert saved["block_type"] == "close,internet" and saved["target"] == "discord.exe"
     assert {r["rule_type"] for r in saved["rules"]} == {"temporary", "time_limit"}
@@ -760,7 +769,7 @@ def test_also_in_groups_is_said_and_a_member_can_be_saved_with_no_blocker_of_its
     assert page.inner_text(".rail-head [data-count]") == "0 of 5 on"
     submit(page)
     on_overview(page)
-    assert items(env)["Reddit"]["rules"] == [] and page.inner_text(NOTICE) == "✓ Reddit saved"
+    assert items(env)["Reddit"]["rules"] == [] and page.inner_text(NOTICE) == "Reddit saved"
 
 
 def test_an_item_with_no_group_cannot_be_saved_with_nothing_ticked(shell, page, env):
@@ -778,7 +787,7 @@ def test_disable_and_enable_from_the_edit_bar(shell, page, env):
     edit_via_overview(page, "Discord")
     page.click("[data-disable]")
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Discord disabled" and items(env)["Discord"]["disabled"] == 1
+    assert page.inner_text(NOTICE) == "Discord disabled" and items(env)["Discord"]["disabled"] == 1
     page.wait_for_selector('.vl-row:not([hidden]):has(.name b:text-is("Discord"))')
     page.locator('.vl-row:not([hidden]):has(.name b:text-is("Discord")) [data-act="more"]').click()
     page.locator("#menu").get_by_role("menuitem", name="Edit", exact=True).click()      # (from the Disabled card)
@@ -786,7 +795,7 @@ def test_disable_and_enable_from_the_edit_bar(shell, page, env):
     assert page.inner_text("[data-disable]") == "Enable"
     page.click("[data-disable]")
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Discord enabled" and items(env)["Discord"]["disabled"] == 0
+    assert page.inner_text(NOTICE) == "Discord enabled" and items(env)["Discord"]["disabled"] == 0
 
 
 def test_remove_needs_two_clicks(shell, page, env):
@@ -796,7 +805,7 @@ def test_remove_needs_two_clicks(shell, page, env):
     assert "Discord" in items(env) and "Click again" in page.inner_text(".ad-editacts .confirm")
     page.click(".ad-editacts .confirm")
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Discord removed" and "Discord" not in items(env)
+    assert page.inner_text(NOTICE) == "Discord removed" and "Discord" not in items(env)
 
 
 def test_editing_a_looser_rule_while_locked_opens_the_challenge_and_changes_nothing(shell, page, env):
@@ -815,7 +824,7 @@ def test_editing_a_looser_rule_while_locked_opens_the_challenge_and_changes_noth
     type_challenge(page)
     on_overview(page)
     assert rule(env, "Steam", "time_limit")["daily_limit_min"] == 300
-    assert page.inner_text(NOTICE) == "✓ Steam saved"
+    assert page.inner_text(NOTICE) == "Steam saved"
 
 
 def test_a_tighter_edit_is_free_while_locked(shell, page, env):
@@ -846,7 +855,7 @@ def test_with_autosave_off_the_edit_waits_for_save_changes(shell, page, env):
     tick(page, "permanent")
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Facebook blocker added - press Save changes to apply"
+    assert page.inner_text(NOTICE) == "Facebook blocker added. Press Save changes to apply."
     assert "Facebook" not in items(env)                                       # (pending in the draft)
     page.wait_for_selector('.vl-row:not([hidden]):has(.name b:text-is("Facebook"))')
     assert "Not applied" in page.locator('.vl-row:not([hidden]):has(.name b:text-is("Facebook"))').first.inner_text()

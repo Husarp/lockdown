@@ -49,7 +49,7 @@ def test_list_of_websites_reads_the_box_and_adds_every_recognized_site_in_one_st
     assert page.inner_text("#toast span") == "2 websites added"
     assert len(group(harness)["members"]) == len(before)                                       # nothing is saved before Done
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert len(group(harness)["members"]) == len(before) + 2
 
 

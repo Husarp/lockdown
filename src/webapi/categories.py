@@ -28,10 +28,11 @@ from .core import ApiError
 from . import shared
 
 KEY = "stats.categories"      # JSON {"custom": [{"key", "name", "color"}], "colors": {key: "#rrggbb"}}
-# key, name, (light colour, dark colour) - as gui/theme.py SUCCESS / MUTED / DANGER
-BUILTIN = [("productive", "Productive", ("#1E7A46", "#27AE60")), ("neutral", "Neutral", ("#5E6874", "#8D9AA8")),
-           ("games", "Games", ("#8E6CEF", "#8E6CEF")), ("distracting", "Distracting", ("#C0392B", "#E05A44")),
-           ("unassigned", "Not assigned", ("#697580", "#A6AFB8"))]
+# key, name, (light color, dark color). Green, blue, amber and red are distinct for color-blind users, and Not assigned is
+# gray. Same values as the --cat-* tokens of ui/css/tokens.css (the charts use the tokens until the owner picks a color)
+BUILTIN = [("productive", "Productive", ("#0D8124", "#47B777")), ("neutral", "Neutral", ("#2D86C8", "#2D86C8")),
+           ("games", "Games", ("#DFAE39", "#C69612")), ("distracting", "Distracting", ("#DA4149", "#C6484C")),
+           ("unassigned", "Not assigned", ("#8A9199", "#8E959C"))]
 BUILTIN_KEYS = tuple(k for k, _n, _c in BUILTIN)
 NEW_COLORS = ["#8E6CEF", "#2F9FD8", "#D4A017", "#E0559B", "#20B2AA", "#9C6B3F"]
 MAX_NAME = 30

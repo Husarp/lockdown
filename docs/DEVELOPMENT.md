@@ -20,7 +20,8 @@ The page for users is the [README](../README.md).
   app browser with icons, daily limits for apps, groups with shared rules + extra limits per member (on top of the group's)
   and their own way of blocking members (close / minimize / cut internet; can't load / close the tab / go back),
   "N minutes allowed during blocked hours", warnings before blocks + reminders while in use + "block started".
-- **Blocking UI:** five tabs — **Overview** (everything with rules as chips, sortable, Edit/Remove), **Groups** (list + editor), **Add** (pick a site or app,
+- **Blocking UI:** 5 tabs. **Overview** (all items with rules, groups as 1 row with the members under an arrow,
+  sortable, Edit/Remove), **Groups** (a grid of cards + editor), **Add** (pick a site or app,
   tick any number of blockers: hours, time limit, opening limit, permanent, temporary), **Site protection** (always-on
   lists, your own lists, blocked words, allowed-anyway) and **Calendar** (one row per blocked item with its blocked
   stretches as bars; Day / 3 days / Week; emergency unlocks marked; summary cards for the day). Site suggestions while typing,
@@ -50,7 +51,7 @@ The page for users is the [README](../README.md).
   adult word lists you can open and edit, your own words, exceptions).
 - **Modes** (Phase 6a): Work / Study / Focus (Pomodoro) / Do Not Disturb / Relax + your own - each blocks a
   category plus picked sites/apps while it's on; start for a while, until a time or until stopped (optionally locked),
-  or on a schedule; also from the tray menu.
+  or on a schedule; also from the top bar and the tray menu.
 - **Reminders** (Phase 6b): bedtime overlay, break reminders (optionally forced), your own reminders (interval / set
   times / random) with snooze, "did you really do it?" check and quotes; they wait while you're in a full-screen game.
   At most one interruption every 20 minutes (what falls due in between arrives together), a reminder you keep

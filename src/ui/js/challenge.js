@@ -1,7 +1,7 @@
 // The Anti-Bypass challenge: ONE component for the main window, the overlay and the uninstaller's standalone window.
 // Python issues and checks everything (webapi/guard.py): this file only shows what challenge_begin returns, collects
 // what is typed and hands it to challenge_submit. It never decides that a challenge passed - the "client check" here
-// (red mistake, completed phrase) is cosmetic, Python compares again, times the typing and runs the stored change.
+// (the marked mistake, completed phrase) is cosmetic, Python compares again, times the typing and runs the stored change.
 //
 //   openChallenge(reply)   reply = {ticket, changes, more} from a gated call (or just the ticket). Resolves with the
 //                          change's own result once it passed, or CANCELLED (cancel, Esc, wait set, closed hours).
@@ -121,7 +121,7 @@ export async function guarded(call) {
 }
 
 function changesHtml(info) {
-  const lines = (info.changes || []).map((c) => `<div class="ch-chg"><b>\u2192</b><span>${esc(c)}</span></div>`).join("");
+  const lines = (info.changes || []).map((c) => `<div class="ch-chg">${ic("chev-r")}<span>${esc(c)}</span></div>`).join("");
   const more = info.more > 0 ? `<div class="ch-more">and ${info.more} more</div>` : "";
   return lines || more ? `<div class="ch-changes">${lines}${more}</div>` : "";
 }
@@ -340,7 +340,7 @@ function run(info) {
       <div class="phrase ch-phrase"><span class="done"></span><i class="ch-cur"></i><span class="bad"></span><span class="rest"></span></div>
       <textarea class="textarea typed" rows="3" placeholder="Start typing\u2026" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Type the phrase"></textarea>
       <div class="meter"><i class="ch-fill" style="width:0"></i></div>
-      <div class="hstack small"><span class="muted grow ch-msg">Paste is off. Mistakes show in red.</span><span class="num muted ch-count">0 / ${P.length}</span></div>`,
+      <div class="hstack small"><span class="muted grow ch-msg">Paste is off. Mistakes are marked.</span><span class="num muted ch-count">0 / ${P.length}</span></div>`,
       [cancelBtn]);
     const box = q(".phrase"), done = q(".done"), bad = q(".bad"), rest = q(".rest"), cur = q(".ch-cur");
     const ta = q("textarea"), msg = q(".ch-msg"), count = q(".ch-count"), fill = q(".ch-fill");
@@ -359,7 +359,7 @@ function run(info) {
         if (!raf) raf = requestAnimationFrame(() => { raf = 0; keepInView(); });
       }
       if (st.i !== last.i || st.bad !== last.bad || t.length !== last.n) {
-        const text = st.bad ? `Fix character ${st.i + 1} to go on.` : "Paste is off. Mistakes show in red.";
+        const text = st.bad ? `Fix character ${st.i + 1} to go on.` : "Paste is off. Mistakes are marked.";
         if (msg.textContent !== text) { msg.textContent = text; msg.classList.toggle("err", st.bad); }
         const c = `${st.i} / ${P.length}`;
         if (count.textContent !== c) count.textContent = c;

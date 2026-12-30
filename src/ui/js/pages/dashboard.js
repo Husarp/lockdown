@@ -13,6 +13,7 @@
 // The shell owns the "Lockdown is off" and "service stopped" banners; this page only says it in the Blocked-now number.
 // Cards the owner hid are not in dashboard_get's answer (Python does not compute them). Customise opens a list of every card
 // (up / down and a switch each, Reset to default) like the phone's Edit Home; each change saves at once (display_set).
+// The page's styles are in css/dashboard.css.
 import { wireIconReady, iconImg } from "../appicon.js";
 import { ld } from "../bridge.js";
 import { barChart, timelineChart } from "../charts.js";
@@ -80,45 +81,6 @@ export function syncRows(host, rows, build, update) {
 }
 
 // ---------------------------------------------------------------- the page
-const STYLE = `<style>
-.dash-page .dash { grid-auto-flow: row dense; grid-auto-rows: 1px; row-gap: 0; }   /* masonry: rows are 1 px, see fit() */
-.dash .span-3 { grid-column: 1 / -1; }
-.dash-item { min-width: 0; display: grid; gap: var(--sp-2); align-content: start; }
-.dash-item[hidden] { display: none; }
-.dash-item .card-h .sub-note { color: var(--text-2); font-size: var(--fs-sm); }
-.dash-item .card-h:has(+ .card-b[hidden]) { padding-bottom: var(--sp-4); }   /* a folded card (Blocked visits): the body's bottom padding */
-.t-ok { color: var(--ok); } .t-warn { color: var(--k-limit); } .t-bad { color: var(--k-block); }
-.stat .d.t-ok, .stat .d.t-warn, .stat .d.t-bad { font-weight: var(--fw-semibold); }
-.dash-lg { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-sm); }
-.dash-lg i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
-.dash-legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
-.aic.gl-tile { --c: var(--k-soft); --fg: var(--k); }
-.aic.gl-tile .ic { width: 70%; height: 70%; stroke-width: 2; }
-.lim-row { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0; }
-.lim-row + .lim-row { border-top: 1px solid var(--line); }
-.lim-row .hstack { gap: var(--sp-3); }
-.lim-row .name { font-weight: var(--fw-semibold); }
-.lim-row .text { color: var(--text-2); font-size: var(--fs-sm); text-align: right; }
-.lim-row .meter { height: calc(5px * var(--s)); }
-.cm-row { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-2) 0; }
-.cm-row + .cm-row { border-top: 1px solid var(--line); }
-.cm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--k); margin-top: calc(7px * var(--s)); flex: none; }
-.cm-when { min-width: calc(44px * var(--s)); color: var(--brand); font: var(--fw-semibold) var(--fs-lg)/1.3 var(--font-display); font-variant-numeric: tabular-nums; }
-.cm-sub { color: var(--text-2); font-size: var(--fs-sm); }
-.vis-count { font: var(--fw-semibold) var(--fs-title)/1 var(--font-display); color: var(--brand); font-variant-numeric: tabular-nums; }
-.vis-row { display: flex; align-items: center; gap: var(--sp-3); height: calc(34px * var(--s)); }
-.gl-row { display: grid; gap: 1px; padding: var(--sp-2) 0; }
-.gl-row + .gl-row { border-top: 1px solid var(--line); }
-.gl-row b { font-weight: var(--fw-semibold); }
-.dash-note { color: var(--text-2); font-size: var(--fs-sm); }
-.dash-empty-btns { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
-.dash-empty-btns .btn { margin-top: 0; }
-.cust-rows { display: grid; gap: 2px; }
-.cust-row { display: flex; align-items: center; gap: var(--sp-1); min-height: calc(36px * var(--s)); }
-.cust-row .name { flex: 1; min-width: 0; }
-.cust-row .switch { margin-left: var(--sp-2); }
-</style>`;
-
 let root = null, page = null, grid = null;
 let data = null;                         // the last dashboard_get answer
 const cards = new Map();                 // key -> {node, update(d), tick?()}
@@ -138,8 +100,8 @@ function frame(key, title, note = false) {
 }
 
 const n = (node, k) => node.querySelector(`[data-n="${k}"]`);
-/** The icon of a Limits row: the app / site icon, or - for a group's row - the group's own icon and colour (js/groupicons.js is
- *  loaded only when there is such a row; the letter tile shows until it is there). */
+/** The icon of a Limits row: the app / site icon, or the group's icon in white on the group's color (js/groupicons.js
+ *  is loaded with the first group row, with the letter tile until then). */
 function limitIcon(node, row) {
   node.classList.remove("gl-tile");
   for (const c of [...node.classList]) if (c.startsWith("hue-")) node.classList.remove(c);
@@ -149,8 +111,8 @@ function limitIcon(node, row) {
   import("../groupicons.js").then((g) => {
     if (node.dataset.sig !== sig) return;                       // (the row was reused for something else meanwhile)
     node.classList.add("gl-tile");
-    g.setHue(node, row.look.color);
     node.innerHTML = ic(g.symbolOf(row.look.icon));
+    g.setHue(node, row.look.color);
   }).catch(() => {});
 }
 const iconBox = (icon, cls = "aic-sm") => `<span class="aic ${cls}">${iconImg(icon[0], icon[1])}</span>`;
@@ -165,6 +127,8 @@ const BUILD = {
       setText(n(boxes[k], "v"), s.value);
       setText(n(boxes[k], "d"), s.note);
       const d = n(boxes[k], "d");
+      const tip = s.note || "";
+      if (d.title !== tip) d.title = tip;
       const cls = `d ${TONE[s.tone] || ""}`.trim();
       if (d.className !== cls) d.className = cls;
     };
@@ -208,7 +172,7 @@ const BUILD = {
       update(d) {
         setText(n(wrap, "note"), d.note);
         n(wrap, "none").hidden = d.rows.length > 0;
-        syncRows(n(wrap, "rows"), d.rows, () => el(`<div class="lim-row"><div class="hstack"><span class="aic aic-sm" data-n="icon"></span><span class="name ellip" data-n="name"></span><span class="grow"></span><span class="text num ellip" data-n="text"></span><b class="num" data-n="left"></b></div><div class="meter"><i></i></div></div>`),
+        syncRows(n(wrap, "rows"), d.rows, () => el(`<div class="lim-row"><div class="hstack"><span class="aic aic-sm" data-n="icon"></span><span class="lim-name"><span class="name ellip" data-n="name"></span></span><span class="grow"></span><span class="text num ellip" data-n="text"></span><b class="num" data-n="left"></b></div><div class="meter"><i></i></div></div>`),
           (node, r) => {
             const icon = n(node, "icon");
             const sig = r.icon.join("|") + (r.look ? `|${r.look.icon}|${r.look.color}` : "");
@@ -456,7 +420,7 @@ const resetText = (iso) => {
 export function mount(el_, pg) {
   root = el_;
   page = pg;
-  root.innerHTML = `${STYLE}<div class="page dash-page">
+  root.innerHTML = `<div class="page dash-page">
     <div class="page-h"><div class="grow"><h1>Dashboard</h1><div class="sub" data-k="sub"></div></div>
       <button class="btn" type="button" data-k="customise">${ic("dashboard")}Customize</button>
       <button class="icon-btn" type="button" data-k="gear" aria-label="Display settings" title="Display settings">${ic("settings")}</button></div>

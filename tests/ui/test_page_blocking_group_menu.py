@@ -24,7 +24,7 @@ def choose(page, label):
 
 
 def card_more(page, name="Fun"):
-    return page.locator(f'.gp-card[data-id]:has(h3:text-is("{name}")) [data-act="more"]')
+    return page.locator(f'.gp-card[data-id]:has(.gp-name:text-is("{name}")) [data-act="more"]')
 
 
 def plain(g):
@@ -75,7 +75,7 @@ def test_the_menu_key_and_shift_f10_open_a_focused_cards_menu_and_cancel_discard
     page.wait_for_selector('[data-k="g-editor"]:not([hidden]) [data-k="g-name"]')
     assert page.input_value('[data-k="g-name"]') == "Fun copy"
     page.click('.ge-top button:has-text("Cancel")')
-    assert page.is_visible('[data-k="g-blank"]') and len(harness.db.list_groups()) == 1
+    assert page.is_hidden('[data-k="g-editor"]') and len(harness.db.list_groups()) == 1
     assert page.locator(".gp-card[data-id]").count() == 1
 
 
@@ -109,7 +109,7 @@ def test_duplicate_fills_a_new_unsaved_group_and_done_adds_a_second_group(shell,
     assert len(harness.db.list_groups()) == 1                                          # nothing is saved before Done
     page.click('.ge-top button:has-text("Done")')
     page.wait_for_selector('.gp-card[data-id]:has-text("Fun copy")', timeout=8000)
-    assert notice(page) == "✓ Group Fun copy added"
+    assert notice(page) == "Group Fun copy added"
     copy = group(harness, "Fun copy")
     assert copy["id"] != before["id"] and [r["daily_limit_min"] for r in copy["rules"]] == [90]
     assert sorted(copy["members"]) == sorted(before["members"])
@@ -129,7 +129,7 @@ def test_duplicate_rules_only_has_no_members_numbers_past_a_taken_name_and_leave
     reload_draft(harness)
     before = group(harness)
     open_groups(shell, page)
-    page.click('.gp-card[data-id]:has(h3:text-is("Fun"))', button="right")
+    page.click('.gp-card[data-id]:has(.gp-name:text-is("Fun"))', button="right")
     choose(page, "Duplicate rules only")
     page.wait_for_selector('[data-k="g-editor"]:not([hidden]) [data-k="g-name"]')
     assert page.input_value('[data-k="g-name"]') == "Fun copy 2"
@@ -175,5 +175,5 @@ def test_remove_on_a_cards_menu_asks_to_confirm_and_for_the_challenge_while_lock
     choose(page, "Confirm remove")
     type_challenge(page)
     page.wait_for_selector('[data-k="g-none"]:not([hidden])', timeout=8000)
-    assert notice(page) == "✓ Group Fun removed" and harness.db.list_groups() == []
-    assert page.is_visible('[data-k="g-blank"]')                                       # (the open editor of that group closed)
+    assert notice(page) == "Group Fun removed" and harness.db.list_groups() == []
+    assert page.is_hidden('[data-k="g-editor"]')                                       # (the open editor of that group closed)

@@ -148,7 +148,7 @@ export function createPicker({ onChange = () => {}, onEnter = () => {}, notify =
 
   function createRow() {
     const n = el(`<label class="row row-sm member-row check ad-row" role="option"><span class="check"><input type="checkbox"></span>` +
-      `<span class="aic"><img alt="" decoding="async" draggable="false">${ic("layers", "sg-tile")}</span><span class="name"><b></b><span></span></span><span class="chip chip-soft"></span></label>`);
+      `<span class="aic k-brand"><img alt="" decoding="async" draggable="false">${ic("layers", "sg-tile")}</span><span class="name"><b></b><span></span></span><span class="chip chip-soft"></span></label>`);
     n._in = n.querySelector("input");
     n._aic = n.querySelector(".aic");
     n._img = n.querySelector("img");

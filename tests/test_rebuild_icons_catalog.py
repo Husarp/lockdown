@@ -345,7 +345,9 @@ def test_the_letter_route_makes_an_svg_and_escapes_the_text(made):
     assert r.content_type == "image/svg+xml" and b">A<" in r.body and b"<script" not in r.body
     assert made.service.handle("letter/\u0141ukasz.svg", {}).body.count(b"\xc5\x81") == 1
     same = made.service.handle("letter/Spotify.svg", {}).body
-    assert same == made.service.handle("letter/Spotify.svg", {}).body            # (the colour follows the name)
+    assert same == made.service.handle("letter/Spotify.svg", {}).body            # (the same name gives the same tile)
+    other = made.service.handle("letter/Zoom.svg", {}).body
+    assert icons.TILE_COLOR.encode() in same and icons.TILE_COLOR.encode() in other   # (one neutral gray for every name)
     import xml.dom.minidom
     xml.dom.minidom.parseString(r.body)
     assert icons.letter_svg("<&>\"").count(b"<text") == 1 and b"&lt;" not in icons.letter_svg("<&>")

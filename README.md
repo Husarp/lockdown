@@ -46,7 +46,7 @@ An emergency unlock is there for when you really need it.
 - **Limits:** time or number of openings, per day, week or month, with a different amount for each weekday
 - **Ways to block:** close the app, minimise it, turn the screen grey or cut its internet; for sites, don't load, close the tab or go back
 - **Protection lists:** scam, malware and adult sites, updated daily, with an optional news list, SafeSearch and blocked words
-- **Modes:** work, study, focus with breaks, do not disturb, relax, or your own
+- **Modes:** work, study, focus with breaks, do not disturb, relax and custom modes, with a top bar menu
 - **Reminders:** bedtime, breaks and your own
 - **Screen time:** by app, site and category, with a calendar and export
 - **Network log:** which app connected where

@@ -39,7 +39,7 @@ def test_a_picked_site_goes_into_the_group_with_no_blocker_of_its_own(shell, pag
     assert page.inner_text(GROUP) == "Fun"
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Facebook added to Fun"
+    assert page.inner_text(NOTICE) == "Facebook added to Fun"
     facebook = items(env)["Facebook"]
     assert facebook["rules"] == [] and facebook["id"] in fun(env)["members"]
     page.click('[data-tab="add"]')                                     # a fresh form: no group picked
@@ -53,7 +53,7 @@ def test_its_own_blocker_and_the_group_together(shell, page, env):
     choose_group(page, "Fun")
     submit(page)
     on_overview(page)
-    assert page.inner_text(NOTICE) == "✓ Instagram added to Fun"
+    assert page.inner_text(NOTICE) == "Instagram added to Fun"
     instagram = items(env)["Instagram"]
     assert [r["rule_type"] for r in instagram["rules"]] == ["permanent"] and instagram["id"] in fun(env)["members"]
 

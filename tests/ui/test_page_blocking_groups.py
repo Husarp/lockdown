@@ -1,8 +1,8 @@
 """R21: Blocking > Groups (js/pages/blocking/groups.js, js/customize_member.js) in Chrome against the REAL Python Api on a
 temporary database (see harness.py).
 
-What is checked: the list of group cards (members line, rule chips, ways, status, "+ New group", "No groups yet.", "No group
-open"), the editor (name, the blocker rail, "Block method", the Members box: ticked members only until you type,
+Checked here: the grid of group cards (member count and icons, rule lines with their kind tiles, the block method, the state,
+"+ New group", "No groups yet."), the editor (name, the blocker rail, "Block method", the Members box: ticked members only until you type,
 matching apps with icons, adding by website / by the app browser), a member's "Group's way / Its own way" and "Extra limits"
 dialogs (they validate), Done / Cancel / Remove / Disable, and - the anti-bypass part - that Python asks for the challenge when
 Done loosens something (a member taken out, a lighter own way, a raised shared limit, a lighter group way) and not when it only
@@ -159,24 +159,35 @@ def tick_blocker(page, t):
 
 # ================================================================ the list
 
-def test_the_tab_lists_the_groups_with_a_new_group_card_and_a_placeholder(shell, page, harness):
+def test_the_tab_lists_the_groups_as_cards_with_a_new_group_card(shell, page, harness):
     open_groups(shell, page)
     assert page.get_attribute('[data-tab="groups"]', "aria-selected") == "true"
     card = page.locator(".gp-card[data-id]")
     assert card.count() == 1
     assert card.locator("h3").inner_text() == "Fun"
-    assert card.locator(".grow .small").inner_text() == "3 members · Reddit, Twitch, YouTube"
-    assert card.locator(".gp-chips .bchip").count() == 1
-    assert card.locator(".gp-ways").inner_text() == "Apps as each is set · sites as each is set"
-    assert card.locator(".chip").inner_text() == "1 of 3 blocked now"
+    assert card.locator(".gp-count").inner_text() == "3 members"
+    assert card.locator(".gp-mem").get_attribute("title") == "3 members · Reddit, Twitch, YouTube"
+    assert card.locator(".gp-icons .aic").count() == 3
+    # one line per rule, led by its kind's tile: the time limit is a meter per period
+    rule = card.locator(".gp-rule")
+    assert rule.count() == 1 and rule.locator(".kic.k-limit").count() == 1
+    texts = rule.locator(".gp-mt").all_inner_texts()
+    assert len(texts) == 2 and texts[0].endswith(" of 1 h 30 min today") and texts[1].endswith(" of 6 h 40 min this week"), texts
+    assert rule.locator(".meter > i").count() == 2
+    assert card.locator(".gp-way").all_inner_texts() == ["Apps: set per app", "Sites: set per site"]
+    assert card.locator(".gp-state").inner_text() == "1 of 3 blocked now"
+    dot = card.locator(".gp-state .dot")
+    assert "k-block" in dot.get_attribute("class") and dot.is_visible()                 # the small red dot of blocked
     assert page.is_visible("button.gp-new") and "New group" in page.inner_text("button.gp-new")
-    # nothing open yet
-    assert "No group open" in page.inner_text('[data-k="g-blank"]') and page.is_visible('[data-k="g-blank"]')
-    assert page.is_hidden('[data-k="g-editor"]')
-    # the card wears the group's icon (a folder: "Fun" suggests none) on a chip of its automatic colour
+    # nothing open: the cards are a grid across the tab, with no empty editor panel beside them
+    assert page.is_hidden('[data-k="g-editor"]') and page.is_hidden(".gp-right")
+    assert "open" not in page.get_attribute(".gp", "class")
+    assert card.bounding_box()["width"] > 300
+    # the card wears the group's icon (a folder: "Fun" suggests none) in white on its automatic color, with no dot by the name
     chip = card.locator(".kic.gp-ic")
     assert chip.count() == 1 and chip.locator("use").get_attribute("href") == "#i-folder"
     assert re.search(r"\bhue-(orange|amber|green|teal|blue|indigo|violet|pink)\b", chip.get_attribute("class"))
+    assert card.locator("h3 .dot").count() == 0
 
 
 def test_with_no_groups_the_list_says_so(shell, page, harness):
@@ -195,19 +206,19 @@ def test_a_disabled_group_and_an_unsaved_one_say_so(shell, page, harness):
     harness.db.update_group(g["id"], g["name"], g["rules"], g["members"], True)
     reload_draft(harness)
     open_groups(shell, page)
-    assert page.locator(".gp-card[data-id] .chip").inner_text() == "Disabled (nothing is enforced)"
+    assert page.locator(".gp-card[data-id] .gp-state").inner_text() == "Disabled (nothing is enforced)"
     # a change that waits for Save: "Not applied (unsaved)"
     page.click('.gp-card[data-id]')
     page.wait_for_selector('[data-k="g-editor"]:not([hidden])')
     page.fill('[data-k="g-name"]', "Fun 2")
     page.click('[data-k="g-done"]')
-    page.wait_for_selector('.gp-card .chip:has-text("Not applied (unsaved)")')
-    assert "press Save changes" in notice(page)
+    page.wait_for_selector('.gp-card .gp-state:has-text("Not applied (unsaved)")')
+    assert "Press Save changes" in notice(page)
     assert group(harness)["name"] == "Fun"                                  # (not saved yet)
 
 
 @pytest.mark.parametrize("size", [(1100, 720), (800, 600)])
-def test_a_long_group_card_stays_inside_its_card_and_beside_the_editor(shell, page, harness, size):
+def test_a_long_group_card_stays_inside_its_card_in_the_grid_and_beside_the_editor(shell, page, harness, size):
     import json
     g = group(harness)
     night = json.dumps({"mode": "block", "windows": [{"days": [0, 1, 2, 3, 6], "start": "21:00", "end": "05:00"},
@@ -215,23 +226,39 @@ def test_a_long_group_card_stays_inside_its_card_and_beside_the_editor(shell, pa
     harness.db.update_group(g["id"], "Good Night", [{"rule_type": "scheduled", "schedule": night}], g["members"], True)
     reload_draft(harness)
     open_groups(shell, page, width=size[0], height=size[1])
-    page.click(".gp-card[data-id]")
-    page.wait_for_selector('[data-k="g-editor"]:not([hidden]) [data-k="g-name"]')
     settle(page, 300)
-    bad = page.evaluate("""() => {
+    inside = """() => {
       const out = [];
       for (const card of document.querySelectorAll('.gp-card[data-id]')) {
         const c = card.getBoundingClientRect();
-        for (const e of card.querySelectorAll('.top .grow > *, .top .chip, .gp-chips, .bchip, .gp-ways, .gp-more')) {
+        for (const e of card.querySelectorAll('.top .grow > *, .gp-state, .gp-rules, .gp-rule, .gp-ways, .gp-way, .gp-more')) {
           const r = e.getBoundingClientRect();
           if (r.width && (r.left < c.left - 1 || r.right > c.right + 1)) out.push(`${e.className}: ${r.left}-${r.right} vs card ${c.left}-${c.right}`);
         }
         const m = card.querySelector('.gp-more').getBoundingClientRect();
-        for (const e of card.querySelectorAll('.top .grow, .top .chip')) {
+        for (const e of card.querySelectorAll('.top .grow, .gp-state')) {
           const r = e.getBoundingClientRect();
           if (r.width && r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top) out.push(`the more button overlaps ${e.className}`);
         }
       }
+      return out;
+    }"""
+    assert page.evaluate(inside) == []
+    # the schedule is its 7-day strip with the windows in words as its tooltip, and no rule text is cut to one line
+    strip = page.locator(".gp-card[data-id] .gp-rule .ws")
+    assert strip.count() == 1 and strip.locator(".ws-t").count() == 7
+    assert strip.get_attribute("title") == "Blocked: Mon to Thu, Sun · 21:00 to 05:00; Fri to Sat · 22:00 to 05:00"
+    cut = page.eval_on_selector_all(".gp-card[data-id] :is(.gp-note, .gp-mt, .gp-rt, .gp-way span)",
+                                    "els => els.filter((e) => getComputedStyle(e).textOverflow === 'ellipsis').length")
+    assert cut == 0
+    # with the group open, the cards are a narrow list of names and states beside the editor (under it in a small window)
+    page.click(".gp-card[data-id]")
+    page.wait_for_selector('[data-k="g-editor"]:not([hidden]) [data-k="g-name"]')
+    settle(page, 300)
+    assert page.evaluate(inside) == []
+    assert page.is_hidden(".gp-card[data-id] .gp-rules") and page.is_visible(".gp-card[data-id] .gp-state")
+    bad = page.evaluate("""() => {
+      const out = [];
       const l = document.querySelector('.gp-list').getBoundingClientRect(), e = document.querySelector('.gp-right').getBoundingClientRect();
       if (!(l.right <= e.left + 1 || l.bottom <= e.top + 1)) out.push(`list ${l.left}-${l.right}/${l.top}-${l.bottom} overlaps editor ${e.left}-${e.right}/${e.top}-${e.bottom}`);
       const t = document.querySelector('.ge-top h2').getBoundingClientRect();
@@ -242,8 +269,6 @@ def test_a_long_group_card_stays_inside_its_card_and_beside_the_editor(shell, pa
       return out;
     }""")
     assert bad == []
-    assert page.locator(".gp-card[data-id] .bchip").count() >= 1
-    assert "Friday" in page.get_attribute(".gp-card[data-id] .gp-chips", "title")        # the full text is in the tooltip
 
 
 # ================================================================ the editor
@@ -252,7 +277,7 @@ def test_opening_a_group_fills_the_editor(shell, page, harness):
     open_fun(shell, page)
     assert page.inner_text('[data-k="g-title"]') == "Edit group"
     assert page.input_value('[data-k="g-name"]') == "Fun"
-    assert page.is_hidden('[data-k="g-blank"]')
+    assert "open" in page.get_attribute(".gp", "class")
     assert page.get_attribute(".gp-card[data-id]", "aria-current") == "true"
     # the shared rail: the group's time limit is ticked, and only that one
     assert page.locator(".ge .rail-row.on").count() == 1 and page.locator('.ge .rail-row.on[data-t="time_limit"]').count() == 1
@@ -272,7 +297,7 @@ def test_opening_a_group_fills_the_editor(shell, page, harness):
     for label in ("Done", "Cancel", "Remove group", "Disable"):
         assert page.locator(f'.ge-top button:has-text("{label}")').count() == 1, label
     page.click('.ge-top button:has-text("Cancel")')
-    assert page.is_visible('[data-k="g-blank"]') and page.is_hidden('[data-k="g-editor"]')
+    assert page.is_hidden('[data-k="g-editor"]') and "open" not in page.get_attribute(".gp", "class")
     assert page.get_attribute(".gp-card[data-id]", "aria-current") == "false"
 
 
@@ -282,9 +307,9 @@ PICKER = "#dlg[open] .gl-pick"
 
 
 def chip_of(page, selector):
-    """(sprite symbol, hue name) of a group chip."""
-    return page.evaluate("""(sel) => { const n = document.querySelector(sel); return [n.querySelector('use').getAttribute('href').slice(3),
-      [...n.classList].find((c) => c.startsWith('hue-')).slice(4)]; }""", selector)
+    """(sprite symbol, hue name) of a group chip: the symbol on the chip, and the chip in the group's color."""
+    return page.evaluate("""(sel) => { const n = document.querySelector(sel);
+      return [n.querySelector('use').getAttribute('href').slice(3), [...n.classList].find((c) => c.startsWith('hue-')).slice(4)]; }""", selector)
 
 
 def test_the_icon_button_opens_the_picker_and_a_choice_goes_with_done_and_save(shell, page, harness):
@@ -308,16 +333,16 @@ def test_the_icon_button_opens_the_picker_and_a_choice_goes_with_done_and_save(s
     assert page.evaluate("document.activeElement.dataset.k") == "g-look"                       # focus went back to the button
     assert group(harness)["icon"] is None                                                    # (nothing sent yet: the editor's Done does that)
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     wait_for(page, "document.querySelector('#sb-save').textContent === 'Save changes'")
     assert chip_of(page, ".gp-card[data-id] .gp-ic") == ["car", "blue"]                        # (the draft is shown, waiting for Save)
-    assert page.inner_text(".gp-card .chip") == "Not applied (unsaved)"
+    assert page.inner_text(".gp-card .gp-state") == "Not applied (unsaved)"
     assert group(harness)["icon"] is None
     page.click("#sb-save")                                                                   # the normal Save bar: no challenge
     wait_for(page, "document.querySelector('#sb-save').textContent === 'Saved'")
     assert (group(harness)["icon"], group(harness)["color"]) == ("car", "blue")
     assert chip_of(page, ".gp-card[data-id] .gp-ic") == ["car", "blue"]
-    assert page.locator(".gp-card[data-id] .chip").inner_text() == "1 of 3 blocked now"
+    assert page.locator(".gp-card[data-id] .gp-state").inner_text() == "1 of 3 blocked now"
 
 
 def test_the_picked_look_comes_back_when_the_group_is_opened_and_automatic_is_a_choice(shell, page, harness):
@@ -341,7 +366,7 @@ def test_the_picked_look_comes_back_when_the_group_is_opened_and_automatic_is_a_
     page.fill('[data-k="g-name"]', "Shopping")                                                # the chip follows the name while automatic
     assert chip_of(page, '[data-k="g-look"]')[0] == "cart"
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert (group(harness, "Shopping")["icon"], group(harness, "Shopping")["color"]) == (None, None)
     assert chip_of(page, ".gp-card[data-id] .gp-ic")[0] == "cart"
 
@@ -382,7 +407,7 @@ def test_a_new_group_can_pick_its_look_before_it_is_saved(shell, page, harness):
     dialog_closed(page)
     tick_blocker(page, "time_limit")
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     saved = next(g for g in harness.db.list_groups() if g["name"] == "Night schedule")
     assert (saved["icon"], saved["color"]) == ("map", "teal")
 
@@ -397,10 +422,10 @@ def test_a_look_change_is_free_while_locked_in_the_page(shell, page, harness):
     page.click("#dlg .dlg-f button:has-text('Done')")
     dialog_closed(page)
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert not page.locator("dialog[open] .ch-phrase").count()                                # no challenge
     assert (group(harness)["icon"], group(harness)["color"]) == ("shield", "slate")
-    assert notice(page) == "✓ Group Fun saved"
+    assert notice(page) == "Group Fun saved"
 
 
 def test_a_group_that_chose_its_ways_shows_them_ticked(shell, page, harness):
@@ -475,8 +500,8 @@ def test_a_website_typed_in_the_box_can_be_added_and_a_listed_one_cannot_be_adde
     assert member_row(page, "Reddit").locator("input").is_checked() is True
     assert page.locator(f'{LIST}:has-text("Add this website")').count() == 0
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
-    assert notice(page) == "✓ Group Fun saved"
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
+    assert notice(page) == "Group Fun saved"
     sites = {i["target"]: i for i in harness.db.list_items()}
     assert "example.org" in sites and sites["example.org"]["item_type"] == "site"
     assert item_id(harness, "Example") in group(harness)["members"]               # (named the way the Add tab names it)
@@ -491,7 +516,7 @@ def test_typing_a_category_name_finds_the_category_and_ticking_it_makes_one_memb
     row.locator("input").check()
     assert page.inner_text('[data-k="g-mcount"]') == "4 members"
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     news = next(i for i in harness.db.list_items() if i["target"] == "list:news")
     assert (news["item_type"], news["display_name"], news["block_type"]) == ("category", "News", "dns")
     assert news["id"] in group(harness)["members"]
@@ -517,7 +542,7 @@ def test_add_member_browses_the_apps(shell, page, harness):
     wait_for(page, f"document.querySelectorAll('{LIST}').length === 4")
     assert members(page) == ["Notepad", "Reddit", "Twitch", "YouTube"]
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     pad = next(i for i in harness.db.list_items() if i["display_name"] == "Notepad")
     assert (pad["item_type"], pad["target"], pad["block_type"], pad["app_path"]) == ("app", "notepad.exe", "close", NOTEPAD["path"])
     assert pad["id"] in group(harness)["members"]
@@ -543,7 +568,7 @@ def test_add_member_picks_a_whole_category(shell, page, harness):
     wait_for(page, "document.getElementById('toast').textContent.includes('Games is already in this group')")
     assert page.inner_text('[data-k="g-mcount"]') == "4 members"
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     games = next(i for i in harness.db.list_items() if i["display_name"] == "Games")
     assert (games["item_type"], games["target"], games["block_type"], games["source"]) == ("category", "games", "close", "category")
     assert games["id"] in group(harness)["members"] and len(group(harness)["members"]) == 4
@@ -560,7 +585,7 @@ def test_a_new_site_and_a_new_steam_game_made_in_the_editor_are_made_like_the_ad
     wait_for(page, "[...document.querySelectorAll('[data-k=\"g-mlist\"] > .vl-row:not([hidden]) .name b')].some(b => b.textContent === 'Counter-Strike 2')")
     member_row(page, "Counter-Strike 2").locator("label.check").click()
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     items = {i["display_name"]: i for i in harness.db.list_items()}
     assert items["TikTok"]["target"] == "tiktok.com tiktokcdn.com tiktokv.com"
     assert items["Counter-Strike 2"]["block_type"] == "close,background"
@@ -594,25 +619,25 @@ def test_a_new_group_needs_a_name_and_a_blocker_then_is_added(shell, page, harne
     member_row(page, "Twitch").locator("label.check").click()
     page.click('.ge-top button:has-text("Done")')
     page.wait_for_selector('.gp-card[data-id]:has-text("Night")', timeout=8000)
-    assert notice(page) == "✓ Group Night added"
+    assert notice(page) == "Group Night added"
     night = group(harness, "Night")
     assert night["rules"][0]["daily_limit_min"] == 45 and list(night["members"]) == [item_id(harness, "Twitch")]
     assert (night["app_block"], night["site_block"]) == ("close", "dns")
-    assert page.is_visible('[data-k="g-blank"]')
+    assert page.is_hidden('[data-k="g-editor"]')
 
 
 def test_disable_enable_and_remove_group(shell, page, harness):
     open_fun(shell, page)
     page.click('.ge-top button:has-text("Disable")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])')
-    assert notice(page) == "✓ Group Fun disabled"
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden")
+    assert notice(page) == "Group Fun disabled"
     assert group(harness)["disabled"] == 1
-    page.wait_for_selector('.gp-card[data-id] .chip:has-text("Disabled (nothing is enforced)")')
+    page.wait_for_selector('.gp-card[data-id] .gp-state:has-text("Disabled (nothing is enforced)")')
     page.click(".gp-card[data-id]")
     page.wait_for_selector('.ge-top button:has-text("Enable")')
     page.click('.ge-top button:has-text("Enable")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])')
-    assert notice(page) == "✓ Group Fun enabled" and not group(harness)["disabled"]
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden")
+    assert notice(page) == "Group Fun enabled" and not group(harness)["disabled"]
     # remove is two clicks
     page.click(".gp-card[data-id]")
     page.wait_for_selector('.ge-top button:has-text("Remove group")')
@@ -620,7 +645,7 @@ def test_disable_enable_and_remove_group(shell, page, harness):
     assert len(harness.db.list_groups()) == 1
     page.click('.ge-top button:has-text("Confirm remove")')
     page.wait_for_selector('[data-k="g-none"]:not([hidden])', timeout=8000)
-    assert notice(page) == "✓ Group Fun removed" and harness.db.list_groups() == []
+    assert notice(page) == "Group Fun removed" and harness.db.list_groups() == []
 
 
 def test_edit_group_from_the_overview_and_the_entry_point(shell, page, harness):
@@ -682,7 +707,7 @@ def test_a_site_members_own_way_is_added_on_top_of_the_groups(shell, page, harne
     dialog_closed(page)
     assert member_row(page, "YouTube").locator('[data-act="way"]').inner_text() == "Its own way: Close the tab"
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert group(harness)["member_blocks"] == {item_id(harness, "YouTube"): "close"}
 
 
@@ -732,7 +757,7 @@ def test_the_extra_limits_dialog_validates(shell, page, harness):
     page.wait_for_selector('[data-act="extras"]:has-text("Extra limits · 1")', timeout=5000)
     assert member_row(page, "Reddit").locator('[data-act="extras"]').inner_text() == "Extra limits · 1"
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert group(harness)["members"][item_id(harness, "Reddit")]["time_limit"]["daily_limit_min"] == 30
 
 
@@ -762,8 +787,8 @@ def test_taking_a_member_out_while_locked_asks_and_the_editor_stays(shell, page,
     # again, and this time type the phrase
     page.click('.ge-top button:has-text("Done")')
     type_challenge(page)
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
-    assert notice(page) == "✓ Group Fun saved"
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
+    assert notice(page) == "Group Fun saved"
     assert sorted(group(harness)["members"]) == sorted([item_id(harness, "Twitch"), item_id(harness, "YouTube")])
 
 
@@ -787,7 +812,7 @@ def test_a_lighter_own_way_while_locked_asks_and_a_stricter_one_does_not(shell, 
     assert page.is_visible('[data-k="g-editor"]') and group(harness)["member_blocks"] == {}
     page.click('.ge-top button:has-text("Done")')
     type_challenge(page)
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert group(harness)["member_blocks"] == {pad: "minimize"}
     # a stricter way (the group minimises; the member closes) needs nothing
     g = group(harness)
@@ -804,7 +829,7 @@ def test_a_lighter_own_way_while_locked_asks_and_a_stricter_one_does_not(shell, 
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert not page.locator("dialog[open] .ch-phrase").count()
     assert group(harness)["member_blocks"] == {pad: "close"}
 
@@ -824,7 +849,7 @@ def test_grey_it_is_one_of_the_group_s_app_ways_and_goes_with_neither_close_nor_
     assert page.is_disabled(f'{apps} [data-way="background"]')
     page.click(f'{apps} label:has([data-way="internet"])')
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert group(harness)["app_block"] == "grey,internet"                      # (lighter than close,background: the harness isn't locked)
 
 
@@ -840,7 +865,7 @@ def test_a_group_s_grey_way_is_drawn_ticked_and_greyed_it_back_to_close_is_free_
     page.click(f'{apps} label:has([data-way="close"])')
     assert page.is_checked(f'{apps} [data-way="close"]') and not page.is_checked(f'{apps} [data-way="grey"]')
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert not page.locator("dialog[open] .ch-phrase").count()                 # grey -> close: stronger, free
     assert group(harness)["app_block"] == "close"
 
@@ -878,7 +903,7 @@ def test_a_raised_shared_limit_and_a_lighter_group_way_ask_for_the_challenge(she
     assert group(harness)["rules"][0]["daily_limit_min"] == 90
     page.fill('.ge .rule-ed[data-type="time_limit"] [data-f="day"]', "1h")       # lowering is free
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert group(harness)["rules"][0]["daily_limit_min"] == 60
     # the group's own way, lighter: close -> minimize
     page.click(".gp-card[data-id]")
@@ -920,7 +945,7 @@ def test_a_loosened_extra_limit_asks_but_adding_one_does_not(shell, page, harnes
     page.click('#dlg button:has-text("OK")')
     dialog_closed(page)
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     assert group(harness)["members"][reddit]["time_limit"]["daily_limit_min"] == 20
 
 
@@ -950,7 +975,7 @@ def test_a_new_group_is_free_while_locked(shell, page, harness):
     tick_blocker(page, "permanent")
     page.click('.ge-top button:has-text("Done")')
     page.wait_for_selector('.gp-card[data-id]:has-text("Late")', timeout=8000)
-    assert page.locator("dialog[open] .ch-phrase").count() == 0 and notice(page) == "✓ Group Late added"
+    assert page.locator("dialog[open] .ch-phrase").count() == 0 and notice(page) == "Group Late added"
 
 
 # ================================================================ live updates and numbers

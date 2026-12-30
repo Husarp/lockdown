@@ -279,14 +279,16 @@ def test_the_menu_has_category_block_group_and_explorer(ready, harness):
     search(page, "zebra")
     right_click_row(page, "Zebra Zone")
     texts = menu_texts(page)
-    assert texts[:3] == ["Zebra Zone", "Category: Not assigned ›", "Block it…"] and "Add to group ›" in texts and "Show in Explorer" in texts
+    assert texts[:3] == ["Zebra Zone", "Category: Not assigned", "Block it…"] and "Add to group" in texts and "Show in Explorer" in texts
+    assert page.locator("#menu button", has_text="Add to group").locator(".mk.sub use").get_attribute("href") == "#i-chev-r"
     click_menu(page, "Category")                                                   # the list replaces the menu
     texts = menu_texts(page)
     assert texts[:6] == ["Category", "Productive", "Neutral", "Games", "Distracting", "Not assigned"]
     assert page.locator("#menu button", has_text="Not assigned").locator(".mk").count() == 1            # the tick
-    assert "New category…" in texts and "Edit categories…" in texts and "‹ Back" in texts
+    assert "New category…" in texts and "Edit categories…" in texts and "Back" in texts
+    assert page.locator("#menu button", has_text="Back").locator("use").get_attribute("href") == "#i-chev-l"
     click_menu(page, "Back")
-    assert menu_texts(page)[1] == "Category: Not assigned ›"
+    assert menu_texts(page)[1] == "Category: Not assigned"
 
 
 def test_no_groups_yet(ready, harness):

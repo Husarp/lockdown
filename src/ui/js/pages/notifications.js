@@ -56,7 +56,7 @@ const STYLE = `<style>
 .nt .nt-digest { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); }
 .nt .nt-repeat { width: calc(84px * var(--s)); text-align: center; }
 .nt .nt-steps { width: calc(110px * var(--s)); text-align: center; }
-.nt .nt-err { color: var(--k-block); font-size: var(--fs-sm); padding: 0 var(--sp-4) var(--sp-2); }
+.nt .nt-err { color: var(--text); font-size: var(--fs-sm); padding: 0 var(--sp-4) var(--sp-2); }
 .nt .nt-err:empty { display: none; }
 .nt .nt-settings { display: grid; gap: var(--sp-4); }
 .nt .nt-history-state { padding: var(--sp-4); }
@@ -85,7 +85,7 @@ function alertsCard() {
       ${csec(k, "bell", "Alert me when I open a site or app that is", `
         <div class="field col"><div class="nt-cells" data-k="cells"></div></div>
         ${csecNote("Per-site override: the Alerts column in Blocking &gt; Overview.")}`)}
-      ${csec(k, "settings", "How", `
+      ${csec(k, "settings", "Display", `
         ${field("Show as", "", `${seg("nfmt", [], "")}${help("fmt", "Show as")}`)}
         ${helpRow("fmt")}
         ${field("Don't repeat for the same site within", "", `<select class="select select-sm" data-k="cooldown" aria-label="Cooldown"></select>`)}`)}

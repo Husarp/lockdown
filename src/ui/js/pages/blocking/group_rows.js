@@ -1,7 +1,7 @@
 // Groups tab row helpers: the text of group cards and member rows, and the member records of the group editor.
 // Plain functions with no DOM, shared by groups.js and group_members.js and tested in node.
-// Exports: membersLine, wayLabel, extrasLabel, isHosted, donePayload, memberOfItem, categorySub, memberOfTarget,
-// duplicateOf, memberRows, siteSub, enterSiteOf.
+// Exports: membersLine, countText, stateDot, stateText, wayLabel, extrasLabel, isHosted, donePayload, memberOfItem, categorySub,
+// memberOfTarget, duplicateOf, memberRows, siteSub, enterSiteOf.
 import { isListCategory, wayText } from "../../ways.js";
 import * as S from "../../rules/summary.js";
 import { siteCount } from "../../suggest.js";
@@ -12,6 +12,15 @@ export function membersLine(card) {
   const more = card.count - card.names.length;
   return `${card.count} member${card.count === 1 ? "" : "s"} · ${card.names.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
+
+/** "3 members" / "1 member" / "no members": the count beside a group card's member icons. */
+export const countText = (card) => (card.count ? `${card.count} member${card.count === 1 ? "" : "s"}` : "no members");
+
+/** The state dot of a group card: red for blocked and pending, green for allowed, amber for unsaved, "" for none. */
+export const stateDot = (k) => ({ blocked: "k-block", pending: "k-block", allowed: "k-ok", unsaved: "k-limit" })[k] || "";
+
+/** A group card's state line: "5 of 5 blocked now · until Mon 00:00" (the until part while its own rules block). */
+export const stateText = (status) => (status.until_text ? `${status.text} · ${status.until_text}` : status.text);
 
 /** The text of a member's "way" button. */
 export function wayLabel(member) {

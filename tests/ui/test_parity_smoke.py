@@ -259,7 +259,7 @@ def test_every_dialog_opens_and_closes(pg, big):
 
     # --- the dialogs of a page's own buttons
     P = lambda page_id: f'.page-host[data-page="{page_id}"]'         # noqa: E731
-    titles["overview help"] = open_close(pg, "overview help", f"""document.querySelector('{P("blocking")} [data-k="help"]').click()""", "How to read", page="blocking",
+    titles["overview help"] = open_close(pg, "overview help", f"""document.querySelector('{P("blocking")} [data-k="help"]').click()""", "About this list", page="blocking",
                                          tab=(f'{P("blocking")} [data-tab="overview"]', f'{P("blocking")} [data-k="help"]'))
     titles["screen time calendar help"] = open_close(pg, "calendar help", f"""document.querySelector('{P("screentime")} [data-pane="calendar"] [data-k="help"]').click()""",
                                                      "The calendar", page="screentime", tab=(f'{P("screentime")} [data-tab="calendar"]', f'{P("screentime")} [data-pane="calendar"] [data-k="help"]'))

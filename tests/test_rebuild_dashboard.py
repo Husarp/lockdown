@@ -148,11 +148,11 @@ def test_blocked_now_and_what_comes_next(env):
     assert b["value"] == "1 of 2" and b["note"] == "Next: Game blocked at 18:00" and b["tone"] == "muted"
     ab.switch_off(env.db, env.state["now"])
     b = card(env, "stats")["blocked"]
-    assert b["value"] == "0 of 2" and b["note"] == "Lockdown is off and nothing is enforced" and b["tone"] == "bad"
+    assert b["value"] == "0 of 2" and b["note"] == "Lockdown is off" and b["tone"] == "bad"
     ab.switch_on(env.db)
     env.db.set_setting("service_heartbeat", str(time.time() - 3600))
     b = card(env, "stats")["blocked"]
-    assert b["value"] == "0 of 2" and b["note"] == "The service is stopped and nothing is enforced"
+    assert b["value"] == "0 of 2" and b["note"] == "The service is stopped"
 
 
 def test_nothing_else_coming_up_today(env):

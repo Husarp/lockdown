@@ -41,7 +41,7 @@ def test_ticking_two_apps_adds_both_with_one_confirm(shell, page, harness):
     wait_for(page, f"document.querySelectorAll('{LIST}').length === 5")
     assert members(page) == ["Notepad", "Reddit", "Spotify", "Twitch", "YouTube"]
     page.click('.ge-top button:has-text("Done")')
-    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    page.wait_for_selector('[data-k="g-editor"]', state="hidden", timeout=8000)
     items = {i["target"]: i for i in harness.db.list_items()}
     assert items["notepad.exe"]["app_path"] == NOTEPAD["path"] and items["spotify.exe"]["app_path"] == SPOTIFY["path"]
     assert {items["notepad.exe"]["id"], items["spotify.exe"]["id"]} <= set(group(harness)["members"])

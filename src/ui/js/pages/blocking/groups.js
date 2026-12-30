@@ -1,7 +1,8 @@
-// Blocking > Groups tab: the group cards on the left and the group editor (name, shared blockers, ways, members) on the
-// right. Each edit is saved through the draft, and Python decides what needs the challenge.
-// The card menu is in group_menu.js, copies in group_copy.js, the Members box in group_members.js, row helpers in
-// group_rows.js and the CSS in group_style.js.
+// Blocking > Groups tab: the group cards as a grid. With a group open, the cards are a narrow list beside the group
+// editor (name, shared blockers, ways, members). Edits are saved through the draft, and Python decides when the
+// challenge is needed.
+// Files: group_card.js (cards), group_menu.js (card menu), group_copy.js (copies), group_members.js (Members box),
+// group_rows.js (row helpers) and group_style.js (CSS).
 // Exports: freshMs, REFRESH_TICKS, load, mount, show, hide, patch.
 import { wireIconReady } from "../../appicon.js";
 import { ld } from "../../bridge.js";
@@ -9,22 +10,20 @@ import { CANCELLED, parseNaive } from "../../challenge.js";
 import { createWays } from "../../ways.js";
 import { draftCall, FAILED } from "../../draft.js";
 import { openMenu } from "../../menu.js";
-import { autoIcon, chipHtml, openLookPicker, paint } from "../../groupicons.js";
+import { autoIcon, openLookPicker, paint, setHue } from "../../groupicons.js";
 import { createRail } from "../../rules/rail.js";
 import { blockNow, mergeBlockNow } from "./block_now.js";
+import { createCard, paintCard } from "./group_card.js";
 import { copiedRules, copyOfGroup } from "./group_copy.js";
 import { mountMembers, resetMembers, showMembers, stopMembersSearch } from "./group_members.js";
 import { openCardMenu } from "./group_menu.js";
-import { donePayload, membersLine } from "./group_rows.js";
+import { donePayload } from "./group_rows.js";
 import { STYLE } from "./group_style.js";
 import * as S from "../../rules/summary.js";
-import { confirmButton, el, empty, ic, setText, toast } from "../../ui.js";
-import { chipsHtml } from "./overview.js";
+import { confirmButton, empty, ic, setText, toast } from "../../ui.js";
 
 export const freshMs = 10_000;
 export const REFRESH_TICKS = 30;          // a reload every 30 s while shown (the statuses move with the clock)
-
-const STATUS_CLASS = { unsaved: "chip-low", disabled: "chip-paused", allowed: "chip-ok", pending: "chip-low", blocked: "chip-block", empty: "chip-paused" };
 
 // ---------------------------------------------------------------- state
 
@@ -42,35 +41,6 @@ const q = (k) => root.querySelector(`[data-k="g-${k}"]`);
 
 // ---------------------------------------------------------------- the list
 
-function createCard() {
-  const node = el(`<div class="card card-click group-card gp-card" role="button" tabindex="0">
-    <div class="top">${chipHtml({ icon: "folder", color: "orange" }, "gp-ic")}<div class="grow"><h3 class="ellip"></h3><span class="small muted ellip"></span></div>
-    <span class="chip"><span></span></span></div>
-    <div class="gp-chips"></div><div class="small muted gp-ways"></div>
-    <button class="icon-btn icon-btn-sm gp-more" type="button" data-act="more" aria-label="More options" title="More options" aria-haspopup="menu" aria-expanded="false">${ic("more")}</button></div>`);
-  node._r = { ic: node.querySelector(".gp-ic"), name: node.querySelector("h3"), line: node.querySelector(".grow .small"), chip: node.querySelector(".chip"), chipText: node.querySelector(".chip span"),
-    chips: node.querySelector(".gp-chips"), ways: node.querySelector(".gp-ways"), more: node.querySelector(".gp-more") };
-  return node;
-}
-
-function paintCard(node, g) {
-  const r = node._r;
-  node.dataset.id = g.id;
-  paint(r.ic, g);
-  setText(r.name, g.name);
-  setText(r.line, membersLine(g));
-  r.line.title = r.line.textContent;
-  const className = `chip ${STATUS_CLASS[g.status.k] || "chip-paused"}`;
-  if (r.chip.className !== className) r.chip.className = className;
-  setText(r.chipText, g.status.text);
-  r.chip.title = g.status.title || g.status.text;
-  const sig = JSON.stringify(g.chips);
-  if (node._sig !== sig) { node._sig = sig; r.chips.innerHTML = chipsHtml(g.chips); r.chips.title = g.chips.map((c) => c.t).join("\n"); }
-  setText(r.ways, g.ways);
-  node.setAttribute("aria-current", String(!!ed && ed.id === g.id));
-  node.setAttribute("aria-label", `${g.name}, ${g.status.text}`);
-}
-
 function renderList() {
   const present = new Set(cards.map((g) => g.id));
   for (const [id, node] of nodes) if (!present.has(id)) { node.remove(); nodes.delete(id); }
@@ -78,7 +48,7 @@ function renderList() {
   for (const g of cards) {
     let node = nodes.get(g.id);
     if (!node) { node = createCard(); nodes.set(g.id, node); }
-    paintCard(node, g);
+    paintCard(node, g, !!ed && ed.id === g.id, new Date(trustedNow()));
     order.push(node);
   }
   const current = [...els.cards.children];
@@ -132,7 +102,7 @@ const nameValue = () => els.name.value.replace(/\s+/g, " ").trim();
 
 function showEditor(on) {
   els.editor.hidden = !on;
-  els.blank.hidden = on;
+  els.gp.classList.toggle("open", on);
 }
 
 /** group_get, or null after a toast for a removed group. */
@@ -221,7 +191,9 @@ function closeEditor() {
 
 /** The chip in the editor's header: the picked icon / colour, else what the name and the group's number suggest. */
 function paintLook() {
-  paint(els.look, ed ? { icon: ed.look.icon || autoIcon(nameValue()), color: ed.look.color || ed.autoColor } : { icon: "folder", color: "orange" });
+  const look = ed ? { icon: ed.look.icon || autoIcon(nameValue()), color: ed.look.color || ed.autoColor } : { icon: "folder", color: "orange" };
+  paint(els.look, look);
+  setHue(els.look, look.color);
 }
 
 function pickLook() {
@@ -313,17 +285,16 @@ function blockGroup(id) {
 export function mount(host, t) {
   tab = t;
   root = host;
-  host.innerHTML = `${STYLE}<div class="gp">
+  host.innerHTML = `${STYLE}<div class="gp" data-k="g-gp">
     <p class="small muted gp-intro">A group shares its rules with all members, e.g. "Night schedule" blocks its apps and sites at night; "Games" gives all games 2 h a day together.</p>
     <div class="gp-list">
-      <div class="gp-cards" data-k="g-cards" style="display:grid;gap:var(--sp-3)"></div>
+      <div class="gp-cards" data-k="g-cards"></div>
       <div class="gp-none" data-k="g-none" hidden>${empty("k-sched", "layers", "No groups yet.", "Groups share 1 set of rules, for example 1 daily limit for all your games.")}</div>
       <button class="card card-click group-card gp-card gp-new" type="button" data-k="g-new">${ic("plus", "ic-lg")}<b>New group</b></button>
     </div>
     <div class="gp-right">
-      <div class="card gp-blank" data-k="g-blank">${ic("layers", "ic-lg")}<h3>No group open</h3><p>Pick a group on the left to edit its rules and members, or make a new one.</p><button class="btn" type="button" data-k="g-new2">${ic("plus")}New group</button></div>
       <section class="ge" data-k="g-editor" hidden aria-label="Group editor">
-        <div class="card ge-top"><header class="card-h"><button class="kic gp-look hue-orange" type="button" data-k="g-look" aria-haspopup="dialog" aria-label="Group icon and color" title="Choose the icon and color">${ic("folder")}</button><h2 data-k="g-title">New group</h2><span class="grow"></span>
+        <div class="card ge-top"><header class="card-h"><button class="kic gp-look" type="button" data-k="g-look" aria-haspopup="dialog" aria-label="Group icon and color" title="Choose the icon and color">${ic("folder")}</button><h2 data-k="g-title">New group</h2><span class="grow"></span>
           <span data-k="g-removeslot"></span>
           <button class="btn" type="button" data-k="g-block-now">Block now</button>
           <button class="btn" type="button" data-k="g-disable">Disable</button>
@@ -344,7 +315,7 @@ export function mount(host, t) {
         <p class="rule-err ge-err" data-k="g-err" role="alert" hidden></p>
       </section>
     </div></div>`;
-  for (const k of ["cards", "none", "new", "new2", "blank", "editor", "title", "disable", "cancel", "done", "name", "nameerr", "wnote", "mcount", "search", "mhint",
+  for (const k of ["gp", "cards", "none", "new", "editor", "title", "disable", "cancel", "done", "name", "nameerr", "wnote", "mcount", "search", "mhint",
     "mlist", "mnone", "err", "add", "look"]) els[k] = q(k);
   els.remove = confirmButton({ label: "Remove group", confirmLabel: "Confirm remove", cls: "btn", ms: 4000, onConfirm: removeOpenGroup });
   q("removeslot").replaceWith(els.remove);
@@ -357,7 +328,6 @@ export function mount(host, t) {
 
   const newGroup = () => openEditor(null);
   els.new.addEventListener("click", newGroup);
-  els.new2.addEventListener("click", newGroup);
   els.cards.addEventListener("click", (e) => {
     const n = e.target.closest(".gp-card");
     if (!n) return;

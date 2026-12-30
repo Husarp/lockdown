@@ -30,14 +30,16 @@ def test_colours_come_from_the_theme_in_dark_and_light(charts_page):
     page = charts_page
     dark = {"now": fill(page, "#bars .ch-bar.now"), "over": fill(page, "#bars .ch-bar.over"), "plain": fill(page, "#bars .ch-bar:not(.now):not(.over)"),
             "h0": fill(page, "#heat .ch-h0"), "h4": fill(page, "#heat .ch-h4")}
-    assert dark["now"] == "rgb(219, 81, 38)" and len(set(dark.values())) == 4, dark   # (brand twice: today and the top heat level)
+    assert dark["now"] == "rgb(219, 81, 38)" and len(set(dark.values())) == 4, dark   # (today's bar and the top heat level share the accent)
+    line = page.evaluate("getComputedStyle(document.querySelector('#trend .ch-line')).stroke")
+    assert dark["h4"] == line == dark["now"], (dark, line)                              # (the trend line and the top heat level: the accent)
     heat = [fill(page, f"#heat .ch-h{i}") for i in range(5)]
     assert len(set(heat)) == 5 and all(h.startswith(("rgb", "color(")) for h in heat), heat
     seg = page.evaluate("getComputedStyle(document.querySelector('#timeline g rect')).fill")
     assert seg == page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--cat-prod').trim()") or seg.startswith("rgb")
     page.evaluate("document.documentElement.dataset.theme = 'light'")
     light = {"over": fill(page, "#bars .ch-bar.over"), "h0": fill(page, "#heat .ch-h0")}
-    assert light["over"] != dark["over"] and light["h0"] != dark["h0"], (light, dark)
+    assert light["h0"] != dark["h0"], (light, dark)                                    # (the over color is the same in both themes)
     text = page.evaluate("getComputedStyle(document.querySelector('#bars text')).fill")
     assert text == "rgb(87, 82, 77)"                                                   # --text-2 in light
 

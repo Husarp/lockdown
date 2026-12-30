@@ -74,8 +74,12 @@ def test_the_table_shows_the_newest_rows_and_the_summary(harness, shell, page):
     search(page, "reddit")
     shown = page.eval_on_selector_all(LIVE, f"els => ({BY_PLACE})(els).map(e => e.innerText)")
     blocked = [t for t in shown if "Blocked visit" in t]
-    assert len(blocked) == 1 and "reddit.com" in blocked[0] and "Permanently blocked" in blocked[0] and "✗ Blocked" in blocked[0]
-    assert page.locator(f"{LIVE}.blk").count() == 1                       # the blocked visit is tinted
+    assert len(blocked) == 1 and "reddit.com" in blocked[0] and "Permanently blocked" in blocked[0]
+    status = page.eval_on_selector_all(LIVE, f"els => ({BY_PLACE})(els).map(e => [e.classList.contains('blk'), e.querySelector('[data-r=st]').textContent, e.querySelector('.st use').getAttribute('href')])")
+    assert any(b for b, _, _ in status) and all((t, h) == (("Blocked", "#i-ban") if b else ("Allowed", "#i-check")) for b, t, h in status)
+    assert page.locator(f"{LIVE}.blk").count() == 1                       # the blocked visit has the alert dot before its status
+    dot = page.evaluate("(() => { const s = getComputedStyle(document.querySelector('#nl-list .vl-row.blk .st'), '::before'); return [s.width, s.borderRadius]; })()")
+    assert dot == ["8px", "50%"], dot
 
 
 def test_windows_and_local_rows_are_hidden_until_their_switches_are_on(harness, shell, page):
