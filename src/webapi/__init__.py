@@ -36,6 +36,7 @@ PAGE_MODULES = [
     "applog_api",
     "supervisor_requests",
     "usage_details",
+    "command_search",
 ]
 
 for _name in PAGE_MODULES:

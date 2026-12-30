@@ -8,7 +8,8 @@
 // Page contract: mount() builds the structure once, load() = ONE Api call (modes_get) that fills it. The mode cards are
 // keyed by id and reused. The countdowns tick on the page's own clock from end timestamps (page.every, only while visible);
 // the status push carries the mode that is on, so a mode started from the tray shows here without an Api call. The editor is
-// its own module (modes/editor.js), loaded the first time you press New mode or Edit.
+// its own module (modes/editor.js), loaded the first time you press New mode or Edit. show({start: id}) opens that mode's
+// Start panel (the Ctrl+K search, js/command_search.js).
 import { ld } from "../bridge.js";
 import { CANCELLED, clockOf, countdownText, guarded, parseNaive } from "../challenge.js";
 import { el, esc, ic, kic, seg, setText, toast, tp } from "../ui.js";
@@ -112,6 +113,7 @@ let editor = null;                     // the editor module's object, once loade
 let editorLoading = null;
 let firedFor = "", firedAt = 0;
 let lastText = "";
+let wantStart = null;                  // a mode id from show({start}) before the modes are loaded
 let pendingNew = false;                // New mode from the top bar's mode menu before the page is loaded
 
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
@@ -164,19 +166,31 @@ function apply(next) {
   paintNow(true);
   paintRows();
   if (starting && !d.modes.some((m) => m.id === starting)) closeStart();
+  if (wantStart != null) {
+    const mode = d.modes.find((m) => m.id === wantStart);
+    wantStart = null;
+    if (mode) openStart(mode);
+  }
   if (pendingNew) { pendingNew = false; openEditor(null); }
-}
-
-/** go("modes", {editor: "new"}) (the top bar's mode menu): the editor for a new mode, once the page has its data. */
-export function show(opts) {
-  if (!opts || opts.editor !== "new") return;
-  if (d) openEditor(null); else pendingNew = true;
 }
 
 /** Leaving the page puts it back to its default view, as the old window did: no Start panel, no open editor. */
 export function hide() {
   if (starting) closeStart();
   if (editor && editor.isOpen()) editor.close();
+}
+
+/** `opts.start`: open that mode's Start panel (the Ctrl+K search). `opts.editor === "new"`: the editor for a new mode
+ *  (the top bar's mode menu). Both wait for the modes when the page has no data yet. */
+export function show(opts) {
+  if (!opts) return;
+  if (opts.editor === "new") {
+    if (d) openEditor(null); else pendingNew = true;
+    return;
+  }
+  if (opts.start == null) return;
+  const mode = d && d.modes.find((m) => m.id === opts.start);
+  if (mode) openStart(mode); else if (!d) wantStart = opts.start;
 }
 
 export function patch({ event, payload }) {

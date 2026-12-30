@@ -10,6 +10,7 @@ import { el, esc, ic, installControls, setText, toast, fmt } from "./ui.js";
 import { createRequestBar } from "./request_bar.js";
 import { wireModeMenu } from "./mode_menu.js";
 import { initUpdate } from "./update.js";   // R17: the update banner + dialog
+import { initShortcuts } from "./shortcuts.js";
 import "./challenge.js";   // R06: the challenge dialog (opens on a challenge_open push / needs-challenge event)
 
 const $ = (id) => document.getElementById(id);
@@ -96,7 +97,7 @@ export const banners = {
 // ---------------------------------------------------------------- the status, rendered in place
 let status = {};
 
-async function action(name, ...args) {
+export async function action(name, ...args) {
   try {
     const data = await ld.call(name, ...args);
     if (data && typeof data === "object" && "clock_now" in data) { syncClockFrom(data); Object.assign(ld.status, data); setStatus(ld.status); }   // (a status answer)
@@ -297,6 +298,7 @@ async function boot() {
   $("tb-resume").addEventListener("click", () => action("pause_resume"));
   $("tb-pause").addEventListener("click", () => router.go("antibypass", { focus: "pause" }));
   wireModeMenu($("tb-mode"), { go: (id, opts) => router.go(id, opts), refresh: refreshStatus });
+  initShortcuts();                                // Ctrl+K search, Ctrl+N, Ctrl+F, Ctrl+1 to 9, ? and the Search button
   document.addEventListener("visibilitychange", syncHidden);
   ld.on("visible", syncHidden);
   ld.on("supervisor_requests_changed", refreshRequests);

@@ -52,6 +52,7 @@ An emergency unlock is there for when you really need it.
 - **Screen time:** by app, site and category, with a calendar, export, and app and site details for the charts
 - **Categories:** productive, neutral, games, video, social, distracting and custom, with Video and Social included in Distracting blocks
 - **Network log:** which app connected where
+- **Search and shortcuts:** Ctrl+K for search, Ctrl+N for a new block and ? for the shortcut list
 - **On Android:** blocking, time limits, modes, reminders, screen time and widgets
 
 </details>
