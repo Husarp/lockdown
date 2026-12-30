@@ -12,7 +12,7 @@ import { ld } from "../../bridge.js";
 import { colorOf } from "../../categories.js";
 import { CANCELLED, guarded } from "../../challenge.js";
 import { confirmButton, csec, days as dayChips, el, esc, field, ic, kic, setText, stepper, sw, tpRange } from "../../ui.js";
-import { createWays, defaultWays, groupOf, GROUPS, wayText } from "../../ways.js";
+import { createWays, defaultWays, groupOf, GROUPS, isListCategory, wayText } from "../../ways.js";
 
 export const POMODORO_FIELDS = [["work", "Focus", "min"], ["break", "Break", "min"], ["rounds", "Rounds", ""], ["long", "Long break", "min"]];
 const CAT_HELP = "Categories are set on Screen Time > Apps / Websites; blocked sites and apps count as Distracting unless you chose otherwise.";
@@ -33,7 +33,8 @@ export function chipsOf(mode, brief) {
     if (i) out.push({ key: `i:${id}`, kind: "item", id, label: i.name, icon: iconOfTarget(i.kind, i.target) });
   }
   mode.extra.forEach((e, n) => out.push({ key: `x:${n}`, kind: "extra", id: n, label: e.name,
-    icon: iconOfTarget(e.kind, (e.targets || [])[0]), way: e.kind === "site" ? wayText("site", e.block_type || "dns") : "" }));
+    icon: iconOfTarget(e.kind, (e.targets || [])[0]),
+    way: e.kind === "site" || isListCategory({ kind: e.kind, target: (e.targets || [])[0] }) ? wayText("site", e.block_type || "dns") : "" }));
   return out;
 }
 

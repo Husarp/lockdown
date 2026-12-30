@@ -121,7 +121,7 @@ def test_opens_fast_from_the_cached_catalog(ready, harness, capsys):
     assert ms <= 150
     assert title(page) == "Apps"
     assert "1 502 apps" in page.inner_text(".ab-count") or "1502 apps" in page.inner_text(".ab-count")
-    assert "first 60 shown" in page.inner_text(".ab-count")
+    assert "not shown" not in page.inner_text(".ab-count")             # (the App browser cap of Settings > Search is 0 by default: every app is listed)
     assert harness.rpc_count("apps_list") == 1
 
 

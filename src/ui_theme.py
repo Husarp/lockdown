@@ -1,6 +1,7 @@
 """Theme constants: the settings keys, the theme and accent choices, and the window background per theme. Plain
 Python - no customtkinter, PIL or tkinter - so the agent can read them without paying for those imports."""
 import sqlite3
+from contextlib import closing
 
 from paths import ASSETS
 
@@ -26,7 +27,7 @@ def read_setting(key: str) -> str | None:
     the file or the setting is missing or unreadable."""
     import paths   # (looked up at call time: tests point DB_PATH somewhere else)
     try:
-        with sqlite3.connect(f"file:{paths.DB_PATH}?mode=ro", uri=True, timeout=1) as con:
+        with closing(sqlite3.connect(f"file:{paths.DB_PATH}?mode=ro", uri=True, timeout=1)) as con:   # (closed here: Windows can't replace an open file)
             row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row[0] if row else None
     except sqlite3.Error:

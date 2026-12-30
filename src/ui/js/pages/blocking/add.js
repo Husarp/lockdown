@@ -28,7 +28,7 @@ export const freshMs = 60_000;
 // editors and stylesheet - the biggest part of this tab) is fetched, from the moment this file runs, while the tab is built.
 // The list comes first on screen; the rail takes its place a moment later.
 const started = typeof document !== "undefined";
-let earlyList = started ? ld.call("suggest", "", "all", 60) : null;
+let earlyList = started ? ld.call("suggest_counted", "", "all", "list") : null;
 if (earlyList) earlyList.catch(() => {});          // (never "unhandled": the picker that takes it sees the error)
 const railModule = started ? import("../../rules/rail.js") : null;
 const ADD_TITLE = "Add a site, app or category";

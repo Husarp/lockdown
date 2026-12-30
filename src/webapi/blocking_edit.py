@@ -17,6 +17,8 @@ import ntpath
 import block_method
 import rule_forms
 import search
+import search_limits
+import site_categories
 from blocker import hosts
 from blocker.apps import (FLAGS as APP_FLAGS, PROTECTED, block_flags, exe_name, in_folder, is_hosted, make_block_type,
                           typed_path)
@@ -31,8 +33,7 @@ from . import shared, sites as site_list
 from .core import ApiError
 
 SUGGEST_KINDS = ("all", "sites", "apps")
-SUGGEST_LIMIT = 8               # the dropdown under the search box
-MAX_LIST = 60                   # the picker's list
+SUGGEST_PLACES = {"dropdown": "suggest", "list": "list"}       # place of the suggestions -> field in search_limits
 MAX_QUERY = 100
 MAX_TARGET = 400                # an address, a file name or a full path
 MAX_NAME = 80
@@ -89,21 +90,13 @@ def _mine(db) -> list[tuple]:
     return out
 
 
-@core.read
-def suggest(ctx, query, kind="all", limit=SUGGEST_LIMIT):
-    """What fits the text typed, best first: your earlier sites (mine), the ~500 bundled popular sites and the installed
-    apps / Steam games, ranked like every search (every word found, small typos fine, exact first - search.rank); at the
-    same score a site whose name starts with the text comes first, then one whose address starts with it, then one with a
-    word of the name that starts with it, then the rest, then the more popular (webapi/sites.py). The dropdown under the
-    search box asks for 8; the picker's list asks for up to 60 and may say `kind` "sites" or "apps". An empty text lists
-    them in a steady order (mine, apps, popular).
-    -> [{kind: "site", name, host, mine, category, hosts: [all its host names]} | {kind: "app", name, exe, path, steam, running}]"""
+def _suggest(ctx, query, kind, limit) -> tuple[list, int]:
+    """(the rows of `suggest`, at most `limit` of them or every one for 0; how many matches the cap left out)."""
     text = _query(query)
     if kind not in SUGGEST_KINDS:
         raise ApiError("Unknown kind.")
-    if type(limit) is not int or not 1 <= limit <= MAX_LIST:
-        raise ApiError("Bad request: how many.")
     rows = []          # (score, group, tier, position, row): mine, then sites, then apps at the same score and tier
+    apps_left = 0      # matching apps the catalog's own cut left out
     if kind != "apps":
         q = search.normalize(text).strip()
         seen = set()
@@ -121,13 +114,53 @@ def suggest(ctx, query, kind="all", limit=SUGGEST_LIMIT):
                 continue
             rows.append((score, 1 if text else 2, tier, i, row))
     if kind != "sites":
-        for i, app in enumerate(shared._catalog(ctx).search("all", text, limit)["apps"]):
-            score = search.score(text, f"{app['name']} {app['exe']}" + (" steam" if app["steam"] else "")) if text else 0
+        listed = shared._catalog(ctx).search("all", text, limit)
+        apps_left = listed["total"] - len(listed["apps"])
+        scores = listed.get("scores")         # (the catalog's own scores: scoring every match again costs more than the search)
+        for i, app in enumerate(listed["apps"]):
+            if scores is not None:
+                score = scores[i]
+            else:
+                score = search.score(text, f"{app['name']} {app['exe']}" + (" steam" if app["steam"] else "")) if text else 0
             rows.append((score or 0, 2 if text else 1, 3, i, {"kind": "app", "name": app["name"], "exe": app["exe"],
                                                               "path": app["path"], "steam": app["steam"],
                                                               "running": app["running"]}))
     rows.sort(key=lambda r: r[:4])
-    return [r[4] for r in rows[:limit]]
+    cats = site_categories.matching(text) if kind == "all" else []      # (a category of the site list leads its sites)
+    shown, more = search_limits.cut(cats + [r[4] for r in rows], limit)
+    return shown, more + apps_left
+
+
+@core.read
+def suggest(ctx, query, kind="all", limit=None):
+    """Matches for the typed text, best first: your earlier sites (mine), the ~500 bundled popular sites and the
+    installed apps / Steam games, with the ranking of search.rank (all words found, small typos allowed, exact first).
+    On a tie, names that start with the text are first, then addresses, then words of the name, then the more popular
+    sites (webapi/sites.py). `limit`: the maximum number of matches, 0 = all, default: the dropdown cap of Settings >
+    Search (search_limits.py). `kind` "sites" or "apps" returns 1 kind. An empty text lists all in a steady order
+    (mine, apps, popular). With kind "all", a matching category of the built-in site list is first
+    (site_categories.matching).
+    -> [{kind: "site", name, host, mine, category, hosts: [all host names]} | {kind: "app", name, exe, path, steam,
+    running}
+    | {kind: "category", key, name, count}]"""
+    if limit is None:
+        limit = search_limits.cap(ctx.db, "suggest")
+    elif type(limit) is not int or not 0 <= limit <= search_limits.MOST:
+        raise ApiError("Bad request: how many.")
+    return _suggest(ctx, query, kind, limit)[0]
+
+
+@core.read
+def suggest_counted(ctx, query, kind="all", place="dropdown"):
+    """The rows of `suggest` with the number of matches the cap left out. `place` picks the cap of Settings > Search:
+    "dropdown" (under a search box) or "list" (the Add picker's list).
+    -> {rows, more: the matches left out, cap: the cap used, 0 = none}"""
+    field = SUGGEST_PLACES.get(place) if isinstance(place, str) else None
+    if field is None:
+        raise ApiError("Bad request: a suggestion list expected.")
+    cap = search_limits.cap(ctx.db, field)
+    rows, more = _suggest(ctx, query, kind, cap)
+    return {"rows": rows, "more": more, "cap": cap}
 
 
 @core.ui
@@ -140,7 +173,7 @@ def suggest_clear_history(ctx):
 
 def _ways_of(item: dict) -> list[str]:
     """The flags of the item's way, in the order the page lists them."""
-    if item["item_type"] == "site":
+    if block_method.kind(item) == "site":
         flags = site_flags(item.get("block_type"))
         return [f for f in SITE_FLAGS if f in flags]
     flags = block_flags(item.get("block_type"))
@@ -275,7 +308,8 @@ def _new_target(ctx, spec: dict) -> dict:
     if not text:
         raise _bad("Pick a site, an app or a category first.")
     name = _name(spec.get("name"))
-    flags = _flag_set(spec.get("ways"), SITE_FLAGS if kind == "site" else APP_FLAGS)
+    listed = site_categories.find(text) if kind == "category" else None       # a category of the built-in site list
+    flags = _flag_set(spec.get("ways"), SITE_FLAGS if kind == "site" or listed else APP_FLAGS)
     if kind == "site":
         try:
             host = hosts.normalize_host(text)
@@ -285,6 +319,9 @@ def _new_target(ctx, spec: dict) -> dict:
         return {"kind": "site", "targets": list(entry[1]) if entry else [host], "name": name or guess_name(host),
                 "source": "popular" if entry else "manual", "block_type": _site_way(flags if flags is not None else {"dns"}),
                 "app_path": None}
+    if listed:
+        return {"kind": "category", "targets": [listed["key"]], "name": name or listed["name"], "source": "category",
+                "block_type": _site_way(flags if flags is not None else {"dns"}), "app_path": None}
     if kind == "category":
         found = next((c for c in categories.load(ctx.db) if c["key"] == text), None)
         if found is None:
@@ -371,9 +408,10 @@ def _edit(d, spec: dict, rules: list[dict]) -> dict:
     if item is None:
         raise ApiError("That item is already gone.")
     name = _name(spec.get("name")) or item["display_name"]
-    flags = _flag_set(spec.get("ways"), SITE_FLAGS if item["item_type"] == "site" else APP_FLAGS)
+    site = block_method.kind(item) == "site"
+    flags = _flag_set(spec.get("ways"), SITE_FLAGS if site else APP_FLAGS)
     if flags is not None:
-        item["block_type"] = (_site_way(flags) if item["item_type"] == "site"
+        item["block_type"] = (_site_way(flags) if site
                               else _app_way(flags, is_hosted(item["target"])))
     if not rules and not d.groups_of(item_id):
         # nothing left on it and no group to carry it: it goes (Draft.set_rules) - a removal, so it is guarded

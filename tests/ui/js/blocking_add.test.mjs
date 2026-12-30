@@ -149,7 +149,6 @@ test("the dropdown's words", () => {
   assert.equal(typeof sg.attachSiteSuggest, "function");
   assert.equal(sg.anyMine([{ mine: false }, { mine: true }]), true);
   assert.equal(sg.anyMine([{}, { mine: false }]), false);
-  assert.equal(sg.MAX_ROWS, 8);
 });
 
 // ---------------------------------------------------------------- the tab

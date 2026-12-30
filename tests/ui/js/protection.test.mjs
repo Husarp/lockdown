@@ -188,3 +188,11 @@ test("countText of a list", () => {
   assert.equal(ml.countText(1), "1 site");
   assert.equal(ml.countText(20000), "20,000 sites");
 });
+
+test("listStatus names each source a partial download left out", () => {
+  const row = { state: "partial", count: 2917, missing: [{ source: "URLhaus", error: "HTTP Error 410: Gone" }], retry: true };
+  assert.deepEqual(pl.listStatus(row, NOW), { count: "2,917", text: "URLhaus failed (HTTP Error 410: Gone) · retrying in 1 h" });
+  assert.deepEqual(pl.listStatus({ ...row, retry: false }, NOW), { count: "2,917", text: "URLhaus failed (HTTP Error 410: Gone)" });
+  const two = [{ source: "HaGeZi", error: "TimeoutError: timed out" }, { source: "URLhaus", error: "HTTP Error 503: Service Unavailable" }];
+  assert.equal(pl.missingText(two), "HaGeZi failed (TimeoutError: timed out); URLhaus failed (HTTP Error 503: Service Unavailable)");
+});

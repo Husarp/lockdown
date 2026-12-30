@@ -538,10 +538,11 @@ def window_exe(hwnd: int) -> str:
 
 def _keep_up(hwnd: int, allowed) -> bool:
     """Does a strict break leave this window alone? `allowed` None: only this process's own windows (the old rule);
-    else the cover and the apps on the "allowed during breaks" list (their lowercase exe names)."""
+    else this process's cover and the apps on the "allowed during breaks" list (their lowercase exe names)."""
     if allowed is None:
         return window_pid(hwnd) == os.getpid()
-    return window_title(hwnd).startswith(COVER_TITLE) or window_exe(hwnd) in allowed
+    own_cover = window_title(hwnd).startswith(COVER_TITLE) and window_pid(hwnd) == os.getpid()
+    return own_cover or window_exe(hwnd) in allowed
 
 
 def minimize_all(allowed=None) -> int:

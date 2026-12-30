@@ -236,6 +236,15 @@ def test_simple_settings_say_what_they_were_and_what_they_are(db):
         "Setting changed: Auto-save turned off"]
 
 
+def test_search_caps_say_which_list_changed_and_what_it_shows(db):
+    db.set_setting("search.limits", json.dumps({"suggest": 8}))
+    db.set_setting("search.limits", json.dumps({"suggest": 0, "apps": 60}))
+    a = applog_changes.ARROW
+    assert lines(db) == [f"Setting changed: Search (Search box suggestions) all matches {a} 8",
+                         f"Setting changed: Search (Search box suggestions) 8 {a} all matches",
+                         f"Setting changed: Search (App browser) all matches {a} 60"]
+
+
 def test_notification_settings(db):
     db.set_setting("notify.warn.minutes", "10")
     db.set_setting("notify.warn.enabled", "0")
@@ -746,7 +755,8 @@ def test_the_installer_tells_install_and_uninstall_attempts_but_never_creates_th
     setup = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(setup)
     monkeypatch.setattr(paths, "DB_PATH", tmp_path / "data" / "config.db")
-    monkeypatch.setattr(setup, "install", lambda log, at=None: log("installed"))
+    monkeypatch.setattr(setup, "INSTALL_DIR", tmp_path / "Lockdown")   # (for the setup log and lock, outside this PC's Program Files)
+    monkeypatch.setattr(setup, "install", lambda log, at=None, relaunch=False: log("installed"))
     monkeypatch.setattr(setup, "installed_version", lambda: None)
     monkeypatch.setattr(setup, "challenge_passed", lambda: False)
     setup.work("install", lambda *a: None)

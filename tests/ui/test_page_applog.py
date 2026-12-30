@@ -1,14 +1,18 @@
 """Settings > App log (js/applog.js + webapi/applog_api.py) in Chrome against the real Python Api: events newest first, grouped by
 day, in ONE virtual list; the filter chips and the search box; Copy (the text on the clipboard) and Save log… (the owner's own
 Save dialog -> a lockdown-log-YYYY-MM-DD.txt)."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
 import applog
 from webapi import applog_api
 
-TODAY = datetime.now().replace(microsecond=0)
+
+@pytest.fixture(autouse=True)
+def _one_clock(harness, page):
+    """The page's own clock (the day headings) and Python's trusted time (the period filter) read the same moment."""
+    page.clock.set_fixed_time(harness.now)
 
 
 def seed(harness, events):
@@ -16,7 +20,7 @@ def seed(harness, events):
     conn = harness.db.conn
     conn.execute("DELETE FROM app_events")
     conn.executemany("INSERT INTO app_events (ts, source, kind, text) VALUES (?, ?, ?, ?)", [
-        ((TODAY - timedelta(minutes=ago)).strftime(applog.TS_FORMAT), "service" if kind == "start" else "agent", kind, text)
+        ((harness.now - timedelta(minutes=ago)).strftime(applog.TS_FORMAT), "service" if kind == "start" else "agent", kind, text)
         for ago, kind, text in sorted(events, reverse=True)])
     conn.commit()
 
@@ -70,7 +74,8 @@ def test_the_card_shows_the_events_newest_first_grouped_by_day(harness, shell, p
     assert page.get_by_role("button", name="Copy").is_visible() and page.get_by_role("button", name="Save log…").is_visible()
     got = texts(page)
     heads = [t for t in got if t.startswith("# ")]
-    assert heads[0] in ("# Today", "# Yesterday") and heads[-1] == f"# {(TODAY - timedelta(days=3)):%A} {(TODAY - timedelta(days=3)).day} {(TODAY - timedelta(days=3)):%B}"
+    old = harness.now - timedelta(days=3)
+    assert heads[0] in ("# Today", "# Yesterday") and heads[-1] == f"# {old:%A} {old.day} {old:%B}"
     events = event_texts(page)
     assert events[0] == "Rule changed: YouTube - time limit 30m per day → 45m per day"
     assert events[-1] == "Lockdown 0.86.0 started"
@@ -165,7 +170,7 @@ def test_an_empty_log_says_so(harness, shell, page):
 def test_twenty_thousand_events_are_a_few_dozen_nodes_and_older_ones_load_while_scrolling(harness, shell, page):
     conn = harness.db.conn
     conn.execute("DELETE FROM app_events")
-    base = TODAY - timedelta(days=60)
+    base = harness.now - timedelta(days=60)
     conn.executemany("INSERT INTO app_events (ts, source, kind, text) VALUES (?, 'agent', 'change', ?)",
                      [((base + timedelta(seconds=i * 250)).strftime(applog.TS_FORMAT), f"Rule changed: item {i}") for i in range(20000)])
     conn.commit()
@@ -190,7 +195,7 @@ def test_copy_puts_the_text_of_the_filtered_events_on_the_clipboard(harness, she
     open_page(shell, page)
     page.get_by_role("button", name="Copy").click()
     page.wait_for_function("document.getElementById('toast') && !document.getElementById('toast').hidden")
-    text = page.evaluate("navigator.clipboard.readText()")
+    text = page.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n")   # (clipboard text has CRLF on Windows)
     assert text.startswith("Lockdown app log\n") and "Lockdown version:" in text and "Windows:" in text
     assert "[agent]  Rule changed: YouTube - time limit 30m per day → 45m per day" in text and "ValueError" in text
     assert "== lockdown.log" not in text                                  # (Copy is the events; Save log… adds the two log files)

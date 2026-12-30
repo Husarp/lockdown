@@ -36,6 +36,7 @@ READ_ARGS: dict = {
     "blocking_overview_get": ["Next block"],   # Blocking > Overview, in the order that works out the most
     "item_get": [None, "reddit.com"],          # Blocking > Add / Edit: is this site on the list already (null when not)
     "suggest": ["redd"],                       # Blocking > Add: sites and apps for what is typed
+    "suggest_counted": ["redd"],               # Blocking > Add: the same for the dropdown, with how many its cap left out
     "screentime_get": ["overview", "30 days"],     # Screen Time: the heaviest answer (30 days of days to sum up)
     "screentime_month": [2026, 10],            # Screen Time > Calendar: a month of per-day totals
     "screentime_day": lambda ctx: [ctx.now().date().isoformat()],     # Calendar: a day's top apps (today)

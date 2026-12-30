@@ -1,5 +1,6 @@
 // Settings page (BLUEPRINT 3.10): the REAL options of the old window - Appearance (theme, accent, interface size, daily
-// goal, Reduce motion, Download icons for my sites), When limits reset, Categories, Emergency unlock, Backup & export.
+// goal, Reduce motion, Download icons for my sites), When limits reset, Categories, Emergency unlock, Search caps
+// (js/pages/settings_search.js), Backup & export.
 // The mock's General / Updates / Protection / Data content (start with Windows, language, channel, ...) has no backend
 // and is left out.
 //
@@ -18,6 +19,7 @@ import { loadCategories, colorOf, openCategoryEditor } from "../categories.js";
 import { openDialog } from "../dialog.js";
 import { refreshStatus, setLook } from "../shell.js";
 import { applyLook } from "../theme.js";
+import { fillSearch, saveSearch, searchCard } from "./settings_search.js";
 import { confirmButton, el, esc, field, ic, kic, seg, sw, toast, tp } from "../ui.js";
 
 export const events = ["status"];
@@ -190,7 +192,7 @@ export function mount(host, p) {
   host.innerHTML = `${STYLE}<div class="page set"><div class="page-h"><h1>Settings</h1></div>
     <div class="banner k-block set-lock" data-k="lock" hidden>${ic("shield-check")}<span class="grow"><b>Locked</b> <span class="muted"></span></span><button class="btn btn-sm btn-primary" type="button" data-act="unlock">Unlock to edit</button></div>
     <div class="grid-2"><div class="stack">${appearanceCard()}${resetCard()}${categoriesCard()}</div>
-      <div class="stack">${blockBehaviorCard()}${emergencyCard()}${backupCard()}</div></div>${appLogCard()}</div>`;
+      <div class="stack">${blockBehaviorCard()}${searchCard()}${emergencyCard()}${backupCard()}</div></div>${appLogCard()}</div>`;
   root = host;
   mountAppLog(host);
   q("reset-slot").replaceWith(confirmButton({ label: "Change", confirmLabel: "Confirm change", onConfirm: changeReset, cls: "btn btn-sm", ms: 4000 }));
@@ -339,6 +341,7 @@ function fill(d) {
   fillLook(d);
   fillReset(d.reset);
   setOptions(q("site-minimize"), SITE_MINIMIZE_INTERVALS.map((s) => [s, `${s} seconds`]), d.site_minimize_interval);
+  fillSearch(root, d.search_limits, d.search_fields);
   renderCategories(d.categories);
   fillEmergency(d.emergency);
   built = true;
@@ -554,6 +557,7 @@ function onChange(e) {
   if (k === "icons") return setIcons(t.checked);
   if (k === "site-minimize") return setSiteMinimizeInterval(t.value);
   if (k === "accent-input") return lookChange({ accent: t.value });
+  if (k && k.startsWith("search-")) return saveSearch(root, t);
   if (k === "em-on" || (k && k.startsWith("k-"))) return saveCurrent();
 }
 

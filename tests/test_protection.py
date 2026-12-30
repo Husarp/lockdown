@@ -1,6 +1,10 @@
+import urllib.error
 from datetime import datetime, timedelta
 
+import pytest
+
 import alerts
+import applog
 from blocker import protection
 from db import Database
 
@@ -41,7 +45,7 @@ def test_update_lists_exceptions_and_which(tmp_path, monkeypatch):
     lists = {"scam": "fake-shop.com\nwww.fake-shop.com\n", "adult": "*.adult.example\nok.example\n"}
     seen_progress = []
 
-    def fake_download(key, folder, progress=None, _lists=None):
+    def fake_download(key, folder, progress=None, _lists=None, _missing=None):
         if key not in lists:
             raise OSError("offline")
         folder.mkdir(parents=True, exist_ok=True)
@@ -61,7 +65,7 @@ def test_update_lists_exceptions_and_which(tmp_path, monkeypatch):
     p = protection.Protection(tmp_path)
     assert p.refresh(cfg) and p.count() == 4
     assert p.which("www.fake-shop.com") == "scam" and p.which("FAKE-SHOP.COM.") == "scam"
-    assert p.which("sub.fake-shop.com") is None                                    # exact entry: not subdomains
+    assert p.which("sub.fake-shop.com") == "scam"                                 # a listed domain: subdomains too
     assert p.which("adult.example") == p.which("a.b.adult.example") == "adult"     # "*." entry: subdomains too
     assert p.which("ok.example") is None and p.which("example") is None
     assert not p.refresh(cfg)                                                        # nothing changed
@@ -72,6 +76,7 @@ def test_update_lists_exceptions_and_which(tmp_path, monkeypatch):
     assert p.refresh(cfg) and p.count() == 2
     assert protection.lists_with("x.adult.example", ["scam", "adult"], tmp_path) == ["adult"]
     assert protection.lists_with("fake-shop.com", ["scam", "adult"], tmp_path) == ["scam"]
+    assert protection.lists_with("a.b.fake-shop.com", ["scam", "adult"], tmp_path) == ["scam"]
     assert protection.lists_with("nothing.example", ["scam", "adult"], tmp_path) == []
 
 
@@ -150,3 +155,125 @@ def test_allowing_a_site_is_reported_so_the_service_can_flush_dns(tmp_path):
     cfg["allowed"] = []                            # taking it back is a change too
     assert p.refresh(cfg) is True
     assert p.which("badsite.com") == "adult"
+
+
+class _Response:
+    """A list download as _open returns it: lines of bytes, optionally cut off before line `fail_at`."""
+
+    def __init__(self, lines, fail_at=None):
+        self.lines, self.fail_at = lines, fail_at
+        self.headers = {"Content-Length": str(sum(len(line) for line in lines))}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def __iter__(self):
+        for i, line in enumerate(self.lines):
+            if i == self.fail_at:
+                raise ConnectionResetError("reset by peer")
+            yield line
+
+
+TWO = {"two": ("Two", "", [("https://a.example/1.txt", False), ("https://b.example/2.txt", True)], True)}
+
+
+def test_a_failed_source_leaves_the_other_sources_in_use(tmp_path, monkeypatch):
+    def fake_open(url, timeout):
+        if url.startswith("https://b."):
+            raise urllib.error.HTTPError(url, 410, "Gone", None, None)
+        return _Response([b"0.0.0.0 bad.example\n", b"0.0.0.0 worse.example\n"])
+    monkeypatch.setattr(protection, "_open", fake_open)
+    missing = []
+    assert protection.download("two", tmp_path, lists=TWO, missing=missing) == 2
+    assert protection.list_path("two", tmp_path).read_text().split() == ["bad.example", "worse.example"]
+    assert missing == [{"source": "b.example", "error": "HTTP Error 410: Gone"}]
+    with pytest.raises(urllib.error.HTTPError):                  # without `missing`, one failed source fails it
+        protection.download("two", tmp_path, lists=TWO)
+    assert protection.list_path("two", tmp_path).read_text().split() == ["bad.example", "worse.example"]
+    assert not (tmp_path / "two.tmp").exists()
+
+
+def test_a_source_cut_off_halfway_takes_its_lines_back_out(tmp_path, monkeypatch):
+    def fake_open(url, timeout):
+        if url.startswith("https://b."):
+            return _Response([b"half.example\n", b"never.example\n"], fail_at=1)
+        return _Response([b"kept.example\n"])
+    monkeypatch.setattr(protection, "_open", fake_open)
+    missing = []
+    assert protection.download("two", tmp_path, lists=TWO, missing=missing) == 1
+    assert protection.list_path("two", tmp_path).read_text().split() == ["kept.example"]
+    assert missing == [{"source": "b.example", "error": "ConnectionResetError: reset by peer"}]
+
+
+def test_every_source_failing_fails_the_download_and_leaves_no_file(tmp_path, monkeypatch):
+    def fake_open(url, timeout):
+        raise OSError(f"offline {url[-5]}")
+    monkeypatch.setattr(protection, "_open", fake_open)
+    missing = []
+    with pytest.raises(OSError, match="offline 1"):               # the first source's error, as before
+        protection.download("two", tmp_path, lists=TWO, missing=missing)
+    assert missing == [] and not list(tmp_path.glob("two.*"))
+
+
+def test_a_list_saved_without_a_source_is_due_again_after_an_hour():
+    info = {"malware": {"count": 9, "updated": NOW.isoformat(), "sources": protection.sources("malware"),
+                        "missing": [{"source": "URLhaus", "error": "HTTP Error 410: Gone"}]}}
+    cfg = {"info": info, "auto": True, "every_hours": 24}
+    assert not protection.due(cfg, "malware", NOW + timedelta(minutes=59))
+    assert protection.due(cfg, "malware", NOW + timedelta(minutes=60))
+    cfg["auto"] = False                                           # automatic updates off: only "Update now"
+    assert not protection.due(cfg, "malware", NOW + timedelta(hours=3))
+
+
+def test_update_saves_what_came_down_and_names_the_missing_source_once(tmp_path, monkeypatch):
+    db = Database(tmp_path / "t.db")
+    protection.save_settings(db, {**protection.settings(db), "enabled": ["malware"]})
+
+    def fake_download(key, folder, progress=None, _lists=None, missing=None):
+        folder.mkdir(parents=True, exist_ok=True)
+        protection.list_path(key, folder).write_text("*.bad.example\n")
+        missing.append({"source": "URLhaus", "error": "HTTP Error 410: Gone"})
+        return 1
+    monkeypatch.setattr(protection, "download", fake_download)
+    assert protection.update_due_lists(db, NOW, tmp_path)
+    info = protection.settings(db)["info"]["malware"]
+    assert info["count"] == 1 and info["missing"] == [{"source": "URLhaus", "error": "HTTP Error 410: Gone"}]
+    assert not protection.update_due_lists(db, NOW + timedelta(minutes=30), tmp_path)   # not due yet
+    assert protection.update_due_lists(db, NOW + timedelta(minutes=61), tmp_path)       # retried an hour later
+    texts = [e["text"] for e in applog.query(db.conn, limit=50) if e["kind"] == "list_failed"]
+    assert len(texts) == 1                                        # 1 line in the App log
+    assert "URLhaus" in texts[0] and "HTTP Error 410: Gone" in texts[0] and "next try is in 1 hour" in texts[0]
+
+
+def test_the_malware_list_takes_urlhaus_from_malware_filter():
+    sources = protection.LISTS["malware"][2]
+    assert (protection.URLHAUS, False) in sources and not any("urlhaus.abuse.ch" in url for url, _ in sources)
+    assert protection.source_name(protection.URLHAUS) == "URLhaus"
+    assert protection.source_name(protection.HAGEZI.format("tif")) == "HaGeZi"
+    assert protection.source_name("https://lists.example.org/mine.txt") == "lists.example.org"
+    assert protection.parse_entries(["0.0.0.0 0807.st"]) == [("0807.st", False)]   # the hosts format it uses
+
+
+def test_the_news_list_blocks_each_outlet_with_its_subdomains(tmp_path, monkeypatch):
+    name, what, sources, default = protection.LISTS["news"]
+    assert name == "News" and "CNN, NBC and BBC" in what and not default and sources == [(protection.NEWS, True)]
+    lines = [b"# Title: News Blocklist\n", b"cnn.com\n", b"nbcnews.com\n", b"www.bbc.com\n"]
+    monkeypatch.setattr(protection, "_open", lambda url, timeout: _Response(lines))
+    assert protection.download("news", tmp_path) == 3
+    assert protection.list_path("news", tmp_path).read_text().split() == ["*.cnn.com", "*.nbcnews.com", "*.www.bbc.com"]
+    p = protection.Protection(tmp_path)
+    assert p.refresh({"enabled": ["news"], "allowed": [], "manual": [], "custom": []})
+    assert p.which("cnn.com") == p.which("edition.cnn.com") == p.which("www.bbc.com") == "news"
+    assert p.which("bbc.com") is None                             # the list has www.bbc.com without the bare domain
+
+
+def test_update_now_after_a_failed_try_downloads_without_the_hour_wait():
+    cfg = {"info": {"malware": {"failed": NOW.isoformat()}}}
+    assert not protection.due(cfg, "malware", NOW + timedelta(minutes=10))   # failed: the hour wait
+    cfg["update_now"] = (NOW + timedelta(minutes=20)).isoformat()              # "Update now" pressed after it
+    assert protection.due(cfg, "malware", NOW + timedelta(minutes=21))
+    cfg["info"]["malware"]["failed"] = (NOW + timedelta(minutes=22)).isoformat()   # that try failed too: wait again
+    assert not protection.due(cfg, "malware", NOW + timedelta(minutes=30))

@@ -110,7 +110,7 @@ def rules_of(ctx, name):
 
 def test_the_methods_are_classified():
     kinds = dict(webapi.api_methods())
-    assert kinds["suggest"] == kinds["item_get"] == "read"
+    assert kinds["suggest"] == kinds["suggest_counted"] == kinds["item_get"] == "read"
     assert kinds["draft_submit_item"] == kinds["draft_set_disabled"] == "loosen"
     assert kinds["suggest_clear_history"] == "ui"
 
@@ -133,11 +133,13 @@ def test_suggest_ranks_sites_and_apps_and_says_which_are_mine(env):
                        "hosts": ["redwood.example"]}
 
 
-def test_suggest_is_forgiving_about_typos_and_gives_at_most_eight(env):
+def test_suggest_is_forgiving_about_typos_and_gives_every_match_until_a_cap_is_set(env):
     assert data(call(env, "suggest", "yotube"))[0]["host"] == "youtube.com"
     many = data(call(env, "suggest", "a"))
-    assert 1 <= len(many) <= 8
-    assert len(data(call(env, "suggest", "e", "all", 60))) <= 60
+    assert len(many) > 60 and many == data(call(env, "suggest", "a", "all", 0))         # (no cap set: every match)
+    assert len(data(call(env, "suggest", "e", "all", 60))) == 60
+    env.db.set_setting("search.limits", '{"suggest": 8}')
+    assert data(call(env, "suggest", "a")) == many[:8]                                  # (the dropdown's cap of Settings > Search)
     assert data(call(env, "suggest", "qqzzxx")) == []
 
 
@@ -156,7 +158,7 @@ def test_suggest_kinds_and_limits(env):
     assert all(r["kind"] == "app" for r in data(call(env, "suggest", "dis", "apps")))
     both = data(call(env, "suggest", "", "all", 60))
     assert {r["kind"] for r in both} == {"site", "app"}
-    for bad in (("x", "everything"), ("x", "all", 0), ("x", "all", 61), ("x", "all", "8"), (5,), (None,)):
+    for bad in (("x", "everything"), ("x", "all", -1), ("x", "all", 100_001), ("x", "all", "8"), ("x", "all", True), (5,), (None,)):
         assert call(env, "suggest", *bad)["ok"] is False
 
 

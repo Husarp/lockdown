@@ -1,6 +1,7 @@
 """R21: Blocking > Groups over the bridge (webapi/groups.py) - the list, one group for the editor, the member search, and
 saving a group through the draft with Python deciding what loosens (antibypass.draft_changes / ways_looser) and the page
 sending forms and ways only (never "confirmed")."""
+import json
 import random
 import time
 from datetime import datetime, timedelta
@@ -34,9 +35,9 @@ class FakeCatalog:
     def __init__(self, apps):
         self.apps = apps
 
-    def search(self, kind="all", query="", limit=60):
+    def search(self, kind="all", query="", limit=0):          # (limit 0 = every match, as resident/catalog.py)
         found = [a for a in self.apps if query.lower() in (a["name"] + a["exe"]).lower() and (kind != "games" or a["steam"])]
-        return {"apps": found[:limit], "total": len(found), "loading": False}
+        return {"apps": found[:limit] if limit else found, "total": len(found), "loading": False}
 
 
 @pytest.fixture
@@ -215,9 +216,21 @@ def test_a_program_file_member_says_so(env):
 
 # ---------------------------------------------------------------- the member search
 
+def test_the_caps_of_settings_search_cut_the_member_search_and_say_how_many_they_left_out(env):
+    every = data(call(env, "group_member_search", "e"))
+    assert every["more"] == {"items": 0, "apps": 0, "sites": 0}
+    assert len(every["items"]) > 1 and len(every["apps"]) > 1 and len(every["sites"]) > 2
+    env.db.set_setting("search.limits", json.dumps({"member_items": 1, "member_sites": 2}))
+    cut = data(call(env, "group_member_search", "e"))
+    assert cut["items"] == every["items"][:1] and cut["apps"] == every["apps"][:1] and cut["sites"] == every["sites"][:2]
+    assert cut["more"] == {"items": len(every["items"]) - 1, "apps": len(every["apps"]) - 1,
+                           "sites": len(every["sites"]) - 2}
+
+
 def test_the_search_finds_listed_items_apps_and_a_website(env):
     nothing = data(call(env, "group_member_search", ""))
-    assert nothing == {"items": [], "apps": [], "site": None, "sites": [], "loading": False}
+    assert nothing == {"items": [], "categories": [], "apps": [], "site": None, "sites": [], "loading": False,
+                       "more": {"items": 0, "apps": 0, "sites": 0}}
     found = data(call(env, "group_member_search", "tube"))
     assert [i["name"] for i in found["items"]] == ["YouTube"] and found["items"][0]["icon"]["k"] == "site"
     apps = data(call(env, "group_member_search", "spot"))
@@ -377,6 +390,19 @@ def test_adding_a_category_member_is_free_while_locked(env):
     lock(env)
     got = result(save(env, three(env), pending=[{"kind": "category", "name": "games", "display": "Games"}]))
     assert got["saved"] and len(group(env)["members"]) == 4
+
+
+def test_the_member_search_finds_a_category_of_the_site_list_until_it_is_on_the_list(env):
+    found = data(call(env, "group_member_search", "news"))
+    assert [c["key"] for c in found["categories"]] == ["list:news"] and found["categories"][0]["count"] > 0
+    got = result(save(env, three(env), pending=[{"kind": "category", "name": "list:news", "display": "News"}]))
+    assert got["saved"] and len(group(env)["members"]) == 4
+    item = next(i for i in env.db.list_items() if i["target"] == "list:news")
+    assert (item["item_type"], item["block_type"]) == ("category", "dns")
+    again = data(call(env, "group_member_search", "news"))
+    assert again["categories"] == []
+    row = next(i for i in again["items"] if i["id"] == item["id"])
+    assert row["kind"] == "site" and row["sub"] == f"category · {found['categories'][0]['count']} sites"
 
 
 def test_duplicates_are_refused_and_nothing_changes(env):
