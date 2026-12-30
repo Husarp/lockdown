@@ -121,7 +121,12 @@
 .sg { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line-strong);
   border-radius: var(--r-lg); box-shadow: var(--shadow-pop); overflow: hidden; }
 .sg.sg-up { top: auto; bottom: calc(100% + 4px); }
-.sg-list { overflow-y: auto; }
+.sg-list { overflow-y: auto; max-height: calc(8 * var(--row-h-sm)); }
+.sg-more { margin: 0; padding: var(--sp-1) var(--sp-3); border-top: 1px solid var(--line); }
+.aic .sg-tile { display: none; width: 62%; height: 62%; }
+.sg-row .aic.tile, .ad-row .aic.tile { background: var(--brand); color: var(--on-brand); }
+.sg-row .aic.tile img, .ad-row .aic.tile img { display: none; }
+.sg-row .aic.tile .sg-tile, .ad-row .aic.tile .sg-tile { display: block; }
 .sg-h { padding: var(--sp-2) var(--sp-3) var(--sp-1); }
 .sg-row { display: grid; grid-template-columns: var(--app-icon) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); width: 100%; height: var(--row-h-sm);
   padding: 0 var(--sp-3); border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; }

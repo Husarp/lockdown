@@ -99,7 +99,8 @@ def kind_ui(page):
 def test_the_page_shows_every_part(shell, page, harness):
     open_page(shell, page)
     heads = page.eval_on_selector_all(".set .card-h h3", "els => els.map(e => e.textContent)")
-    assert heads == ["Appearance", "When limits reset", "Categories", "Emergency unlock", "Backup & export", "App log"]
+    assert heads == ["Appearance", "When limits reset", "Categories", "Block behavior", "Search", "Emergency unlock",
+                     "Backup & export", "App log"]
     text = page.inner_text(".set")
     for label in ("Theme", "Accent colour", "Interface size", "Daily goal", "Reduce motion", "Download icons for my sites",
                   "Reset at", "ends ",
@@ -118,6 +119,30 @@ def test_the_page_shows_every_part(shell, page, harness):
     used = page.inner_text('[data-k="k-used"]')                 # (the harness has used this week once: when, from Python)
     assert re.fullmatch(r"Used( \w{3} \d+ \w{3} \d\d:\d\d–\d\d:\d\d,?)+", used)
     assert page.locator('[data-k="lock"]').is_hidden()
+
+
+def test_the_search_card_shows_every_cap_as_0_and_saves_a_cap_with_no_challenge(shell, page, harness):
+    lock(harness)
+    open_page(shell, page)
+    card = '[data-card="search"]'
+    page.wait_for_selector(f'{card} [data-k="search-apps"]')
+    boxes = page.locator(f'{card} input[data-k^="search-"]')
+    assert boxes.count() == 5 and [boxes.nth(i).input_value() for i in range(5)] == ["0"] * 5
+    text = page.inner_text(card)
+    for label in ("Search box suggestions", "Pick lists", "Group members: your items and apps", "Group members: built-in sites",
+                  "App browser", "0 shows all matches"):
+        assert label in text, label
+    page.fill(f'{card} [data-k="search-suggest"]', "8")
+    page.press(f'{card} [data-k="search-suggest"]', "Tab")
+    assert eventually(lambda: json.loads(saved(harness, "search.limits") or "{}").get("suggest") == 8)
+    assert not page.is_visible("#dlg[open]")                        # (no challenge although Anti-Bypass is locked)
+    page.fill(f'{card} [data-k="search-apps"]', "abc")
+    page.press(f'{card} [data-k="search-apps"]', "Tab")
+    page.wait_for_selector("#toast:not([hidden])")
+    assert "App browser must be a whole number from 0 to 100000." in page.inner_text("#toast")
+    wait_for(page, """document.querySelector('[data-k="search-apps"]').value === '0'""")
+    assert json.loads(saved(harness, "search.limits")) == {"suggest": 8, "list": 0, "member_items": 0, "member_sites": 0,
+                                                           "apps": 0}
 
 
 def test_the_mocks_invented_settings_are_left_out(shell, page, harness):

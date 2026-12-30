@@ -34,5 +34,6 @@ test("the App browser's count line", () => {
   assert.equal(countText(0, 0, true), "Loading apps…");
   assert.equal(countText(1, 1, false), "1 app");
   assert.equal(countText(12, 12, false), "12 apps");
-  assert.equal(countText(1502, 60, false), "1502 apps · first 60 shown - type to narrow down");
+  assert.equal(countText(1502, 60, false), "1502 apps · 1442 more matches not shown. Typing narrows the list.");
+  assert.equal(countText(1502, 60, false, true), "1502 apps · 1442 more matches not shown. Typing more narrows the list.");
 });

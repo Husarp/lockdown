@@ -626,7 +626,7 @@ def test_check_a_site(env):
     assert [x["key"] for x in check("https://www.Other-Shop.com/path")["lists"]] == ["scam"]
     assert [x["key"] for x in check("a.b.adult.example")["lists"]] == ["adult"]           # a "*." entry: subdomains too
     assert check("adult.example")["lists"][0]["key"] == "adult"
-    assert check("sub.fake-shop.com")["lists"] == []                                        # an exact entry: not subdomains
+    assert [x["key"] for x in check("sub.fake-shop.com")["lists"]] == ["scam"]            # a listed domain: subdomains too
     got = check("bet.example.com")
     assert got["lists"] == [{"key": "gambling", "name": "Gambling", "on": False, "mine": False}]
     assert check("nothing.example")["lists"] == []
@@ -742,3 +742,13 @@ def test_the_watcher_joins_the_agents_workers(env, tmp_path):
     before = len(pool.workers)
     watcher = protection_watch.attach(pool, lambda *a, **k: None, lambda: True)
     assert pool.workers[-1] is watcher and len(pool.workers) == before + 1
+
+
+def test_a_list_saved_without_one_source_names_it(env):
+    missing = [{"source": "URLhaus", "error": "HTTP Error 410: Gone"}]
+    set_cfg(env, enabled=["malware"], info={"malware": {"count": 2917, "updated": "2026-10-11T15:00:00", "missing": missing}})
+    row = {r["key"]: r for r in data(env, "protection_get")["lists"]}["malware"]
+    assert row["state"] == "partial" and row["count"] == 2917 and row["updated"] == "2026-10-11T15:00:00"
+    assert row["missing"] == missing and row["retry"] is True
+    scam = {r["key"]: r for r in data(env, "protection_get")["lists"]}["scam"]
+    assert scam["missing"] == [] and scam["retry"] is False

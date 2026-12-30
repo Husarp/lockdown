@@ -27,9 +27,9 @@ class FakeCatalog:
     def __init__(self, apps):
         self.apps = apps
 
-    def search(self, kind="all", query="", limit=60):
+    def search(self, kind="all", query="", limit=0):          # (limit 0 = every match, as resident/catalog.py)
         found = [a for a in self.apps if query.lower() in (a["name"] + " " + a["exe"]).lower() and (kind != "games" or a["steam"])]
-        return {"apps": found[:limit], "total": len(found), "loading": False}
+        return {"apps": found[:limit] if limit else found, "total": len(found), "loading": False}
 
 
 @pytest.fixture(autouse=True)
@@ -222,9 +222,14 @@ def test_a_long_group_card_stays_inside_its_card_and_beside_the_editor(shell, pa
       const out = [];
       for (const card of document.querySelectorAll('.gp-card[data-id]')) {
         const c = card.getBoundingClientRect();
-        for (const e of card.querySelectorAll('.top .grow > *, .top .chip, .gp-chips, .bchip, .gp-ways')) {
+        for (const e of card.querySelectorAll('.top .grow > *, .top .chip, .gp-chips, .bchip, .gp-ways, .gp-more')) {
           const r = e.getBoundingClientRect();
           if (r.width && (r.left < c.left - 1 || r.right > c.right + 1)) out.push(`${e.className}: ${r.left}-${r.right} vs card ${c.left}-${c.right}`);
+        }
+        const m = card.querySelector('.gp-more').getBoundingClientRect();
+        for (const e of card.querySelectorAll('.top .grow, .top .chip')) {
+          const r = e.getBoundingClientRect();
+          if (r.width && r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top) out.push(`the more button overlaps ${e.className}`);
         }
       }
       const l = document.querySelector('.gp-list').getBoundingClientRect(), e = document.querySelector('.gp-right').getBoundingClientRect();
@@ -260,7 +265,7 @@ def test_opening_a_group_fills_the_editor(shell, page, harness):
     assert members(page) == ["Reddit", "Twitch", "YouTube"]
     assert page.locator(f"{LIST} img[data-icon]").count() == 3
     assert page.inner_text('[data-k="g-mcount"]') == "3 members"
-    assert page.inner_text('[data-k="g-mhint"]') == "Only ticked members are shown. Type to find more."
+    assert page.inner_text('[data-k="g-mhint"]') == "Only members are shown. Type to find more."
     assert member_row(page, "Reddit").locator('[data-act="way"]').inner_text() == "Group's way"
     assert member_row(page, "Reddit").locator('[data-act="extras"]').inner_text() == "Extra limits"
     # the buttons of an existing group
@@ -425,7 +430,7 @@ def test_typing_finds_listed_things_and_apps_with_icons_and_clearing_goes_back_t
     row = app_row(page, "Spotify")
     assert row.locator("img").get_attribute("data-icon") == "app:spotify.exe"
     assert row.locator("input").is_checked() is False
-    assert page.inner_text('[data-k="g-mhint"]') == "Showing everything that matches - tick to add."
+    assert page.inner_text('[data-k="g-mhint"]') == "All matches are shown. Choose the ones to add."
     found = members(page)                                                    # (the bundled website, other sites that fit, the app)
     assert found.count("Spotify") == 2 and found[0] == "Spotify" and len(found) > 2
     assert member_row(page, "Spotify").locator(".name span").inner_text() == "spotify.com · Music & audio"
@@ -477,6 +482,21 @@ def test_a_website_typed_in_the_box_can_be_added_and_a_listed_one_cannot_be_adde
     assert item_id(harness, "Example") in group(harness)["members"]               # (named the way the Add tab names it)
 
 
+def test_typing_a_category_name_finds_the_category_and_ticking_it_makes_one_member(shell, page, harness):
+    open_fun(shell, page)
+    page.fill('[data-k="g-search"]', "news")
+    wait_for(page, "[...document.querySelectorAll('[data-k=\"g-mlist\"] > .vl-row:not([hidden]) .name b')].some(b => b.textContent === 'News')")
+    row = member_row(page, "News")
+    assert row.locator(".name span").inner_text().startswith("category · ") and "tile" in row.locator(".ge-ic").get_attribute("class").split()
+    row.locator("input").check()
+    assert page.inner_text('[data-k="g-mcount"]') == "4 members"
+    page.click('.ge-top button:has-text("Done")')
+    page.wait_for_selector('[data-k="g-blank"]:not([hidden])', timeout=8000)
+    news = next(i for i in harness.db.list_items() if i["target"] == "list:news")
+    assert (news["item_type"], news["display_name"], news["block_type"]) == ("category", "News", "dns")
+    assert news["id"] in group(harness)["members"]
+
+
 def open_add_menu(page):
     """Open "Add member". Playwright scrolls the button into view when it clicks, and that scroll event arrives after the click: it
     would close the menu that just opened. So bring the button into view first and let the scroll settle, then click."""
@@ -489,7 +509,7 @@ def open_add_menu(page):
 def test_add_member_browses_the_apps(shell, page, harness):
     open_fun(shell, page)
     open_add_menu(page)
-    assert [b.inner_text() for b in page.locator("#menu button").all()] == ["App or program file…", "Website…", "Category…"]
+    assert [b.inner_text() for b in page.locator("#menu button").all()] == ["App or program file…", "Website…", "List of websites…", "Category…"]
     page.click('#menu button:has-text("App or program file")')
     page.wait_for_selector("#dlg[open] .ab-row", timeout=5000)
     page.click('#dlg .ab-row:has-text("Notepad")')
@@ -514,7 +534,7 @@ def test_add_member_picks_a_whole_category(shell, page, harness):
     page.click('#menu button:has-text("Games")')
     wait_for(page, f"document.querySelectorAll('{LIST}').length === 4")
     assert members(page) == ["Games", "Reddit", "Twitch", "YouTube"]
-    assert member_row(page, "Games").locator(".name span").inner_text() == "category · everything in it"
+    assert member_row(page, "Games").locator(".name span").inner_text() == "category · all apps and sites"
     assert member_row(page, "Games").locator('[data-act="way"]').inner_text() == "Group's way"
     open_add_menu(page)                                                       # (the same category again: refused)
     page.click('#menu button:has-text("Category")')
@@ -556,7 +576,7 @@ def test_a_new_group_needs_a_name_and_a_blocker_then_is_added(shell, page, harne
     # a new group starts as an item does: close the app / can't load the site
     ticked = page.eval_on_selector_all(".ge-wcols input[data-way]:checked", "els => els.map(e => e.dataset.way)")
     assert sorted(ticked) == ["close", "dns"]
-    assert page.inner_text('[data-k="g-mhint"]') == "Only ticked members are shown. Type to find more."
+    assert page.inner_text('[data-k="g-mhint"]') == "Only members are shown. Type to find more."
     assert "No members yet" in page.inner_text('[data-k="g-mnone"]')
     page.click('.ge-top button:has-text("Done")')
     assert page.inner_text('[data-k="g-nameerr"]') == "Give the group a name."

@@ -22,6 +22,8 @@ import block_method
 import group_look
 import rule_forms
 import search
+import search_limits
+import site_categories
 from blocker import hosts, site_block
 from blocker.apps import FLAGS as APP_FLAGS
 from blocker.apps import exe_name, is_hosted, make_block_type
@@ -39,8 +41,6 @@ MAX_DISPLAY = 80
 MAX_MEMBERS = 500
 MAX_PENDING = 100
 MAX_NAMES = 8                                   # member names on a list card, then "and N more" (the page adds it)
-MAX_FOUND = 30                                  # rows the member search gives back, per kind
-MAX_SITES = 8                                   # bundled popular sites the member search suggests
 NEW_WAYS = {"app": "close", "site": "dns"}      # a new group starts as an item does (close the app / can't load the site)
 APP_WORDS = (("close", "closed"), ("background", "background processes"), ("minimize", "minimised"),
              ("grey", "greyed"), ("internet", "internet cut"))
@@ -87,6 +87,8 @@ def _ended(stamp: str, now) -> bool:
 def _sub(item: dict) -> str:
     """The grey line of a member: what it covers."""
     if item["item_type"] == "category":
+        if site_categories.is_list(item["target"]):
+            return f"category · {site_categories.count_text(item['target'])}"
         return "category · everything in it"
     return f"{item['item_type']} · " + " · ".join(item["target"].split())
 
@@ -192,28 +194,36 @@ def _clip(text) -> str:
 
 @core.read
 def group_member_search(ctx, query=""):
-    """What typing in the Members box finds: {items, apps, site, sites, loading}.
+    """Matches for the text in the Members box: {items, categories, apps, site, sites, loading, more}.
       items  things already on your blocklist (the draft) that match, each {id, name, kind, type, icon, sub, targets, hosted, item_way}
               (best first);
       apps   installed apps / Steam games that match and are not on the list yet, each {name, exe, path, steam};
       sites  popular sites of the bundled list (webapi/sites.py, ranked like the Add tab's suggestions) that match and are not
               on the list yet, each {name, host, hosts, category} - `hosts` are all its host names;
       site   {host} when the text reads as a website address that is not on the list yet (and is not one of `sites`), else null.
+      categories  matching categories of the built-in site list that are not on the list yet, each
+              {kind: "category", key, name, count} (site_categories.matching).
+      more   {items, apps, sites}: the number of matches left out by the caps of Settings > Search (search_limits.py:
+              member_items caps items and apps, member_sites caps sites).
     Ticking an item adds it; ticking an app, a site or the typed site makes a new blocklist item when the group is saved."""
     query = _clip(query or "")
     if not query:
-        return {"items": [], "apps": [], "site": None, "sites": [], "loading": False}
+        return {"items": [], "categories": [], "apps": [], "site": None, "sites": [], "loading": False,
+                "more": {"items": 0, "apps": 0, "sites": 0}}
+    caps = search_limits.load(ctx.db)
     d = drafts.draft_of(ctx)
     with drafts.lock:
         d.refresh_if_clean()
         items = list(d.items.values())
         tokens = {t for i in items for t in i["target"].lower().split()}
-        found = search.rank(items, query, lambda i: f"{i['display_name']} {i['target']}",
-                            tie=lambda i: i["display_name"].lower())[:MAX_FOUND]
+        found, more_items = search_limits.cut(search.rank(items, query, lambda i: f"{i['display_name']} {i['target']}",
+                                                         tie=lambda i: i["display_name"].lower()), caps["member_items"])
         rows = [_row(i) for i in found]
-    listed = shared._catalog(ctx).search("all", query, limit=MAX_FOUND + len(tokens))
-    apps = [{"name": a["name"], "exe": a["exe"], "path": a["path"], "steam": a["steam"]}
-            for a in listed["apps"] if a["exe"] not in tokens][:MAX_FOUND]
+        taken = {i["target"].lower() for i in items if i["item_type"] == "category"}
+    cats = [c for c in site_categories.matching(query) if c["key"] not in taken]
+    listed = shared._catalog(ctx).search("all", query, limit=0)
+    apps, more_apps = search_limits.cut([{"name": a["name"], "exe": a["exe"], "path": a["path"], "steam": a["steam"]}
+                                         for a in listed["apps"] if a["exe"] not in tokens], caps["member_items"])
     bare = {t.removeprefix("www.") for t in tokens}
 
     def listed_site(row):                  # a bundled site none of whose host names is on the blocklist yet
@@ -237,13 +247,15 @@ def group_member_search(ctx, query=""):
                 one = listed_site({"host": host})
                 if one:
                     sites.append(one)
+    seen = {s["host"] for s in sites}
     for _score, _tier, _i, row in site_list.suggest(query):
-        if len(sites) >= MAX_SITES:
-            break
         one = listed_site(row)
-        if one and one["host"] not in {s["host"] for s in sites}:
+        if one and one["host"] not in seen:
+            seen.add(one["host"])
             sites.append(one)
-    return {"items": rows, "apps": apps, "site": typed, "sites": sites, "loading": bool(listed.get("loading"))}
+    sites, more_sites = search_limits.cut(sites, caps["member_sites"])
+    return {"items": rows, "categories": cats, "apps": apps, "site": typed, "sites": sites,
+            "loading": bool(listed.get("loading")), "more": {"items": more_items, "apps": more_apps, "sites": more_sites}}
 
 
 # ---------------------------------------------------------------- saving a group (the page is untrusted)
@@ -313,7 +325,8 @@ def _overrides(value, name: str, now, errors: list, saved: dict | None = None):
 def _pending_target(ctx, entry) -> dict:
     """A new thing to put on the blocklist as a member, made the way the Add tab makes it (blocking_edit._new_target): a
     popular site brings its other host names and its friendly name, an app is closed - with its background processes when it
-    is a Steam game - and a category must be one of yours. {kind, targets, name, source, block_type, app_path}. Raises ApiError.
+    is a Steam game - and a category must be yours or from the built-in site list. {kind, targets, name, source,
+    block_type, app_path}. Raises ApiError.
     The page's `display` is kept when it is a real name; the site's own address (all the page can show) is not one."""
     if not isinstance(entry, dict):
         raise ApiError("Bad request: no such app or site.")

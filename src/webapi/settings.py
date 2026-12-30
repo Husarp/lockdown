@@ -23,6 +23,7 @@ ticket (ctx.guard.request) and the page only gets the ticket; nothing here reads
 - Site icons: "Download icons for my sites" (`icons.download`, on by default) is free both ways - it only decides whether
   the icon service may use the net (set_icons_download). The service keeps its own copy of the switch: this module tells
   it (ctx.icon_prefetch) after a change and after an import; none of its threads reads the database.
+- Search caps (search_limits.py): set_search_limits saves them with no challenge.
 """
 import hashlib
 import json
@@ -36,6 +37,7 @@ import challenge_secrets
 import supervisor_actions
 import emergency
 import reminders
+import search_limits
 from blocker.site_block import (MINIMIZE_INTERVAL_DEFAULT, MINIMIZE_INTERVAL_KEY, MINIMIZE_INTERVAL_MAX,
                                 MINIMIZE_INTERVAL_MIN, minimize_interval)
 from resident import icons
@@ -125,8 +127,9 @@ def _goal(db) -> float:
 def settings_get(ctx):
     """Everything the page shows in one answer: {now, look: {theme, accent, scale, accents}, motion, goal, goal_options,
     reset: {time, ends, ends_text, carry_note}, icons_download, categories, emergency: {enabled, kinds: [{id, uses, per,
-    minutes, per_text, left, allowed, resets_text, used}], ...}}. `used`: the uses of the kind's current period, each as
-    "Mon 12 Oct 14:05–14:25". Meters are worked out now, so showing the page again always shows today's uses."""
+    minutes, per_text, left, allowed, resets_text, used}], ...}, search_limits: {field: cap}, search_fields: [{field,
+    label, note}]}. `used`: the uses of the kind's current period, each as "Mon 12 Oct 14:05 to 14:25". Meters are worked
+    out on each load with today's uses."""
     db, now = ctx.db, ctx.now()
     goal = _goal(db)
     return {
@@ -134,6 +137,7 @@ def settings_get(ctx):
         "goal": goal, "goal_options": sorted({*GOAL_HOURS, goal}),
         "reset": _reset_info(db, now), "categories": categories.load(db), "emergency": _emergency_info(db, now),
         "icons_download": icons.download_on(db), "site_minimize_interval": minimize_interval(db),
+        "search_limits": dict(search_limits.load(db)), "search_fields": search_limits.card(),
     }
 
 
@@ -168,6 +172,22 @@ def set_icons_download(ctx, on):
     ctx.db.set_setting(icons.DOWNLOAD_KEY, "1" if on else "0")
     _icons_changed(ctx)
     return {"icons_download": on}
+
+
+# ---------------------------------------------------------------- search caps
+
+@core.ui
+def set_search_limits(ctx, limits):
+    """The Search card: {field: cap} for fields of search_limits.FIELDS, whole numbers from 0 to 100000 (0 shows all
+    matches). A missing field leaves the saved cap unchanged. Changing a cap needs no challenge."""
+    if not isinstance(limits, dict) or not limits or not set(limits) <= set(search_limits.FIELDS):
+        raise ApiError("Bad request: the search limits must name known fields.")
+    caps = dict(search_limits.load(ctx.db))
+    for field, value in limits.items():
+        caps[field] = _int(value, 0, search_limits.MOST, search_limits.LABELS[field])
+    ctx.db.set_setting(search_limits.KEY, json.dumps(caps))
+    _dirty(ctx, "blocking")
+    return {"search_limits": caps}
 
 
 # ---------------------------------------------------------------- when limits reset

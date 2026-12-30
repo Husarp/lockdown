@@ -5,6 +5,7 @@
 //   when blocked     the ways for its kind (js/ways.js): Close app / Minimize / Block internet, Can't load it / Close the tab /
 //                    Go back, a program file: Close or Minimize only
 //   blockers         the rail of R19 (js/rules/rail.js): By time, Time limit, Opening limit, Permanent, Temporary
+//   group            the group for the new items (add_group.js), with no blocker required
 // Enter in the search box or the name submits. Several picked targets get the same blockers (one Api call each, one notice).
 //
 // Python does all the judging (webapi/blocking_edit.py): this page sends what was typed and ticked as FORMS, never rule dicts
@@ -20,6 +21,7 @@ import { createWays, defaultWays, groupOf, GROUPS, waysProblem } from "../../way
 import { esc, ic, setText, skCard, toast } from "../../ui.js";
 import { createEditHead, groupsLine, title as editTitle } from "./edit.js";
 import { blockNow, mergeBlockNow } from "./block_now.js";
+import { createGroupField } from "./add_group.js";
 import "../../suggest.js";           // (needed by targetpicker.js: named here too, so it is fetched in the same round as the files above)
 
 export const freshMs = 60_000;
@@ -28,7 +30,7 @@ export const freshMs = 60_000;
 // editors and stylesheet - the biggest part of this tab) is fetched, from the moment this file runs, while the tab is built.
 // The list comes first on screen; the rail takes its place a moment later.
 const started = typeof document !== "undefined";
-let earlyList = started ? ld.call("suggest", "", "all", 60) : null;
+let earlyList = started ? ld.call("suggest_counted", "", "all", "list") : null;
 if (earlyList) earlyList.catch(() => {});          // (never "unhandled": the picker that takes it sees the error)
 const railModule = started ? import("../../rules/rail.js") : null;
 const ADD_TITLE = "Add a site, app or category";
@@ -66,7 +68,7 @@ export const passedResult = (t, what) => ({
 
 // ---------------------------------------------------------------- state
 
-let tab = null, root = null, picker = null, rail = null, ways = null, head = null;
+let tab = null, root = null, picker = null, rail = null, ways = null, head = null, groupField = null;
 let railReady = null, pendingRules = null;           // the rail comes a moment after the rest: its promise, and rules to show once it is here
 let mode = "add", item = null, busy = false, navSeq = 0, clock = null;
 let pillSig = "", lastSingle = "", warmed = false;
@@ -88,6 +90,7 @@ const STYLE = `<style>
 .ad-pills .pill { max-width: 100%; }
 .ad-pills .pill .ellip { max-width: calc(260px * var(--s)); }
 .ad-name { display: grid; gap: var(--sp-1); }
+.ad-group { display: grid; gap: var(--sp-1); justify-items: start; }
 .ad-err { margin: 0; }
 .ad-actions { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
@@ -174,6 +177,8 @@ function resetAdd(read = true) {
   picker.reset(read);
   pillSig = lastSingle = "";
   els.name.value = "";
+  groupField.reset();
+  groupField.el.hidden = false;
   for (const g of GROUPS) { touched[g] = false; ways.set(g, defaultWays(g)); }
   pendingRules = null;
   if (rail) rail.load([]);
@@ -199,6 +204,7 @@ function fillEdit(data, note = "") {
   els.info.hidden = !line;
   els.name.value = data.name;
   els.namewrap.hidden = false;
+  groupField.el.hidden = true;
   const t = targets()[0];
   const g = groupOf(t);
   for (const x of GROUPS) touched[x] = true;
@@ -241,7 +247,7 @@ async function applyPrefill(p) {
 
 const specOf = (t, forms, single) => ({
   mode: "new", kind: t.kind, target: t.target, name: single ? els.name.value.trim() : t.name || "", picked: !!t.picked, app_path: t.path || null,
-  ways: ways.values(groupOf(t)), rules: forms,
+  ways: ways.values(groupOf(t)), rules: forms, group_id: groupField.value() ? groupField.value().id : null,
 });
 
 /** Python's answer had mistakes: rule ones go under their fields in the rail, the rest in the line over the buttons. */
@@ -345,6 +351,7 @@ export function mount(host, t) {
         <div class="pills ad-pills" data-k="ad-pills"></div>
         <p class="small muted" data-k="ad-hint">${esc(HINT)}</p>
         <label class="ad-name" data-k="ad-namewrap" hidden><span class="cap">Display name</span><input class="input" data-k="ad-name" placeholder="Display name (optional)" maxlength="80" autocomplete="off" spellcheck="false"></label>
+        <div data-k="ad-grouphost"></div>
         <div data-k="ad-wayshost"></div>
       </div></div>
     </div>
@@ -369,6 +376,8 @@ export function mount(host, t) {
   });
   q("pickhost").replaceWith(picker.el);
   q("wayshost").replaceWith(ways.el);
+  groupField = createGroupField({ onChange: clearError });
+  q("grouphost").replaceWith(groupField.el);
   railReady = railModule.then(({ createRail }) => {
     rail = createRail({ name: currentName, now: trustedNow, onChange: clearError });
     q("railhost").replaceWith(rail.el);

@@ -39,8 +39,11 @@ const HINTS = {
   site: "Tick one or more; Close the tab and Go back exclude each other.",
 };
 
+/** A category of the built-in site list ("list:news", site_categories.py): its sites are blocked the way a site is. */
+export const isListCategory = (t) => t.kind === "category" && String(t.target || "").startsWith("list:");
+
 /** Which group a target belongs to: {kind: site | app | category, file: a program file (.jar, .bat ...)}. */
-export const groupOf = (t) => (t.kind === "site" ? "site" : t.kind === "category" ? "category" : t.file ? "file" : "app");
+export const groupOf = (t) => (t.kind === "site" || isListCategory(t) ? "site" : t.kind === "category" ? "category" : t.file ? "file" : "app");
 
 /** What a freshly picked target starts with. */
 export function defaultWays(group, steam = false) {

@@ -1,10 +1,13 @@
+import logging
+import socket
 import ssl
 import sys
+import time
 
 import pytest
 
 from blocker import connections
-from blocker.listener import parse_http_host, parse_sni
+from blocker.listener import BlockListener, parse_http_host, parse_sni
 
 WINDOWS_ONLY = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows: reads the real Windows TCP table (iphlpapi.GetTcpTable)")
 
@@ -35,6 +38,21 @@ def test_parse_http_host():
     req = b"GET /r/python HTTP/1.1\r\nUser-Agent: x\r\nHost: Old.Reddit.com:80\r\n\r\n"
     assert parse_http_host(req) == "old.reddit.com"
     assert parse_http_host(b"GET / HTTP/1.1\r\n\r\n") is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs Windows: the listener binds with SO_EXCLUSIVEADDRUSE")
+def test_the_listener_hears_a_blocked_visit_on_ipv4_and_ipv6():
+    visits = []
+    listener = BlockListener(visits.append, logging.getLogger("test.listener"), ports=((0, False),))
+    listener.start()
+    assert [host for host, _port in listener.bound] == ["127.0.0.1", "::1"]   # addresses for blocked names (A, AAAA)
+    for host, port in listener.bound:
+        with socket.create_connection((host, port), timeout=2) as s:
+            s.sendall(f"GET / HTTP/1.1\r\nHost: blocked-{port}.example\r\n\r\n".encode())
+    deadline = time.monotonic() + 3
+    while len(visits) < 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert sorted(visits) == sorted(f"blocked-{port}.example" for _host, port in listener.bound)
 
 
 def test_resolve_skips_loopback():

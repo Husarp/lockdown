@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // the modules only touch the DOM in mount() / the dialogs, so their pure helpers import fine in node.
-const g = await import("../../../src/ui/js/pages/blocking/groups.js");
+const g = await import("../../../src/ui/js/pages/blocking/group_rows.js");
 const cm = await import("../../../src/ui/js/customize_member.js");
 const ways = await import("../../../src/ui/js/ways.js");
 const gi = await import("../../../src/ui/js/groupicons.js");
