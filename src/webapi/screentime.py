@@ -490,7 +490,7 @@ def _trend(req) -> dict:
 
 def _heat(req, digests: dict) -> dict:
     week = [req.today - timedelta(days=6 - i) for i in range(7)]
-    return {"rows": [{"label": DAY_NAMES[d.weekday()][:3], "minutes": [round(h / 60, 2) for h in digests[d].hours]}
+    return {"rows": [{"label": DAY_NAMES[d.weekday()][:3], "date": d.isoformat(), "minutes": [round(h / 60, 2) for h in digests[d].hours]}
                      for d in week]}
 
 
@@ -510,7 +510,7 @@ def _timeline(req) -> dict | None:
     return {"segments": [{"start": s, "len": n, "kind": k} for s, n, k in segments],
             "start_hour": min(6, int(rows[0]["minute"][11:13])) if rows else 6,
             "colors": dict(cats.colors), "names": {**cats.names, "idle": categories.IDLE["name"]}, "legend": legend,
-            "note": f"{DAY_NAMES[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"}
+            "note": f"{DAY_NAMES[day.weekday()]} {day.day} {MONTHS[day.month - 1]}", "date": day.isoformat()}
 
 
 def _donut(req, digests: list, active: int) -> dict:

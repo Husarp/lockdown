@@ -68,6 +68,8 @@ let host = null, page = null;
 let state = null;                    // {tab, range}: where the owner is; null until the first load picks the defaults
 let defaults = null;                 // what the Display settings say now
 let pendingTab = null;               // a link's tab that came in before the defaults did
+let pendingRange = null;             // ... and its range (a chart's details open the Apps tab on the range that covers them)
+let pendingOpts = null;              // ... with the other options (the Calendar's day) for the first show of that tab
 let shown = false;
 const tabsState = new Map();         // tab id -> {id, pane, content, emptyEl, mod, status, promise, loading, again, stale, loadedAt, range, seq, skeleton}
 
@@ -156,7 +158,7 @@ function ensure(st) {
         st.mod = loaded && loaded.mount ? loaded : (loaded && loaded.default) || loaded;
         if (!st.mod || typeof st.mod.mount !== "function") throw new Error(`Tab "${st.id}" has no mount()`);
         st.mod.mount(st.content, tabApi(st));
-        if (state.tab === st.id && st.mod.show) { try { st.mod.show(); } catch (err) { report(`screentime/${st.id}.show`, err); } }
+        if (state.tab === st.id && st.mod.show) { try { st.mod.show(st.opts || undefined); } catch (err) { report(`screentime/${st.id}.show`, err); } }
       }
       st.stale = false;
       await fill(st);
@@ -214,6 +216,7 @@ export function select(id, opts) {
   renderControls();
   for (const pane of host.querySelectorAll(".st-pane")) pane.hidden = pane.dataset.pane !== id;
   const st = stateOf(id);
+  st.opts = opts || null;                                  // (a tab built now gets the link's opts in its first show)
   if (prev !== id) {
     const before = tabsState.get(prev);
     if (before && before.mod && before.mod.hide) { try { before.mod.hide(); } catch (err) { report(`screentime/${prev}.hide`, err); } }
@@ -225,11 +228,18 @@ export function select(id, opts) {
   }
 }
 
-function setRange(range) {
-  if (!RANGES.includes(range) || range === state.range) return;
+/** Set another range without a new request (false for an unknown or unchanged range). The next tab to show sends the
+ *  request. */
+function takeRange(range) {
+  if (!RANGES.includes(range) || range === state.range) return false;
   state.range = range;
   for (const st of tabsState.values()) st.seq++;           // a reply for the old range that is still on its way is dropped
   renderControls();
+  return true;
+}
+
+function setRange(range) {
+  if (!takeRange(range)) return;
   const st = stateOf(state.tab);
   if (st.status === "ready") reloadTab(st);
   else if (st.status === "new") ensure(st);
@@ -305,10 +315,13 @@ export function mount(h, p) {
  *  where it opens, and `defaults` with it; later calls refresh the shown tab. */
 export async function load() {
   if (!state) {
-    const first = await ld.call("screentime_get", pendingTab, null);
+    const first = await ld.call("screentime_get", pendingTab, pendingRange);
     defaults = defaultsOf(first.defaults);
     state = { tab: first.tab, range: first.range };
     pendingTab = null;
+    pendingRange = null;
+    stateOf(state.tab).opts = pendingOpts;
+    pendingOpts = null;
     renderControls();
     for (const pane of host.querySelectorAll(".st-pane")) pane.hidden = pane.dataset.pane !== state.tab;
     stateOf(state.tab).first = first;             // (the tab uses this answer instead of asking again)
@@ -318,12 +331,14 @@ export async function load() {
   else await reloadTab(st);
 }
 
-/** `opts.tab` opens that tab; otherwise the page is as it was left. */
+/** `opts.tab` opens that tab and `opts.range` that range. Without them, the last tab and range are shown. */
 export function show(opts) {
   shown = true;
   const want = tabFromOpts(opts);
-  if (!state) { pendingTab = want || pendingTab; return; }
-  if (want && want !== state.tab) return select(want, opts);
+  const wantRange = opts && RANGES.includes(opts.range) ? opts.range : null;
+  if (!state) { pendingTab = want || pendingTab; pendingRange = wantRange || pendingRange; pendingOpts = opts || pendingOpts; return; }
+  if (want && want !== state.tab) { if (wantRange) takeRange(wantRange); return select(want, opts); }
+  if (wantRange && takeRange(wantRange)) { reloadTab(stateOf(state.tab)); }
   const st = stateOf(state.tab);
   if (st.mod && st.mod.show) { try { st.mod.show(opts); } catch (err) { report(`screentime/${state.tab}.show`, err); } }
   if (needsLoad(st, state.range, Date.now(), usesRange(st))) reloadTab(st);

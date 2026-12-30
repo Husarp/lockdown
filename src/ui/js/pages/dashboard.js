@@ -21,7 +21,7 @@ import { barChart, timelineChart } from "../charts.js";
 import { openDialog } from "../dialog.js";
 import { openDisplay } from "../display.js";
 import { hhmm, parseNaive, trustedNow } from "../shell.js";
-import { el, empty, esc, fmt, ic, setText, sw } from "../ui.js";
+import { el, empty, esc, fmt, ic, setText, sw, toast } from "../ui.js";
 
 export const freshMs = 10_000;
 export const events = ["usage_tick", "status", "blocks_changed", "mode_changed"];
@@ -118,6 +118,15 @@ function limitIcon(node, row) {
 }
 const iconBox = (icon, cls = "aic-sm") => `<span class="aic ${cls}">${iconImg(icon[0], icon[1])}</span>`;
 
+/** The apps and sites of a chart mark (js/usage_details.js, loaded on the first click). make(m) returns the query or
+ *  null. */
+function details(make) {
+  import("../usage_details.js").then((m) => {
+    const query = make(m);
+    if (query) m.openUsageDetails(query, { go: (id, opts) => page.go(id, opts) });
+  }).catch(() => toast("The details couldn't be loaded."));
+}
+
 // ---------------------------------------------------------------- the cards (one builder each: mount once, update(d) in place)
 const BUILD = {
   stats(title) {
@@ -151,12 +160,13 @@ const BUILD = {
     head.append(el('<span class="grow"></span>'), manageCategoriesButton());
     body.innerHTML = `<div data-n="chart"></div><div class="dash-legend" data-n="legend" style="margin-top:var(--sp-2)"></div>`;
     wireCategoryLegend(n(wrap, "legend"), () => "Today");
-    let chart = null;
+    let chart = null, day = null;
     return {
       node: wrap,
       update(d) {
+        day = d.date || null;
         const input = { segments: d.segments, startHour: d.start_hour, colors: d.colors, names: d.names };
-        if (!chart) chart = timelineChart(n(wrap, "chart"), { label: "Your day" });
+        if (!chart) chart = timelineChart(n(wrap, "chart"), { label: "Your day", onPick: (key) => details((m) => (day ? m.spanOf(day, key) : null)) });
         chart.update(input);
         syncRows(n(wrap, "legend"), d.legend, (r) => el(`<span class="dash-lg"><i></i><span></span></span>`), (node, r) => {
           const sw = node.firstChild;
@@ -221,12 +231,14 @@ const BUILD = {
   week(title) {
     const [wrap, body] = frame("week", title, true);
     body.innerHTML = `<div data-n="chart"></div>`;
-    let chart = null;
+    let chart = null, bars = [];
     return {
       node: wrap,
       update(d) {
+        bars = d.bars;
         setText(n(wrap, "note"), d.note);
-        if (!chart) chart = barChart(n(wrap, "chart"), { label: "Active screen time per day, last 7 days" });
+        if (!chart) chart = barChart(n(wrap, "chart"), { label: "Active screen time per day, last 7 days",
+          onPick: (key) => details(() => (bars[+key] && bars[+key].date ? { day: bars[+key].date } : null)) });
         chart.update({ bars: d.bars, goal: d.goal, goalLabel: d.goal_label });
       },
     };

@@ -78,6 +78,8 @@ let root = null;
 let shownMonth = null;               // the last month reply on screen
 let want = null;                     // {year, month} asked for by ‹ ›; null = this month (the first load)
 let selected = null;                 // the ISO date whose details are shown
+let pendingPick = null;              // a day from a link to Screen Time, picked after the month is shown
+let tabRef = null;
 let seq = 0, daySeq = 0;
 const cells = [];
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
@@ -86,6 +88,7 @@ const cardHtml = (key) => `<div class="card stat" data-card="${key}"><span class
 
 export function mount(content, tab) {
   root = content;
+  tabRef = tab;
   root.innerHTML = `${STYLE}<div class="stack st-cal">
     <section class="card"><div class="card-b">
       <div class="cal-h"><button class="icon-btn" type="button" data-k="prev" aria-label="Previous month" title="Previous month">${ic("chev-l")}</button>
@@ -97,7 +100,8 @@ export function mount(content, tab) {
         <span class="gd" data-k="goaldot"><i></i><span data-k="goaltext"></span></span></div>
     </div></section>
     <div class="grid-4" data-k="stats">${["month", "average", "within", "busiest"].map(cardHtml).join("")}</div>
-    <section class="card"><header class="card-h"><h3 data-k="daytitle">Day details</h3><span class="sub-note" data-k="daynote"></span></header>
+    <section class="card"><header class="card-h"><h3 data-k="daytitle">Day details</h3><span class="sub-note" data-k="daynote"></span>
+      <span class="grow"></span><button class="btn btn-sm" type="button" data-k="dayall" hidden>${ic("chart")}Apps and sites</button></header>
       <div class="card-b"><p class="st-hint" data-k="hint">${esc(HINT)}</p><div data-k="dayrows"></div></div></section>
   </div>`;
   const grid = q("grid");
@@ -115,7 +119,20 @@ export function mount(content, tab) {
   });
   q("prev").addEventListener("click", () => go(-1, tab));
   q("next").addEventListener("click", () => go(1, tab));
+  q("dayall").addEventListener("click", () => {
+    if (!selected) return;
+    import("../../usage_details.js").then((m) => m.openUsageDetails({ day: selected }, { go: (id, opts) => tab.page.go(id, opts) })).catch(() => {});
+  });
   q("help").addEventListener("click", () => openDialog({ key: "st-cal-help", title: "The calendar", body: `<p>${esc(HELP)}</p>`, buttons: [{ label: "OK", kind: "primary" }] }));
+}
+
+/** Opened on a day (`opts.day`, "YYYY-MM-DD", from a chart's details): show its month and pick it. */
+export function show(opts) {
+  const day = opts && typeof opts.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(opts.day) ? opts.day : null;
+  if (!day) return;
+  pendingPick = day;
+  want = { year: +day.slice(0, 4), month: +day.slice(5, 7) };
+  if (tabRef) tabRef.reload();
 }
 
 function go(by, tab) {
@@ -131,7 +148,8 @@ export async function load() {
   if (my !== seq) return;
   want = { year: m.year, month: m.month };
   renderMonth(m);
-  if (selected && selected === m.today) refreshDay(selected);        // (today's details keep up with the minute)
+  if (pendingPick) { const day = pendingPick; pendingPick = null; pick(day); }
+  else if (selected && selected === m.today) refreshDay(selected);        // (today's details are updated every minute)
 }
 
 function renderMonth(m) {
@@ -190,6 +208,7 @@ async function refreshDay(date) {
     return;
   }
   if (my !== daySeq) return;
+  q("dayall").hidden = false;
   setText(q("daytitle"), d.title);
   setText(q("daynote"), d.note);
   const hint = q("hint");

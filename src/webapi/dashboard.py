@@ -421,8 +421,8 @@ def _card_today(d: _Day) -> dict:
     legend = [{"key": c["key"], "name": c["name"], "color": colors[c["key"]], "about": c["about"]} for c in cats
               if c["key"] in used or c["builtin"]] + [dict(categories.IDLE)]
     return {"segments": [{"start": s, "len": n, "kind": k} for s, n, k in segments], "start_hour": start_hour,
-            "colors": colors, "names": {**{c["key"]: c["name"] for c in cats}, "idle": categories.IDLE["name"]},
-            "legend": legend}
+            "date": d.today.isoformat(), "colors": colors,
+            "names": {**{c["key"]: c["name"] for c in cats}, "idle": categories.IDLE["name"]}, "legend": legend}
 
 
 def _limit_row(e: dict, now, usage, looks: dict | None = None) -> dict:
@@ -474,7 +474,7 @@ def _card_week(d: _Day) -> dict:
     for day in (start + timedelta(days=i) for i in range(7)):
         sec = per_day.get(day.isoformat(), 0)
         tip = f"{DAY_NAMES[day.weekday()]} {day.day} {MONTHS[day.month - 1]}  {stats.hm(sec)}"
-        bars.append({"label": DAY_NAMES[day.weekday()][:3], "value": round(sec / 60, 1), "today": day == d.today,
+        bars.append({"label": DAY_NAMES[day.weekday()][:3], "date": day.isoformat(), "value": round(sec / 60, 1), "today": day == d.today,
                      "tip": "\n".join([tip] + [emergency.unlock_line(u) for u in unlocks.get(day, [])]),
                      "unlocks": len(unlocks.get(day, []))})
     goal = d.goal

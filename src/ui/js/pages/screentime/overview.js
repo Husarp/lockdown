@@ -40,7 +40,7 @@ export const donutData = (d) => ({ parts: d.parts.map((p) => ({ value: p.value, 
 
 // ---------------------------------------------------------------- the tab
 
-let root = null;
+let root = null, tabRef = null, last = null;    // last: the newest reply (a click on a chart mark reads its dates)
 const charts = {};
 const chartOpts = {};                          // chart key -> the options object it was made with (charts.js reads opts.width at every draw)
 const chartHost = {};                          // chart key -> the element it draws into
@@ -54,8 +54,28 @@ const cardHtml = (key) => `<div class="card stat" data-card="${key}"><span class
 const section = (key, title, note = true, hidden = false) =>
   `<section class="card" data-card="${key}" ${hidden ? "hidden" : ""}><header class="card-h"><h3 data-n="title">${esc(title)}</h3>${note ? '<span class="sub-note" data-n="note"></span>' : ""}</header><div class="card-b" data-n="body"></div></section>`;
 
-export function mount(content) {
+/** The apps and sites behind a chart mark, in a dialog (js/usage_details.js, loaded on the first click). */
+function details(make) {
+  import("../../usage_details.js").then((m) => {
+    const query = make(m);
+    if (query) m.openUsageDetails(query, { go: (id, opts) => tabRef.page.go(id, opts) });
+  }).catch(() => {});
+}
+
+/** The query of the chart marks: a trend day, a heat-map cell (day and hour), a part of the split (in this range). */
+const PICK = {
+  trend: (key) => { const p = last && last.trend.points[+key]; return p && p.date ? { day: p.date } : null; },
+  heat: (key) => {
+    const [r, h] = String(key).split(",").map(Number);
+    const row = last && last.heat.rows[r];
+    return row && row.date ? { day: row.date, hour: h } : null;
+  },
+  donut: (key) => { const p = last && last.donut.parts[+key]; return p && tabRef ? { range: tabRef.range(), category: p.key } : null; },
+};
+
+export function mount(content, tab) {
   root = content;
+  tabRef = tab;
   root.innerHTML = `${STYLE}<div class="stack st-ov">
     <div class="grid-3" data-k="cards">${CARDS.map(cardHtml).join("")}</div>
     ${section("trend", "Trend")}
@@ -74,7 +94,7 @@ export function mount(content) {
   for (const key of ["timeline", "donut"]) wireCategoryLegend(root.querySelector(`[data-card="${key}"] [data-n="legend"]`), () => range);
   const make = (key, build, label) => {
     chartHost[key] = root.querySelector(`[data-card="${key}"] [data-n="chart"]`);
-    charts[key] = build(chartHost[key], (chartOpts[key] = { label }));
+    charts[key] = build(chartHost[key], (chartOpts[key] = { label, onPick: (k) => details(() => PICK[key](k)) }));
   };
   make("trend", trendChart, "Active screen time per day");
   make("heat", heatmapChart, "Active screen time by hour, last 7 days");
@@ -114,6 +134,7 @@ function renderLegend(host, rows, valued = false) {
 }
 
 export function render(d) {
+  last = d;
   const trendWidth = widthOf("trend");            // (read first: nothing has been written yet)
   range = d.range || range;
   root.dataset.charts = "pending";                // (the charts below the trend follow in a frame: tests wait for "done")
@@ -138,7 +159,8 @@ function renderRest(d) {
   const width = { heat: widthOf("heat"), timeline: d.timeline ? widthOf("timeline") : 0 };      // (all reads, then all writes)
   const list = [];
   if (d.timeline) {
-    if (!charts.timeline) charts.timeline = timelineChart(chartHost.timeline, (chartOpts.timeline = { label: "Your day" }));
+    if (!charts.timeline) charts.timeline = timelineChart(chartHost.timeline, (chartOpts.timeline = { label: "Your day",
+      onPick: (k) => details((m) => (last && last.timeline && last.timeline.date ? m.spanOf(last.timeline.date, k) : null)) }));
     text("timeline", "note", d.timeline.note);
     list.push(["timeline", timelineData(d.timeline), width.timeline]);
     renderLegend(tl.querySelector('[data-n="legend"]'), d.timeline.legend);

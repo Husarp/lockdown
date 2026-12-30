@@ -38,13 +38,20 @@ export const toneColor = (tone) => TONE[tone] || TONE.muted;
 
 // ---------------------------------------------------------------- the tab
 
-let root = null, chart = null;
+let root = null, chart = null, tabRef = null;
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
 
 const cardHtml = (key) => `<div class="card stat" data-card="${key}"><span class="cap" data-n="label"></span><span class="v" data-n="value"></span><span class="d" data-n="sub"></span></div>`;
 
-export function mount(content) {
+/** The apps and sites switched to in one hour of the range, in a dialog (js/usage_details.js, loaded on the first click). */
+function hourDetails(hour) {
+  import("../../usage_details.js").then((m) => m.openUsageDetails({ range: tabRef.range(), hour, sort: "switches" },
+    { go: (id, opts) => tabRef.page.go(id, opts) })).catch(() => {});
+}
+
+export function mount(content, tab) {
   root = content;
+  tabRef = tab;
   root.innerHTML = `${STYLE}<div class="stack st-sw">
     <div class="grid-3" data-k="cards">${["switches", "visit", "short"].map(cardHtml).join("")}</div>
     <div class="grid-2">
@@ -55,7 +62,7 @@ export function mount(content) {
         <div class="card-b"><div class="st-targets" data-k="targets"></div><p class="st-none" data-k="none" hidden>No switches yet.</p></div></section>
     </div>
   </div>`;
-  chart = hourBarChart(q("chart"), { label: "Switches per hour" });
+  chart = hourBarChart(q("chart"), { label: "Switches per hour", onPick: (key) => hourDetails(+key) });
   q("help").addEventListener("click", () => openDialog({ key: "st-sw-help", title: "Most switched to", body: `<p>${HELP}</p>`, buttons: [{ label: "OK", kind: "primary" }] }));
 }
 

@@ -5,7 +5,10 @@
 //   heatmapChart(el)   days x 24 hours, 5 levels
 //   donutChart(el)     ring split into parts with the total in the middle
 //   hourBarChart(el)   count per hour, the peak and the next two highlighted
-// Each returns {svg, update(data), relayout(), destroy()}. A chart is at most ~200 SVG elements; colours come from CSS
+// Each returns {svg, update(data), relayout(), destroy()}. With `opts.onPick(key, node)` its marks (a bar, a trend day, a
+// stretch of the timeline, a heat-map cell, a part of the donut, an hour) can be clicked and reached with the keyboard
+// (1 tab stop per chart, arrows for moving, Enter or Space for picking). `key` is the mark's data-pick (described above each layout).
+// A chart has at most ~200 SVG elements, with colors from CSS
 // variables (theme-safe: classes in one <style> this file adds once); ONE tooltip <div> is shared by every chart.
 // `update(data)` with the same SHAPE (same element kinds in the same order) only rewrites changed attributes - no
 // nodes are created or removed - so a data tick costs a handful of setAttribute calls.
@@ -38,6 +41,11 @@ const CSS = `
 .ch .ch-avg{fill:none;stroke:var(--text-3);stroke-width:1.4;stroke-dasharray:4 3}
 .ch .ch-dot{fill:var(--brand);stroke:var(--surface);stroke-width:2}
 .ch .ch-hit{fill:rgba(0,0,0,0)}
+.ch .ch-pick{cursor:pointer}
+.ch .ch-pick:focus{outline:none}
+.ch .ch-hit.ch-pick:hover,.ch .ch-hit.ch-pick:focus-visible{fill:color-mix(in srgb,var(--text) 7%,transparent)}
+.ch .ch-pick:focus-visible{stroke:var(--text);stroke-width:2px}
+.ch rect.ch-pick:not(.ch-hit):hover,.ch circle.ch-pick:hover{opacity:.82}
 .ch .ch-gl{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
 .ch .ch-trk{fill:var(--cat-idle)}
 .ch .ch-h0{fill:var(--surface-3)}
@@ -132,8 +140,57 @@ function patch(doc, svg, store, prims) {
   });
 }
 
+/** Mark every primitive with a data-pick as a button: one of them holds the tab stop (the one focused last, else the
+ *  first), the rest are reached with the arrows. Its name for screen readers is its tooltip text. */
+export function pickable(prims, state, label) {
+  const marks = prims.filter((p) => p.a["data-pick"] !== undefined);
+  if (!marks.some((p) => p.a["data-pick"] === state.focus)) state.focus = marks.length ? marks[0].a["data-pick"] : null;
+  for (const p of marks) {
+    const tip = String(p.a["data-tip"] || "").split("\n").filter(Boolean).join(", ");
+    p.a = { ...p.a, class: (p.a.class ? p.a.class + " " : "") + "ch-pick", role: "button",
+      tabindex: p.a["data-pick"] === state.focus ? "0" : "-1", "aria-label": tip || label || "chart" };
+  }
+  return prims;
+}
+
+/** Clicks and keys on the marks. A click, Enter or Space picks, and the arrows, Home and End move the tab stop (Up
+ *  and Down by a row in a chart with `spec.cols` columns). The focused mark shows the tooltip. */
+function wirePicks(doc, svg, spec, state, onPick) {
+  const markOf = (t) => (t && t.closest ? t.closest("[data-pick]") : null);
+  const marks = () => [...svg.querySelectorAll("[data-pick]")];
+  svg.addEventListener("click", (e) => {
+    const m = markOf(e.target);
+    if (m) { hideTip(doc); onPick(m.getAttribute("data-pick"), m); }
+  });
+  svg.addEventListener("keydown", (e) => {
+    const m = markOf(e.target);
+    if (!m) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hideTip(doc); onPick(m.getAttribute("data-pick"), m); return; }
+    const all = marks(), i = all.indexOf(m), cols = spec.cols || 1;
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = all[Math.max(0, Math.min(all.length - 1, to))];
+    if (!next || next === m) return;
+    m.setAttribute("tabindex", "-1");
+    next.setAttribute("tabindex", "0");
+    if (m._a) m._a.tabindex = "-1";
+    if (next._a) next._a.tabindex = "0";
+    state.focus = next.getAttribute("data-pick");
+    next.focus();
+  });
+  svg.addEventListener("focusin", (e) => {
+    const m = markOf(e.target);
+    const tip = m && m.getAttribute("data-tip");
+    if (!tip || !m.getBoundingClientRect) return;
+    const r = m.getBoundingClientRect();
+    showTip(doc, tip, r.left + r.width / 2, r.top + Math.min(r.height, 24));
+  });
+  svg.addEventListener("focusout", () => hideTip(doc));
+}
+
 /**
- * The common chart body. spec = {height, square?, layout(data, W, H, s, state) -> prims, hover?: bool, label}.
+ * The common chart body. spec = {height, square?, layout(data, W, H, s, state) -> prims, hover?: bool, label, cols?}.
  * state.hover = index of the item under the pointer (charts that draw a hover marker).
  */
 function createChart(el, spec, opts = {}) {
@@ -141,11 +198,11 @@ function createChart(el, spec, opts = {}) {
   ensureStyle(doc);
   const svg = doc.createElementNS(NS, "svg");
   svg.setAttribute("class", "ch");
-  svg.setAttribute("role", "img");
+  svg.setAttribute("role", opts.onPick ? "group" : "img");
   svg.setAttribute("aria-label", opts.label || spec.label || "chart");
   el.appendChild(svg);
   const store = { sig: null, nodes: [] };
-  const state = { hover: null, id: ++uid };
+  const state = { hover: null, id: ++uid, focus: null };      // focus: the data-pick of the mark that holds the tab stop
   let data = null, lastW = 0, observer = null;
 
   const scale = () => {
@@ -167,7 +224,9 @@ function createChart(el, spec, opts = {}) {
     const H = n2((opts.height || spec.height) * s);
     const W = spec.square ? H : (opts.width || el.clientWidth || 600);
     lastW = W;
-    patch(doc, svg, store, spec.layout(data, W, H, s, state));
+    const prims = spec.layout(data, W, H, s, state);
+    if (opts.onPick) pickable(prims, state, opts.label || spec.label);
+    patch(doc, svg, store, prims);
     set("viewBox", `0 0 ${n2(W)} ${H}`);
     set("height", String(H));
     if (spec.square) set("width", String(W));
@@ -194,6 +253,8 @@ function createChart(el, spec, opts = {}) {
       render();
     }
   });
+
+  if (opts.onPick) wirePicks(doc, svg, spec, state, opts.onPick);
 
   if (!spec.square && !opts.width && typeof ResizeObserver !== "undefined") {
     observer = new ResizeObserver(() => {
@@ -230,7 +291,7 @@ const hh = (h) => String(h).padStart(2, "0");
 /**
  * data = {bars: [{label, value, tip (its lines, the emergency unlock times among them), today?, unlocks? (how many: draws the ring), tone?: "block" | "over" | "now", show?: bool}], goal?: number,
  *         goalLabel?: string, minPeak?: number}      (tone: the bar's colour class, but today's bar is always "now"; show: draw its label - default every 5th)
- * Elements: 1 + 3n + 2 + n  (n = bars).
+ * Elements: 1 + 3n + 2 + n  (n = bars). data-pick: the bar's index.
  */
 export function layoutBars(data, W, H, s) {
   const bars = data.bars || [];
@@ -253,7 +314,7 @@ export function layoutBars(data, W, H, s) {
     labels.push(P("text", { x: n2(x + bw / 2), y: n2(bottom + 14 * s), "text-anchor": "middle" },
       { text: (b.show ?? (n <= 10 || i % 5 === 0 || b.today)) ? String(b.label ?? "") : "" }));
     hits.push(P("rect", { x: n2(slot * i), y: 0, width: n2(slot), height: n2(H), class: "ch-hit",
-      "data-tip": b.tip || "" }));
+      "data-tip": b.tip || "", "data-pick": String(i) }));
   });
   const gy = goal ? y(goal) : bottom;
   prims.push(...marks, ...labels,
@@ -284,7 +345,7 @@ export function trendAxis(peak) {
  * Values are minutes. `label` is the day of the month, `weekday` 0 = Monday (Python decides both): a faint line is drawn at
  * every day and a strong one at every Monday; 7 days are labelled "M T W T F S S" (Mondays "M 12"), more days only the
  * Mondays. `avg` is the running average for that day (the dashed line skips points without one); `tip` the hover text.
- * Elements: 6 + 2 * ticks + 4n  (n = points).
+ * Elements: 6 + 2 * ticks + 4n  (n = points). data-pick: the point's index.
  */
 export function layoutTrend(data, W, H, s, state = {}) {
   const pts = data.points || [];
@@ -326,7 +387,7 @@ export function layoutTrend(data, W, H, s, state = {}) {
     r: h === null || h === undefined ? 0 : n2(4 * s), class: "ch-dot" }));
   pts.forEach((p, i) => {                             // (the hover areas meet halfway between two days)
     const x0 = i ? (xs[i - 1] + xs[i]) / 2 : gutter, x1 = i < n - 1 ? (xs[i] + xs[i + 1]) / 2 : W;
-    prims.push(P("rect", { x: n2(x0), y: 0, width: n2(x1 - x0), height: n2(H), class: "ch-hit", "data-tip": p.tip || "", "data-i": i }));
+    prims.push(P("rect", { x: n2(x0), y: 0, width: n2(x1 - x0), height: n2(H), class: "ch-hit", "data-tip": p.tip || "", "data-i": i, "data-pick": String(i) }));
   });
   return { prims, geom: { top, bottom, left, peak, goalY: goal ? gy : null, xs, ys, ticks: axis.ticks } };
 }
@@ -336,7 +397,7 @@ export const trendChart = (el, opts) => createChart(el, { height: 180, hover: tr
 /**
  * data = {segments: [{start, len, kind}] (minutes since midnight), startHour?: 6, colors?: {kind: css colour},
  *         names?: {kind: text}}. `kind` "idle" is drawn like the empty track. Neighbouring segments of one kind are
- * joined and, past 120, only the longest are drawn.
+ * joined and, past 120, only the longest are drawn. data-pick: "start,len,kind" of a drawn stretch (none for idle).
  */
 export const TIMELINE_COLORS = { prod: "var(--cat-prod)", neutral: "var(--cat-neutral)", dist: "var(--cat-dist)", idle: "var(--cat-idle)" };
 
@@ -367,7 +428,8 @@ export function layoutTimeline(data, W, H, s, state = {}) {
     const x0 = Math.max(0, x(g.start)), x1 = Math.min(W, x(g.start + g.len));
     const pad = (a) => `${hh(Math.floor(a / 60) % 24)}:${hh(a % 60)}`;
     prims.push(P("rect", { x: n2(x0), y: 0, width: n2(Math.max(2, x1 - x0)), height: n2(barH), style: `fill:${colors[g.kind] || colors.neutral}`,
-      "data-tip": `${pad(g.start)} to ${pad(g.start + g.len)}  ${names[g.kind] || g.kind}` }, { in: 3 }));
+      "data-tip": `${pad(g.start)} to ${pad(g.start + g.len)}  ${names[g.kind] || g.kind}`,
+      ...(g.kind === "idle" ? {} : { "data-pick": `${g.start},${g.len},${g.kind}` }) }, { in: 3 }));
   });
   const step = 24 - sh > 12 ? 3 : 2;
   for (let h = sh; h <= 24; h += step) {
@@ -379,7 +441,8 @@ export function layoutTimeline(data, W, H, s, state = {}) {
 export const timelineChart = (el, opts) => createChart(el, { height: 46, label: "Your day", layout: (d, W, H, s, st) => layoutTimeline(d, W, H, s, st).prims }, opts);
 
 // ---------------------------------------------------------------- heatmap (days x 24 hours)
-/** data = {rows: [{label, minutes: [24 active minutes]}]}. 5 levels: 0, 1-14, 15-29, 30-44, 45+ minutes. */
+/** data = {rows: [{label, minutes: [24 active minutes]}]}. 5 levels: 0, 1-14, 15-29, 30-44, 45+ minutes.
+ *  data-pick: "row,hour" of a cell. */
 export const heatLevel = (minutes) => HEAT_LEVELS.reduce((n, t) => n + (minutes >= t ? 1 : 0), 0);
 
 export function layoutHeatmap(data, W, H, s) {
@@ -395,7 +458,8 @@ export function layoutHeatmap(data, W, H, s) {
     for (let h = 0; h < 24; h++) {
       const m = (row.minutes && row.minutes[h]) || 0;
       prims.push(P("rect", { x: n2(left + h * cw), y: n2(y), width: n2(Math.max(0, cw - gap)), height: n2(Math.max(0, chh - gap)), rx: n2(2 * s),
-        class: `ch-h${heatLevel(m)}`, "data-tip": `${row.label} ${hh(h)}:00 to ${hh((h + 1) % 24)}:00  ${Math.round(m)} min active` }));
+        class: `ch-h${heatLevel(m)}`, "data-tip": `${row.label} ${hh(h)}:00 to ${hh((h + 1) % 24)}:00  ${Math.round(m)} min active`,
+        "data-pick": `${r},${h}` }));
     }
   });
   // legend, bottom right: less [][][][][] more
@@ -406,10 +470,10 @@ export function layoutHeatmap(data, W, H, s) {
   prims.push(P("text", { x: n2(W), y: n2(ly + box - 1), "text-anchor": "end" }, { text: "more" }));
   return { prims, geom: { left, top, cw, ch: chh } };
 }
-export const heatmapChart = (el, opts) => createChart(el, { height: 230, label: "Activity by hour", layout: (d, W, H, s) => layoutHeatmap(d, W, H, s).prims }, opts);
+export const heatmapChart = (el, opts) => createChart(el, { height: 230, cols: 24, label: "Activity by hour", layout: (d, W, H, s) => layoutHeatmap(d, W, H, s).prims }, opts);
 
 // ---------------------------------------------------------------- donut
-/** data = {parts: [{value, color (css), tip}], center: text, caption?: "total"} */
+/** data = {parts: [{value, color (css), tip}], center: text, caption?: "total"}. data-pick: the part's index (parts with a value). */
 export function layoutDonut(data, W, H, s) {
   const size = Math.min(W, H);
   const ring = 18 * s, r = (size - ring) / 2 - 1, c = size / 2, C = 2 * Math.PI * r;
@@ -421,7 +485,7 @@ export function layoutDonut(data, W, H, s) {
     const len = total ? (Math.max(0, p.value || 0) / total) * C : 0;
     prims.push(P("circle", { cx: n2(c), cy: n2(c), r: n2(r), fill: "none", "stroke-width": n2(ring), style: `stroke:${p.color}`,
       "stroke-dasharray": `${n2(len)} ${n2(C - len)}`, "stroke-dashoffset": n2(-offset), transform: `rotate(-90 ${n2(c)} ${n2(c)})`,
-      "data-tip": len ? p.tip || "" : "" }));
+      "data-tip": len ? p.tip || "" : "", ...(len ? { "data-pick": String(parts.indexOf(p)) } : {}) }));
     offset += len;
   });
   prims.push(P("text", { x: n2(c), y: n2(c + 1 * s), "text-anchor": "middle", class: "ch-big" }, { text: String(data.center ?? "") }),
@@ -432,7 +496,7 @@ export const donutChart = (el, opts) => createChart(el, { height: 110, square: t
 
 // ---------------------------------------------------------------- hour bars (a count per hour)
 /** data = {counts: {hour: n} | [n x 24], emptyText?, unit?: "switch", plural?: "switches"}: 07-22 at least; the peak
- *  and the next two stand out. */
+ *  and the next 2 stand out. data-pick: the hour. */
 export function layoutHourBars(data, W, H, s) {
   const raw = data.counts || {};
   const get = (h) => raw[h] || 0;
@@ -456,7 +520,7 @@ export function layoutHourBars(data, W, H, s) {
     prims.push(P("path", { d: barPath(x, bottom - ((bottom - top) * v) / peak, bw, bottom, 3 * s), class: "ch-bar" + (tone ? " " + tone : "") }));
     labels.push(P("text", { x: n2(x + bw / 2), y: n2(bottom + 14 * s), "text-anchor": "middle" }, { text: hours.length <= 18 || h % 2 === 0 ? hh(h) : "" }));
     hits.push(P("rect", { x: n2(slot * i), y: 0, width: n2(slot), height: n2(H), class: "ch-hit",
-      "data-tip": `${hh(h)}:00 to ${hh((h + 1) % 24)}:00  ${v} ${v === 1 ? unit : plural}` }));
+      "data-tip": `${hh(h)}:00 to ${hh((h + 1) % 24)}:00  ${v} ${v === 1 ? unit : plural}`, "data-pick": String(h) }));
   });
   prims.push(...labels, ...hits);
   return { prims, geom: { top, bottom, peak, ranked } };
