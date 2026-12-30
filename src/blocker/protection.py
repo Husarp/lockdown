@@ -207,8 +207,10 @@ def download(key: str, folder: Path = LIST_DIR, progress=None, lists: dict = LIS
 
 
 def lists_with(host: str, keys, folder: Path = LIST_DIR) -> list[str]:
-    """Which of the lists (keys) block `host` - for the GUI's "check a site" (reads the files, keeps nothing)."""
-    names = {host, f"www.{host}"} | {"*." + ".".join(host.split(".")[i:]) for i in range(host.count("."))}
+    """Which of the lists (keys) block `host`: it, its www. form or a parent domain is listed - for the GUI's "check
+    a site" (reads the files, keeps nothing)."""
+    parents = [".".join(host.split(".")[i:]) for i in range(host.count("."))]   # host, parent, ... (not the bare TLD)
+    names = {host, f"www.{host}"} | set(parents) | {"*." + p for p in parents}
     found = []
     for key in keys:
         path = list_path(key, folder)
@@ -319,17 +321,16 @@ class Protection:
         return changed or changed_allowed
 
     def which(self, host: str) -> str | None:
-        """The list a host is on (exact name, without www., or a listed parent domain for "*." entries), else
-        None - also None when you allowed the host or one of its parent domains."""
+        """The list with the host or a parent domain of the host (a listed domain also blocks the subdomains), else
+        None. None also for an allowed host or parent domain."""
         host = host.lower().rstrip(".")
         parts = host.split(".")
         suffixes = [".".join(parts[i:]) for i in range(len(parts) - 1)]   # host, parent, ... (not the bare TLD)
         if any(s in self.allowed for s in suffixes):
             return None
-        exact = {hash(host), hash(host.removeprefix("www."))}
-        wild = [hash(s) for s in suffixes]
+        hashes = [hash(s) for s in suffixes]
         for key, (_stamp, exact_table, wild_table) in self.tables.items():
-            if any(_has(exact_table, h) for h in exact) or any(_has(wild_table, h) for h in wild):
+            if any(_has(exact_table, h) or _has(wild_table, h) for h in hashes):
                 return key
         return None
 

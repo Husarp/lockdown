@@ -55,6 +55,8 @@ An emergency unlock is there for when you really need it.
 
 - A small Windows service runs in the background and keeps your rules in force, also when the window is closed.
 - **Sites** are blocked for the whole computer, without a browser extension. Pages that are already open lose their connection.
+- **Protection lists** also block all subdomains of listed sites, such as shop.example.com for example.com.
+- **With a VPN** connected, Lockdown sends site lookups through the VPN and does not change the VPN settings. Lookups that Windows sends directly to the VPN are not checked against the protection lists.
 - **Apps** are recognised by their program. One that is open when its block begins is first asked to close, so you can save your work, and closed for you a few seconds later.
 - **Limits** count only what is in front of you. Time on sites is counted in Chrome, Edge, Brave and Firefox.
 - **Loosening a rule** asks for the challenge you chose, such as typing a long text or waiting for certain hours.

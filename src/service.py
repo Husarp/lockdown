@@ -33,6 +33,7 @@ import antibypass
 import applog
 import enforcement_wake
 from blocker import apps, browser_policy, connections, dnsfilter, firewall, hosts, netlog, pause_request, protection, site_block
+from blocker import dns_adapters
 import keywords
 from blocker.listener import BlockListener
 from db import Database
@@ -924,26 +925,26 @@ def dns_loop(enforcer: Enforcer, stop=None):
                         retry_delay = min(30, retry_delay * 2)
                         log.error("DNS filter bind failed (%s). Restoring adapter DNS before retry.",
                                   type(error).__name__)
-                        dnsfilter.restore(db, log)
+                        dns_adapters.restore(db, log)
                     else:
                         server = candidate
                         log.info("DNS filter listening on IPv4 and IPv6 loopback")
                 if server is not None and now >= next_adapters:
                     next_adapters = now + DNS_ADAPTER_CHECK_SEC
                     if filter_wanted(enforcer, safe):
-                        server.upstreams = dnsfilter.point_to_filter(db, log,
-                                                                     lambda value: setattr(server, "upstreams", value))
+                        server.upstreams = dns_adapters.point_to_filter(db, log,
+                                                                        lambda value: setattr(server, "upstreams", value))
                         if not server.upstreams:
                             log.warning("DNS filter has no usable adapter upstreams")
-                    elif db.get_setting(dnsfilter.SAVED_KEY, "{}") != "{}":
-                        dnsfilter.restore(db, log)
+                    elif db.get_setting(dns_adapters.SAVED_KEY, "{}") != "{}":
+                        dns_adapters.restore(db, log)
             except Exception:
                 log.exception("DNS filter adapter configuration/upkeep failed")
             (stop.wait if stop else time.sleep)(INTERVAL_SEC)
     finally:
         if server and stop is not None:
             try:
-                dnsfilter.restore(db, log)
+                dns_adapters.restore(db, log)
             finally:
                 server.close()
         db.close()
@@ -981,12 +982,12 @@ def main(argv: list[str] | None = None, stop: threading.Event | None = None):
         log.error("Not running as administrator - cannot write the hosts file")
         return 1
     if cmd == "restore-dns":
-        dnsfilter.restore(Database(), log)
+        dns_adapters.restore(Database(), log)
         return 0
     if cmd == "remove-policies":
         browser_policy.remove()
         db = Database()
-        dnsfilter.restore(db, log)
+        dns_adapters.restore(db, log)
         for exe in json.loads(db.get_setting(FIREWALL_KEY, "{}")):
             firewall.remove(exe)
         db.set_setting(FIREWALL_KEY, "{}")

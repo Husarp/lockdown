@@ -477,13 +477,26 @@ export function mount(el_, pg) {
 
 /** Masonry without holes: the grid's rows are 1 px and each card spans its own height plus the card spacing, so the dense
  *  flow puts every card (in the owner's order) right under the shortest column it fits. Runs when a card's height changes:
- *  data in, a window resize, a card shown again. */
+ *  data in, a window resize, a card shown again. The spans are written in the next frame: a span written inside the
+ *  observer moves cards between columns, and a card that changes width there raises the browser's ResizeObserver loop error. */
+const pendingSpans = new Map();
+let spanFrame = 0;
 function fit(entries) {
-  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
   for (const e of entries) {
     const h = e.borderBoxSize[0].blockSize;
-    if (h) e.target.style.gridRowEnd = `span ${Math.ceil(h + gap)}`;
+    if (h) pendingSpans.set(e.target, h);
   }
+  if (!spanFrame && pendingSpans.size) spanFrame = requestAnimationFrame(writeSpans);
+}
+
+function writeSpans() {
+  spanFrame = 0;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+  for (const [node, h] of pendingSpans) {
+    const span = `span ${Math.ceil(h + gap)}`;
+    if (node.style.gridRowEnd !== span) node.style.gridRowEnd = span;
+  }
+  pendingSpans.clear();
 }
 
 // ---------------------------------------------------------------- Customise: every card in a list (display_set)

@@ -121,8 +121,8 @@ def bar_width(page):
 def test_the_page_shows_every_part(shell, page, harness):
     open_page(shell, page)
     heads = page.eval_on_selector_all(".ab .card-h h3", "els => els.map(e => e.textContent)")
-    assert heads == ["Challenges", "Always on", "Pause my blocks", "Turn Lockdown off", "What needs the challenge",
-                     "Keeping Lockdown running"]
+    assert heads == ["Challenges", "Always on", "Codes I supervise", "Pause my blocks", "Turn Lockdown off",
+                     "What needs the challenge", "Keeping Lockdown running"]
     for label in ("Ask a challenge", "Steps - done top to bottom", "Add a step", "How long", "Save steps", "Undo",
                   "Numbers & CAPITALS", "3×3 grid", "Use my own phrase", "Your own phrase", "Save phrase", "Then wait",
                   "Only during these hours", "Add time window", "Save hours", "Try the challenge",
@@ -212,7 +212,10 @@ def test_the_countdown_ticks_on_the_page_without_an_api_call(shell, page, harnes
         return int(m.group(1)) * 60 + int(m.group(2))
     assert 1 <= secs(first) - secs(second) <= 4, (first, second)
     assert bar_width(page) < bar1
-    assert len(harness.calls) == n, harness.calls[n:]                          # no Api call while it counts down
+    # no Api call during the countdown, except the code refresh of the Codes I supervise card every second
+    # (tests/ui/js/supervised_codes.test.mjs)
+    others = [c for c in harness.calls[n:] if c[1] != "supervised_codes_get"]
+    assert others == [], others
 
 
 def test_a_countdown_that_ends_asks_once_for_the_new_state(shell, page, harness):
@@ -610,7 +613,7 @@ def test_fewer_hours_while_closed_only_show_the_closed_note(shell, page, harness
     open_page(shell, page)
     page.click('[data-k="hours"]')                                              # off = looser
     wait_for(page, "document.querySelector('#dlg h2') && document.querySelector('#dlg h2').textContent === 'Closed right now'")
-    page.click("#dlg .dlg-f .btn-primary")
+    page.locator("#dlg .dlg-f").get_by_role("button", name="OK", exact=True).click()    # (Send request is the other one)
     dialog_closed(page)
     wait_for(page, "document.querySelector('[data-k=\"hours\"]').checked === true")
     assert stored(harness)["hours"] is True

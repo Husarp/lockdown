@@ -61,7 +61,7 @@ def test_update_lists_exceptions_and_which(tmp_path, monkeypatch):
     p = protection.Protection(tmp_path)
     assert p.refresh(cfg) and p.count() == 4
     assert p.which("www.fake-shop.com") == "scam" and p.which("FAKE-SHOP.COM.") == "scam"
-    assert p.which("sub.fake-shop.com") is None                                    # exact entry: not subdomains
+    assert p.which("sub.fake-shop.com") == "scam"                                 # a listed domain: subdomains too
     assert p.which("adult.example") == p.which("a.b.adult.example") == "adult"     # "*." entry: subdomains too
     assert p.which("ok.example") is None and p.which("example") is None
     assert not p.refresh(cfg)                                                        # nothing changed
@@ -72,6 +72,7 @@ def test_update_lists_exceptions_and_which(tmp_path, monkeypatch):
     assert p.refresh(cfg) and p.count() == 2
     assert protection.lists_with("x.adult.example", ["scam", "adult"], tmp_path) == ["adult"]
     assert protection.lists_with("fake-shop.com", ["scam", "adult"], tmp_path) == ["scam"]
+    assert protection.lists_with("a.b.fake-shop.com", ["scam", "adult"], tmp_path) == ["scam"]
     assert protection.lists_with("nothing.example", ["scam", "adult"], tmp_path) == []
 
 

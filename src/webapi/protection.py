@@ -412,9 +412,10 @@ class _Index:
             return built
 
     def lists_with(self, host, keys, folder):
-        """Which of the lists (keys) block `host`: its exact name or www. form, or a "*." entry for it or a parent."""
-        exact = {hash(host), hash("www." + host)}
+        """Which of the lists (keys) block `host`: it, its www. form or a parent domain is listed (a listed domain
+        blocks its subdomains too)."""
         wild = [hash(s) for s in _suffixes(host)]
+        exact = {hash(host), hash("www." + host), *wild}
         found = []
         for key in keys:
             t = self.table(folder, key)

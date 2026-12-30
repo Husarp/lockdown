@@ -8,7 +8,7 @@ import pytest
 
 import monitor
 import service
-from blocker import connections, dnsfilter, firewall, hosts, netlog
+from blocker import connections, dns_adapters, dnsfilter, firewall, hosts, netlog
 from db import Database
 
 NOW = datetime(2026, 11, 24, 21)
@@ -244,8 +244,8 @@ def test_dns_bind_retry_restores_before_pointing_at_listening_filter(enforcer, t
         return ["192.0.2.53"]
 
     monkeypatch.setattr(dnsfilter, "Server", Filter)
-    monkeypatch.setattr(dnsfilter, "restore", lambda *a: events.append("restore"))
-    monkeypatch.setattr(dnsfilter, "point_to_filter", point)
+    monkeypatch.setattr(dns_adapters, "restore", lambda *a: events.append("restore"))
+    monkeypatch.setattr(dns_adapters, "point_to_filter", point)
     service.dns_loop(e, Stop())
     assert events == ["bind", "close", "restore", "bind", "listening", "point", "restore", "close"]
 

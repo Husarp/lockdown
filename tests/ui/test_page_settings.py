@@ -99,7 +99,8 @@ def kind_ui(page):
 def test_the_page_shows_every_part(shell, page, harness):
     open_page(shell, page)
     heads = page.eval_on_selector_all(".set .card-h h3", "els => els.map(e => e.textContent)")
-    assert heads == ["Appearance", "When limits reset", "Categories", "Emergency unlock", "Backup & export", "App log"]
+    assert heads == ["Appearance", "When limits reset", "Categories", "Block behavior", "Emergency unlock", "Backup & export",
+                     "App log"]
     text = page.inner_text(".set")
     for label in ("Theme", "Accent colour", "Interface size", "Daily goal", "Reduce motion", "Download icons for my sites",
                   "Reset at", "ends ",
