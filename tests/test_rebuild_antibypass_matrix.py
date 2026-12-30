@@ -60,7 +60,7 @@ protection_connect protection_unallow service_start"""
 LOOSEN = """antibypass_save antibypass_try antibypass_unlock_to_edit antibypass_password_set antibypass_secret_remove
 antibypass_totp_confirm antibypass_recovery_new backup_import_apply blocking_add_time break_allow_add break_allow_restore
 category_add category_add_and_assign
-category_assign category_remove draft_remove_group draft_remove_item draft_save draft_set_autosave draft_set_disabled
+category_assign category_remove draft_batch draft_remove_group draft_remove_item draft_save draft_set_autosave draft_set_disabled
 draft_set_group draft_set_group_disabled draft_submit_item emergency_settings_save emergency_unlock lockdown_switch_off
 manual_remove manual_save_entries manual_set_enabled mode_delete mode_save mode_start mode_stop overlay_answer
 overlay_disable overlay_emergency pause_start protection_allow protection_allow_words protection_remove_custom protection_set_list_enabled
@@ -76,7 +76,7 @@ supervisor_pairing_create supervisor_request_send supervisor_request_decide supe
 supervisor_request_report_send supervisor_requests_auto_reports_set
 update_download update_install update_opened update_set_prefs whats_new_claim window_seen"""
 CLASSES = {kind: text.split() for kind, text in (("read", READ), ("tighten", TIGHTEN), ("loosen", LOOSEN), ("ui", UI))}
-COUNTS = {"read": 56, "tighten": 11, "loosen": 50, "ui": 57}
+COUNTS = {"read": 56, "tighten": 11, "loosen": 51, "ui": 57}
 # Loosen methods that are NOT a challenge: the emergency unlock's quota is their limit (BLUEPRINT 4: "not a challenge").
 QUOTA = ("emergency_unlock", "overlay_emergency")
 
@@ -85,7 +85,7 @@ def test_every_api_method_is_classified_here_and_the_count_is_known():
     table = {name: kind for kind, names in CLASSES.items() for name in names}
     assert sum(len(n) for n in CLASSES.values()) == len(table)              # (no name twice)
     assert dict(webapi.api_methods()) == table
-    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 174
+    assert {k: len(v) for k, v in CLASSES.items()} == COUNTS and len(table) == 175
 
 
 def test_every_public_function_of_a_webapi_module_is_an_api_method_or_marked_internal():
@@ -390,6 +390,8 @@ CASES = {
     "category_remove": Case(lambda e: [e.ids["cat"]], lambda e, r: e.ids["cat"] not in _cats(e)),
     "draft_remove_group": Case(lambda e: [e.ids["gid"]], lambda e, r: e.ids["gid"] not in _fresh(e).group_ids()),
     "draft_remove_item": Case(lambda e: [e.ids["b"]], lambda e, r: e.ids["b"] not in _fresh(e).item_ids()),
+    "draft_batch": Case(lambda e: ["remove", [{"t": "item", "id": e.ids["b"]}]],
+                        lambda e, r: e.ids["b"] not in _fresh(e).item_ids()),
     "draft_save": Case(lambda e: [], lambda e, r: e.ids["b"] not in _fresh(e).item_ids(), _pending_removal),
     "draft_set_autosave": Case(lambda e: [True], lambda e, r: e.ids["b"] not in _fresh(e).item_ids(), _pending_removal,
                                ignore=("ui.autosave",)),

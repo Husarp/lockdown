@@ -19,6 +19,7 @@ import { wireIconReady } from "../../appicon.js";
 import { takeEarlyOverview } from "./early.js";
 import { blockNow } from "./block_now.js";
 import { addTimeItem } from "./add_time.js";
+import { createBatch } from "./batch.js";
 import { commonStatus, createRow, paintStatus, renderRow } from "./overview_rows.js";
 import { STYLE } from "./overview_style.js";
 
@@ -124,6 +125,7 @@ let searchTimer = 0, ticks = 0, reloadQueued = false, expired = false;
 const open = new Set(), shut = new Set();      // groups opened / closed by hand
 let disabledOpen = true;                        // (the Disabled ones are listed until the heading is closed)
 const els = {};
+let batch = null;                // the picked rows and the bar in the list's heading (./batch.js)
 
 const trustedNow = () => clock.base + (performance.now() - clock.at);
 const q = (k) => root.querySelector(`[data-k="${k}"]`);
@@ -196,8 +198,11 @@ function toggle(row) {
 function onClick(e) {
   const node = e.target.closest(".vl-row");
   if (!node || !node._row) return;
-  const row = node._row, btn = e.target.closest("[data-act]");
+  const row = node._row, index = rows.indexOf(row);
+  if (e.target.closest(".bo-pick")) { batch.pick(row, index, e.shiftKey); return; }
+  const btn = e.target.closest("[data-act]");
   if (btn && btn.dataset.act === "more") { rowMenu(btn, row); return; }
+  if (!btn && batch.click(e, row, index)) return;              // (Ctrl / Shift + click picks, a plain click clears the picks)
   if (row.k === "ghead" || row.k === "dhead") toggle(row);
   else if (row.k === "member") tab.editItem(row.e.id);
 }
@@ -212,7 +217,7 @@ function onKey(e) {
 
 // ---------------------------------------------------------------- the toolbar
 
-const HELP = "Groups are 1 row, and the arrow shows the members. Members have a status only when different from the group. Choose a member to see the member's own blockers, or Edit to change the group. The tile before a rule shows the kind of blocker, and a red dot marks rules that are blocking now. Status shows the rules enforced now. \"Not applied\" marks changes waiting for Save changes.";
+const HELP = "Groups are 1 row, and the arrow shows the members. Members have a status only when different from the group. Choose a member to see the member's own blockers, or Edit to change the group. The tile before a rule shows the kind of blocker, and a red dot marks rules that are blocking now. The boxes, Ctrl and Shift select several rows to disable, enable, move to a group or remove together. Status shows the rules enforced now. \"Not applied\" marks changes waiting for Save changes.";
 
 function openHelp() {
   openDialog({ key: "bo-help", title: "About this list", body: `<p>${esc(HELP)}</p>`, buttons: [{ label: "OK", kind: "primary" }] });
@@ -256,6 +261,7 @@ function applyView(keepScroll = true) {
   list.hidden = !rows.length;                     // (shown before the rows are set: the list needs its height to place them)
   els.toolbar.hidden = none;
   vl.setRows(rows, { keepScroll });
+  batch.view(rows);
 }
 
 function render() {
@@ -283,7 +289,7 @@ export function mount(host, t) {
         <button class="btn btn-sm" type="button" data-k="sortbtn" aria-haspopup="menu">${ic("sort")}<span class="muted">Sort:</span><span data-k="sort">&nbsp;</span></button>
         <button class="btn btn-sm btn-emerg" type="button" data-k="emergency" hidden>${ic("lifebuoy")}Emergency unlock</button>
         <button class="btn btn-sm btn-primary" type="button" data-k="add">${ic("plus")}Add</button></header>
-      <div class="bo-head bo-grid"><span></span><span></span><span class="cap">Item</span><span class="cap h-chips">Rules</span><span class="cap">Status</span><span></span></div>
+      <div class="bo-head bo-grid" data-k="head"><span class="bo-pick" role="checkbox" tabindex="0" aria-checked="false" aria-label="Select all" aria-keyshortcuts="Control+A" data-k="all">${ic("check")}</span><span></span><span></span><span class="cap">Item</span><span class="cap h-chips">Rules</span><span class="cap">Status</span><span></span></div>
       <div id="bo-list" data-k="list"></div>
       <div class="bo-empty" data-k="nomatch" hidden>${empty("k-grey", "search", "Nothing matches", "Try another word, or pick All.")}</div>
     </div>
@@ -291,8 +297,10 @@ export function mount(host, t) {
   </div>`;
   for (const k of ["toolbar", "search", "count", "sort", "emergency", "title", "list", "nomatch", "empty", "card"]) els[k] = q(k);
   list = els.list;
+  batch = createBatch({ host, list, head: q("head"), all: q("all"), reload: () => tab.reload(), done: (text) => { tab.confirm(text); tab.reload(); },
+    groups: () => (data ? [...data.entries, ...data.disabled].filter((e) => e.t === "group") : []) });
   vl = createVList(list, { rowVar: "--row-h", measureRows: true, rows: [], key: (row) => row.key, create: createRow,
-    render: (node, row) => renderRow(node, row, statusNow) });
+    render: (node, row) => { renderRow(node, row, statusNow); batch.mark(node); } });
   list.addEventListener("click", onClick);
   list.addEventListener("keydown", onKey);
   els.search.addEventListener("input", onSearch);
@@ -348,5 +356,6 @@ export function patch({ event, payload }) {
 
 export function hide() {
   closeMenu();
+  batch.clear();
   clearTimeout(searchTimer);
 }

@@ -1,6 +1,7 @@
 // Blocking > Overview rows: one row of the virtual list for a group (its arrow, its tile, the member count with the
 // first members' icons, its rule lines and one status for all of it), a member (a status only when it differs from
-// its group's), a loose item, the Disabled heading and a disabled row. overview.js sorts, filters and wires clicks.
+// its group's), a loose item, the Disabled heading and a disabled row. Each row starts with its pick box (./batch.js
+// paints it). overview.js sorts, filters and wires clicks.
 // Exports: createRow, renderRow, chipsHtml, statusParts, commonStatus, paintStatus.
 import { iconKey, iconUrl } from "../../appicon.js";
 import { paint, setHue } from "../../groupicons.js";
@@ -112,7 +113,8 @@ function membersHtml(g) {
   return `${words}${shown.length ? `<span class="aic-stack">${shown.map((m) => memberIcon(m.icon)).join("")}</span>` : ""}${more > 0 ? `<span class="bo-plus">+${more}</span>` : ""}`;
 }
 
-const ROW_HTML = `<button class="bo-tog" type="button" data-act="toggle" tabindex="-1" aria-hidden="true">${ic("chev-r")}</button>
+const ROW_HTML = `<span class="bo-pick" role="checkbox" aria-checked="false" aria-label="Select">${ic("check")}</span>
+  <button class="bo-tog" type="button" data-act="toggle" tabindex="-1" aria-hidden="true">${ic("chev-r")}</button>
   <span class="bo-ic"><span class="aic"><img alt="" loading="lazy" decoding="async" draggable="false">${ic("layers", "bo-tile")}</span></span>
   <div class="name"><b></b><span></span></div>
   <div class="bo-chips"></div>
@@ -121,7 +123,7 @@ const ROW_HTML = `<button class="bo-tog" type="button" data-act="toggle" tabinde
 
 export function createRow() {
   const node = el(`<div class="row bo-row bo-grid">${ROW_HTML}</div>`);
-  node._refs = { ic: node.querySelector(".bo-ic"), tile: node.querySelector(".bo-ic .aic"), img: node.querySelector("img"),
+  node._refs = { pick: node.querySelector(".bo-pick"), ic: node.querySelector(".bo-ic"), tile: node.querySelector(".bo-ic .aic"), img: node.querySelector("img"),
     use: node.querySelector(".bo-tile use"), b: node.querySelector(".name b"), sub: node.querySelector(".name > span"),
     chips: node.querySelector(".bo-chips"), st: node.querySelector(".bo-st"), stDot: node.querySelector(".bo-stm .dot"),
     stText: node.querySelector(".bo-stm span"), stSub: node.querySelector(".bo-sts") };
